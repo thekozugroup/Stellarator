@@ -441,3 +441,54 @@ async fn runtime_format_settings_are_checked() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(s(&body["detail"]).contains("`codemode`"), "{body}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_tool_snapshot_of_a_run_to_be_is_what_the_run_then_stores() {
+    let e = env().await;
+    let ep = e.make_endpoint(&e.mock, "Mock").await;
+    let ps = prompts(&e, &["list issues"]).await;
+    let mock = mcp_server(&e, "mock").await;
+    let tracker = mcp_server_at(&e, "tracker", "/tracker/mcp").await;
+    let tools = json!({"servers": [{"server_id": mock}, {"server_id": tracker}], "mode": "code",
+                       "code": {"format": "runtime", "connector_hints": {"tracker": "Issues of the project."}}});
+    let (status, preview) = e.post("/api/runs/tool-snapshot", json!({"params": {"tools": tools}})).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    // The description Cloudflare's runtime writes for these connectors.
+    let description = s(&preview["definitions"][0]["function"]["description"]);
+    assert!(description.starts_with("Execute JavaScript in a sandbox with access to connector SDKs."), "{description}");
+    assert!(description.ends_with("## Available connectors\n\n- `mock`\n- `tracker` \u{2014} Issues of the project."), "{description}");
+    assert_eq!(preview["code"]["kind"], "runtime");
+    // No run was made, and a run made with the same tools stores the same snapshot.
+    assert_eq!(e.get("/api/runs").await, json!([]));
+    let run = e.start_run(ep, ps, "mock-tools", 1, json!({"tools": tools})).await;
+    assert_eq!(run["tools"], preview);
+    // Direct mode and the code tool format answer too.
+    let (status, direct) = e.post("/api/runs/tool-snapshot", json!({"params": {"tools": {"servers": [{"server_id": mock, "tools": ["add"]}]}}})).await;
+    assert_eq!(status, StatusCode::OK, "{direct}");
+    assert_eq!((s(&direct["mode"]), direct["definitions"].as_array().unwrap().len()), ("direct", 1));
+    let (status, code) = e.post("/api/runs/tool-snapshot", json!({"params": {"tools": {"servers": [{"server_id": mock}], "mode": "code"}}})).await;
+    assert_eq!(status, StatusCode::OK, "{code}");
+    assert!(s(&code["definitions"][0]["function"]["description"]).contains("declare const mock: {"));
+    // The same checks as a run's, under the same field names.
+    let (status, body) = e.post("/api/runs/tool-snapshot", json!({"params": {"tools": {"servers": []}}})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["fields"]["params.tools.servers"].is_string(), "{body}");
+    let (status, body) = e
+        .post("/api/runs/tool-snapshot", json!({"params": {"tools": {"servers": [{"server_id": mock}], "mode": "code", "code": {"connector_hints": {"mock": "x"}}}}}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["fields"]["params.tools.code.connector_hints"].is_string(), "{body}");
+    let (status, body) = e.post("/api/runs/tool-snapshot", json!({"params": {"tools": {"servers": [{"server_id": 999_999}]}}})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["fields"]["params.tools.servers.0.server_id"].is_string(), "{body}");
+    let (status, body) = e.post("/api/runs/tool-snapshot", json!({"tools": tools})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["fields"]["params"].is_string(), "{body}");
+    // A server named as the runtime's own namespace is refused here as it is for a run.
+    let own = mcp_server(&e, "codemode").await;
+    let (status, body) = e
+        .post("/api/runs/tool-snapshot", json!({"params": {"tools": {"servers": [{"server_id": own}], "mode": "code", "code": {"format": "runtime"}}}}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(s(&body["fields"]["params.tools"]).contains("`codemode` is the runtime's own namespace"), "{body}");
+}

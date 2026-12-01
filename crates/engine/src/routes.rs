@@ -3,6 +3,7 @@
 //! A run with tools (`params.tools`) checks each selected MCP server when it is created and stores
 //! the exact tool definitions it will send (`runs.tools`, returned as `RunOut.tools`): one function
 //! per tool in direct mode, the code tool with its generated types in code mode.
+//! `POST /api/runs/tool-snapshot` answers with the same definitions for tools no run has yet.
 
 use std::sync::Arc;
 
@@ -17,11 +18,12 @@ use serde_json::Value;
 use sqlx::types::Json as SqlJson;
 use sqlx::Row;
 use stellarator_core::config::STDIO_MCP_BLOCKED;
+use stellarator_core::error::Validate;
 use stellarator_core::schemas::{
-    McpTransport, MetricPoint, Page, RunCreate, RunLive, RunOut, RunParams, RunPatch, RunStatus, RunTools, SampleOut,
-    SampleStatus, SampleSummary, ToolMode, ToolSnapshot, TraceMessage,
+    check_run_tools, McpTransport, MetricPoint, Page, RunCreate, RunLive, RunOut, RunParams, RunPatch, RunStatus, RunTools,
+    SampleOut, SampleStatus, SampleSummary, ToolMode, ToolSnapshot, TraceMessage,
 };
-use stellarator_core::{time, ApiError, ApiJson, ApiQuery};
+use stellarator_core::{time, ApiError, ApiJson, ApiQuery, FieldErrors};
 use stellarator_mcp::names::{snapshot, Selected};
 use stellarator_mcp::store::{self, CHECK_TIMEOUT};
 
@@ -33,6 +35,7 @@ pub const MAX_METRIC_POINTS: usize = 240;
 pub fn router(engine: Arc<Engine>) -> Router {
     Router::new()
         .route("/api/runs", get(list_runs).post(create_run))
+        .route("/api/runs/tool-snapshot", post(preview_tool_snapshot))
         .route("/api/runs/{run_id}", get(get_run).patch(update_run).delete(delete_run))
         .route("/api/runs/{run_id}/pause", post(pause_run))
         .route("/api/runs/{run_id}/resume", post(resume_run))
@@ -241,6 +244,35 @@ async fn code_snapshot(
         mode: ToolMode::Code,
         code: Some(built.snapshot),
     })
+}
+
+/// The body of `POST /api/runs/tool-snapshot`: the tools of a run to be, where `POST /api/runs`
+/// has them (`params.tools`), so both name a field the same way in their errors.
+#[derive(Deserialize)]
+struct ToolSnapshotIn {
+    params: ToolSnapshotParams,
+}
+
+#[derive(Deserialize)]
+struct ToolSnapshotParams {
+    tools: RunTools,
+}
+
+impl Validate for ToolSnapshotIn {
+    fn validate(&mut self, e: &mut FieldErrors) {
+        check_run_tools(&mut self.params.tools, "params.tools.", e);
+    }
+}
+
+/// What a run created now with these tools would send (`RunOut.tools`), without creating one: the
+/// servers are checked and the tools built as `POST /api/runs` does it, with the same errors. New
+/// run reads the runtime format's description here before it is edited, so the text is the one
+/// Cloudflare's code writes for the picked servers.
+async fn preview_tool_snapshot(
+    State(engine): State<Arc<Engine>>,
+    ApiJson(body): ApiJson<ToolSnapshotIn>,
+) -> Result<Json<ToolSnapshot>, ApiError> {
+    Ok(Json(tool_snapshot(&engine, &body.params.tools).await?))
 }
 
 // ------------------------------------------------------------------------------------ runs

@@ -322,6 +322,64 @@ def test_run_in_code_mode_runtime_format(api, make_endpoint, make_prompt_set, ma
     assert post({"format": "durable"}).status_code == 422
 
 
+def test_tool_snapshot_of_a_run_to_be(api, make_endpoint, make_prompt_set, make_run, make_mcp, mock_mcp, mock_root):
+    """POST /api/runs/tool-snapshot: what a run with these tools would send, without creating one."""
+    mock = make_mcp(name="mock", transport="http", url=mock_mcp)
+    tracker = make_mcp(name="issue-tracker", transport="http", url=f"{mock_root}/tracker/mcp")
+    tools = {"servers": [{"server_id": mock["id"]}, {"server_id": tracker["id"]}], "mode": "code",
+             "code": {"format": "runtime", "connector_hints": {"issue-tracker": "Issues of the project."}}}
+
+    def snapshot(tools):
+        return api.post("/api/runs/tool-snapshot", json={"params": {"tools": tools}})
+
+    runs_before = len(api.get("/api/runs").json())
+    r = snapshot(tools)
+    assert r.status_code == 200, r.text
+    snap = r.json()
+    check(snap, TOOL_SNAPSHOT)
+    assert snap["mode"] == "code" and snap["code"]["kind"] == "runtime"
+    assert [s["name"] for s in snap["servers"]] == ["mock", "issue-tracker"]
+    description = snap["definitions"][0]["function"]["description"]
+    assert description.startswith("Execute JavaScript in a sandbox with access to connector SDKs.")
+    assert description.endswith("## Available connectors\n\n- `mock`\n- `issue_tracker` — Issues of the project.")
+    assert len(api.get("/api/runs").json()) == runs_before, "no run is created"
+
+    # A run made with the same tools stores the same snapshot.
+    ep = make_endpoint()
+    ps = make_prompt_set(n=1)
+    run = make_run(ep["id"], ps["id"], "mock-tools", tools=tools)
+    assert run["tools"] == snap
+    wait_run(api, run["id"])
+
+    # Direct mode and the code tool format answer too.
+    direct = snapshot({"servers": [{"server_id": mock["id"], "tools": ["lookup", "add"]}]})
+    assert direct.status_code == 200, direct.text
+    check(direct.json(), TOOL_SNAPSHOT)
+    assert direct.json()["mode"] == "direct"
+    assert [d["function"]["name"] for d in direct.json()["definitions"]] == ["lookup", "add"]
+    code = snapshot({"servers": [{"server_id": mock["id"]}], "mode": "code"})
+    assert code.status_code == 200, code.text
+    check(code.json(), TOOL_SNAPSHOT)
+    assert code.json()["code"]["kind"] == "code_tool"
+    assert "declare const mock: {" in code.json()["definitions"][0]["function"]["description"]
+
+    # The checks of POST /api/runs, under the same field names.
+    assert_error(snapshot({"servers": []}), 422, field="params.tools.servers")
+    assert_error(snapshot({"servers": [{"server_id": 999999}]}), 422, field="params.tools.servers.0.server_id")
+    assert_error(snapshot({"servers": [{"server_id": mock["id"]}], "max_rounds": 0}), 422, field="params.tools.max_rounds")
+    assert_error(snapshot({**tools, "code": {"format": "runtime", "namespaces": "codemode"}}), 422, field="params.tools.code.namespaces")
+    assert_error(snapshot({**tools, "code": {"format": "runtime", "connector_hints": {"mock": "two\nlines"}}}), 422,
+                 field="params.tools.code.connector_hints")
+    assert_error(snapshot({**tools, "code": {"format": "runtime", "connector_hints": {"github": "x"}}}), 422, field="params.tools")
+    assert_error(api.post("/api/runs/tool-snapshot", json={"tools": tools}), 422, field="params")
+    assert_error(api.post("/api/runs/tool-snapshot", json={"params": {}}), 422, field="params.tools")
+    # In the runtime format a server cannot be named after the runtime's own namespace.
+    own = make_mcp(name="codemode", transport="http", url=mock_mcp)
+    refused = assert_error(snapshot({"servers": [{"server_id": own["id"]}], "mode": "code", "code": {"format": "runtime"}}), 422,
+                           field="params.tools", contains="`codemode` is the runtime's own namespace")
+    assert "Rename the server" in refused["detail"]
+
+
 def test_run_with_tools_validation(api, make_endpoint, make_prompt_set, make_mcp, mock_mcp):
     ep = make_endpoint()
     ps = make_prompt_set(n=1)
