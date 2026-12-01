@@ -71,6 +71,7 @@ The image is multi-arch. The DGX Spark is linux/arm64 and builds natively with
 | `STELLARATOR_BIND` | `0.0.0.0:8080` | Address the server listens on inside the container. |
 | `RUST_LOG` | `info` | Log level (`warn` for quieter logs, `debug` to trace requests). |
 | `STELLARATOR_ALLOW_STDIO_MCP` | unset | `1` allows stdio MCP servers, which run commands inside the container. Unset, only HTTP MCP servers can be added. See below. |
+| `STELLARATOR_ALLOW_SHELL` | unset | `1` allows runs in the REPL format to run shell commands inside the container, in a sandbox, and to copy a workspace template. Unset, such runs are refused. See below. |
 
 ## MCP servers (tools)
 
@@ -83,6 +84,59 @@ Runs can call tools from MCP servers ([tools.md](tools.md)). In the container:
   `-e` with `docker run`). Do this only on a trusted network. The command runs inside the container,
   which has no Node.js, Python or Docker client: `npx` and `uvx` servers need an image that adds
   them. Running the MCP server outside the container and adding it over HTTP is usually simpler.
+
+## The shell of REPL runs
+
+A run in the REPL format ([tools.md](tools.md#the-repl-format)) lets the model run shell commands.
+In the container they run as in any Stellarator: each sample in a folder of its own under
+`/var/tmp/stellarator`, inside the Linux sandbox of [shell-sandbox.md](shell-sandbox.md) (Landlock
+and seccomp), with no network unless the run turns it on. The container has no sign-in, so the
+shell needs the operator's opt-in:
+
+```sh
+STELLARATOR_ALLOW_SHELL=1 docker compose up -d
+```
+
+Do this only on a trusted network. Without it, runs with the shell or a workspace template are
+refused with an explanation, and REPL runs with the file helpers and MCP tools alone work.
+
+Whether the sandbox works depends on the host's kernel and the container's settings, not on the
+image. Ask the image:
+
+```sh
+docker run --rm stellarator:latest stellarator-server shell-check
+```
+
+It prints which sandbox it found, runs two commands through it in a workspace, and exits 0 only if
+they ran. `GET /api/settings` reports the same under `shell`.
+
+| Container | Commands run |
+| --- | --- |
+| Default settings (default seccomp profile, the image's user, no added capabilities) | yes, on a host with Linux 6.2 or later and Landlock |
+| `--cap-drop ALL --security-opt no-new-privileges` | yes: the sandbox needs no capability |
+| `--read-only` | no: workspaces need `/var/tmp`, and the startup check `/tmp`. Add `--tmpfs /tmp --tmpfs /var/tmp:mode=1777` (or a volume at `/var/tmp`) and they run |
+| A seccomp profile that refuses `landlock_create_ruleset`, `landlock_add_rule` or `landlock_restrict_self` (a custom profile, or an old Docker's default) | no: "Landlock cannot be used: Operation not permitted". Use a profile that allows the three calls |
+| A host kernel before Linux 6.2, or without Landlock in its `lsm=` list | no: the reason names the kernel |
+| Docker Desktop on macOS or Windows | as its Linux virtual machine's kernel allows; `shell-check` says |
+
+Measured with Docker 29.9.2 on Linux 6.18, and in CI on GitHub's `ubuntu-latest` runner
+(`.github/workflows/docker.yml` builds the image and runs `shell-check` in it with the first
+three rows' settings). Nothing in the sandbox is loosened for containers: where it cannot be set
+up, commands do not run.
+
+The commands a model can run are the ones the image has: bash and Debian's base tools. There is no
+git, Python, Node.js or compiler. For runs that need them, build an image that adds them:
+
+```dockerfile
+FROM stellarator:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends git python3 ripgrep && rm -rf /var/lib/apt/lists/*
+USER stellarator
+```
+
+A workspace template is a folder inside the container: mount it (`-v /path/on/host:/templates/demo:ro`)
+and give `/templates/demo` as the run's `workspace_template`. Workspaces live in the container's
+own file system and are deleted with their samples; they are not in the data volume.
 
 ## Data, backup and restore
 

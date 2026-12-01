@@ -194,6 +194,12 @@ in the formats trainers read, so a student model learns from the teacher's real 
   model sees and writes in Cloudflare's Code Mode, in either of its two setups: the code tool with
   typed namespaces, or the durable runtime, where the model searches for methods first. Both are
   compared, message for message, with the real package running on workerd.
+- A third code mode format, `repl`, is Stellarator's own, after Claude Code's Code Mode: one
+  `REPL` tool whose JavaScript runs shell commands in a sandboxed workspace of the sample, edits
+  files there and calls the MCP tools, with variables kept from one script to the next. Commands
+  run only inside the operating system's sandbox (macOS, or Linux 6.2 or later); in server mode
+  the shell needs `STELLARATOR_ALLOW_SHELL=1`. Set it in the API (`params.tools.code.format`); the
+  app has no control for it yet.
 
 [docs/tools.md](docs/tools.md) has the details: endpoint flags, export formats per trainer, code
 mode, and the server-mode rule for stdio servers.
@@ -305,12 +311,12 @@ app/              The app: screens and components in Rust on nsh; installers in 
 crates/core       API contract, database, settings, endpoint presets
 crates/engine     Runs: worker pool, streaming, thinking-trace extraction, retries, metrics, the tool loop
 crates/mcp        MCP client (stdio and streamable HTTP), pasted-config import, tool names
-crates/codemode   Code mode: Cloudflare's code tool and durable runtime formats, a QuickJS sandbox, the reference harness
+crates/codemode   Code mode: Cloudflare's code tool and durable runtime formats, Stellarator's REPL format, a QuickJS sandbox, the reference harnesses
 crates/import     Hugging Face (Parquet range reads), file and pasted-text imports
 crates/export     Dataset formats, JSONL/JSON/Parquet/CSV writers, Hugging Face Hub push
 crates/server     HTTP routes and the embedded web UI; the stellarator-server binary
 crates/mock       A fake OpenAI-compatible server and MCP server, for trying it out and for tests
-crates/shell      Sandboxed shell commands and file edits in a per-sample workspace (not used by runs yet; docs/shell-sandbox.md)
+crates/shell      Sandboxed shell commands and file edits in a per-sample workspace, for runs in the REPL format (docs/shell-sandbox.md)
 tests/contract/   Black-box HTTP tests for the API
 store/            Store listings, screenshots and the scripts that make them
 docs/             Desktop app, Docker, tools, the shell sandbox, images

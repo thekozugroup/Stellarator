@@ -11,6 +11,8 @@ it answers. Every step is stored with the sample and exported in the formats tra
 - [Endpoint requirements](#endpoint-requirements)
 - [Exports](#exports)
 - [Code mode](#code-mode)
+- [The REPL format](#the-repl-format)
+- [The shell in server mode](#the-shell-in-server-mode)
 - [Tools run for real](#tools-run-for-real)
 - [Stdio servers in server mode](#stdio-servers-in-server-mode)
 - [Try it with the mock](#try-it-with-the-mock)
@@ -235,15 +237,23 @@ tools and their servers.
 
 ## Code mode
 
-In code mode the model gets one tool instead of one per MCP tool. It writes JavaScript that calls
-the MCP tools; Stellarator runs the code in a sandbox and sends back only what the code returns and
-logs. This is Code Mode as Cloudflare defines it in
+In code mode the model gets one tool instead of one per MCP tool. It writes JavaScript;
+Stellarator runs the code in a sandbox and sends back only what the code returns and prints. A run
+uses one of three formats.
+
+Two are Code Mode as Cloudflare defines it in
 [`@cloudflare/codemode`](https://developers.cloudflare.com/agents/tools/codemode/) 0.5.6
 (github.com/cloudflare/agents, commit `4116a8bdf97660c8e79a923b6aec140256282a5d`), in either of the
-two setups its documentation describes. The traces reproduce what a model sees and writes there, so
-a student trained on them works in that setup. Every message is compared with the real package
-running on workerd; [How close it is to Cloudflare's](#how-close-it-is-to-cloudflares) has the
-numbers and what differs.
+two setups its documentation describes: the code calls the MCP tools. The traces reproduce what a
+model sees and writes there, so a student trained on them works in that setup. Every message is
+compared with the real package running on workerd;
+[How close it is to Cloudflare's](#how-close-it-is-to-cloudflares) has the numbers and what
+differs.
+
+The third, `repl`, is Stellarator's own, after Claude Code's Code Mode: a `REPL` tool whose
+script also runs shell commands and edits files, in a context kept for the whole sample. It has a
+section of its own, [The REPL format](#the-repl-format). The rest of this section is about
+Cloudflare's two formats, except where a table names `repl`.
 
 ### When it helps
 
@@ -256,20 +266,27 @@ numbers and what differs.
 
 For a run where each sample makes one or two small calls, direct mode is as good and simpler.
 
-### Two formats
+### Three formats
 
-`params.tools.code.format` picks which Cloudflare setup the run reproduces.
+`params.tools.code.format` picks the format: one of Cloudflare's two setups, or Stellarator's REPL.
 
-| | `code_tool` (the default) | `runtime` |
-| --- | --- | --- |
-| Cloudflare's setup | `createCodeTool({ tools, executor })`, one tool provider per MCP server | `createCodemodeRuntime({ ctx, executor, connectors }).tool()`, one `McpConnector` per MCP server |
-| Cloudflare's page | [AI SDK integration](https://developers.cloudflare.com/agents/tools/codemode/ai-sdk/): "Create a stateless Code Mode tool", "Organize tools with providers" | [Durable runtime](https://developers.cloudflare.com/agents/tools/codemode/durable-runtime/) and [Use MCP tools with Code Mode](https://developers.cloudflare.com/agents/tools/codemode/mcp/); the overview lists this setup first |
-| The tool's description | Every tool as TypeScript declarations | A workflow, rules and the connectors' names; no declarations |
-| How the model learns a tool's input | It reads the description | It runs `codemode.search("...")` and `codemode.describe("connector.method")` first |
-| The tool's result | `{"result": ..., "logs": [...]}`, or an error as text | `{"status": "completed", "executionId": ..., "result": ..., "logs": [...]}`, or `{"status": "error", ...}` |
-| Result size | Shrunk to `max_result_tokens` (6,000 by default) | Not shrunk by default, as the runtime; console output is shrunk at 6,000 tokens |
-| Prompt size | Grows with the number of tools | Stays the same; finding tools takes extra rounds |
-| A sample's rounds | Often one execution | Often three: search, describe, call |
+| | `code_tool` (the default) | `runtime` | `repl` |
+| --- | --- | --- | --- |
+| Whose format | Cloudflare's: `createCodeTool({ tools, executor })`, one tool provider per MCP server | Cloudflare's: `createCodemodeRuntime({ ctx, executor, connectors }).tool()`, one `McpConnector` per MCP server | Stellarator's, modeled on the documented parts of Claude Code's Code Mode |
+| The page it follows | [AI SDK integration](https://developers.cloudflare.com/agents/tools/codemode/ai-sdk/): "Create a stateless Code Mode tool", "Organize tools with providers" | [Durable runtime](https://developers.cloudflare.com/agents/tools/codemode/durable-runtime/) and [Use MCP tools with Code Mode](https://developers.cloudflare.com/agents/tools/codemode/mcp/); the overview lists this setup first | [Code Mode](https://code.claude.com/docs/en/code-mode), which documents the tool's name and input, one script and the result's field names |
+| The tool | `codemode` | `codemode` | `REPL` |
+| The tool's description | Every tool as TypeScript declarations | A workflow, rules and the connectors' names; no declarations | What a script has in this run: `$`, the file helpers, and the MCP tools as TypeScript declarations |
+| What the model writes | An async arrow function | An async arrow function | A script with top-level `await`; its last expression is the result |
+| What the code can do | Call the MCP tools | Find, describe and call the MCP tools | Run shell commands in a sandboxed workspace, read and edit files there, call the MCP tools |
+| How the model learns a tool's input | It reads the description | It runs `codemode.search("...")` and `codemode.describe("connector.method")` first | It reads the description |
+| What stays between executions | Nothing | Nothing | The sample's JavaScript context and its workspace folder |
+| The tool's result | `{"result": ..., "logs": [...]}`, or an error as text | `{"status": "completed", "executionId": ..., "result": ..., "logs": [...]}`, or `{"status": "error", ...}` | `{"result": ..., "stdout": ..., "stderr": ..., "toolsUsed": [...]}`, with `error` in place of `result` for a script that failed |
+| Result size | Shrunk to `max_result_tokens` (6,000 by default) | Not shrunk by default, as the runtime; console output is shrunk at 6,000 tokens | Each of `result`, `stdout` and `stderr` cut in the middle at `max_result_tokens` (6,000 by default) |
+| Prompt size | Grows with the number of tools | Stays the same; finding tools takes extra rounds | Grows with the number of tools |
+| A sample's rounds | Often one execution | Often three: search, describe, call | One or several scripts that build on each other |
+| MCP servers | At least one | At least one | None needed: the shell or a file helper is enough |
+| Where it runs | Everywhere | Everywhere | The shell needs a sandbox: macOS, or Linux 6.2 or later. Without the shell, everywhere |
+| Checked against | The package on workerd, byte for byte | The package on workerd, byte for byte | Its `$` against Bun 1.4.5; the rest is Stellarator's own |
 
 Pick `runtime` when the student will run behind `createCodemodeRuntime`, when the servers offer
 many tools, or when you want the setup Cloudflare's MCP page builds. Pick `code_tool` when the
@@ -292,8 +309,8 @@ The code mode settings, `params.tools.code`:
 
 | Setting | Default | Range | Meaning |
 | --- | --- | --- | --- |
-| `format` | `code_tool` | `code_tool`, `runtime` | The setup, as above |
-| `tool_name` | `codemode` | 1 to 64 letters, digits, `_`, `-` | The tool's name (Cloudflare's docs register both setups' tools as `tools: { codemode }`) |
+| `format` | `code_tool` | `code_tool`, `runtime`, `repl` | The format, as above. The `repl` format's settings are listed under [The REPL format](#settings-of-the-repl-format) |
+| `tool_name` | `codemode`; `REPL` in the `repl` format | 1 to 64 letters, digits, `_`, `-` | The tool's name (Cloudflare's docs register both setups' tools as `tools: { codemode }`). Left out or empty: the format's default |
 | `description` | null: Cloudflare's | up to 100,000 characters | `code_tool`: the description template; the first `{{types}}` is replaced by the generated declarations. `runtime`: the whole description, as the `description` option of `runtime.tool()` |
 | `namespaces` | `servers` | `servers`, `codemode` | `code_tool` only. `servers`: one global per server, named after it (`github.list_issues(...)`). `codemode`: every tool under `codemode` (`codemode.list_issues(...)`); tools of the same name on two servers become `<server>__<tool>`. The `runtime` format always has one connector per server |
 | `timeout_s` | 60 | 1 to 3600 | Seconds one execution may take, its MCP calls included |
@@ -608,7 +625,7 @@ Code mode does not train a model for other code-calling formats:
 | Format | How it differs |
 | --- | --- |
 | [goose's Code Mode extension](https://goose-docs.ai/docs/mcp/code-mode-mcp) | Also JavaScript, but the model gets three tools: `list_functions`, `get_function_details` and `execute_javascript`. The code has an `async function run()` entry point and calls tools with `tools.call("extension__tool", {...})`. It runs in Boa. Not reproduced |
-| [Claude Code's Code Mode](https://code.claude.com/docs/en/code-mode) (experimental) | A `REPL` tool that takes `code`: JavaScript with a `$` shell template and helpers such as `edit()` that call Claude Code's own tools. Its result holds `result`, `stdout`, `stderr` and `toolsUsed`. Not reproduced |
+| [Claude Code's Code Mode](https://code.claude.com/docs/en/code-mode) (experimental) | A `REPL` tool that takes `code`: JavaScript with a `$` shell template and helpers such as `edit()` that call Claude Code's own tools. Its result holds `result`, `stdout`, `stderr` and `toolsUsed`. Its description and its result's text are not public, so it is not reproduced: the `repl` format follows its documented parts ([The REPL format](#the-repl-format)) |
 | Anthropic's programmatic tool calling | The model writes Python that runs in the `code_execution` tool's container. The code calls the tools marked as callable from code; their results go back to the code instead of the model's context, and the code's output returns to the model. Python, not JavaScript, in the Messages API's own blocks. Not reproduced |
 
 The tool's name and description can be changed per run, but the code's format (an async arrow
@@ -668,6 +685,548 @@ descriptions, the executor's module text, `codemode.search`, `codemode.describe`
 unwrapping and the result's final shape (`crates/codemode/js/NOTICE.md` lists the files and what
 was changed in them).
 
+## The REPL format
+
+`params.tools.code.format: "repl"` gives the model one tool, `REPL`. The model writes a JavaScript
+script; the script runs shell commands in a sandboxed workspace of the sample, reads and edits
+files there, and calls the run's MCP tools. One JavaScript context is kept for each sample, so a
+later script uses what an earlier one declared.
+
+The format is Stellarator's own, modeled on Claude Code's experimental
+[Code Mode](https://code.claude.com/docs/en/code-mode). Claude Code publishes the tool's name and
+input, one example of a script and the field names of the result. It does not publish the tool's
+description, the text of the result the model receives, or how a script calls MCP tools. A dataset
+in this format is therefore not in Claude Code's format: it follows the documented parts, and the
+rest is Stellarator's. [What is Claude Code's and what is Stellarator's](#what-is-claude-codes-and-what-is-stellarators)
+lists both.
+
+- [What the model sees](#what-the-model-sees-repl)
+- [What is Claude Code's and what is Stellarator's](#what-is-claude-codes-and-what-is-stellarators)
+- [Settings](#settings-of-the-repl-format)
+- [How a script runs](#how-a-script-runs)
+- [Shell commands: `$`](#shell-commands-)
+- [File helpers](#file-helpers)
+- [MCP tools](#mcp-tools-in-a-script)
+- [The result](#the-result)
+- [Where the shell runs](#where-the-shell-runs)
+- [What a script cannot do](#what-a-script-cannot-do)
+- [The trace and the counts](#the-trace-and-the-counts)
+- [Exports](#exports-in-the-repl-format)
+- [At inference](#at-inference-with-the-repl-format)
+- [The `$` of the REPL and Bun's](#the--of-the-repl-and-buns)
+
+### What the model sees: `repl`
+
+The request's `tools` holds one function. Its parameters are
+`{"type": "object", "properties": {"code": {"type": "string", "description": "The JavaScript to run"}}, "required": ["code"], "additionalProperties": false}`.
+Its description, for a run with the shell, the three file helpers, a workspace template and the
+tools `lookup` and `add` of a server named `mock`:
+
+```text
+Run JavaScript in a REPL.
+
+`code` is a script. It may use `await` at the top level. When its last statement is an expression, the value of that expression is the result, and promises in it are awaited. Do not use `return` at the top level. Variables, functions and classes declared at the top level stay defined for the next script of this conversation.
+
+The answer is JSON: `result` (left out when the script has none), `stdout` and `stderr` (what the script wrote with `console.log` and `console.error`), `toolsUsed`, and, when the script failed or was stopped, `error` in place of `result`. A `result`, `stdout` or `stderr` longer than 24,000 characters is cut in the middle.
+
+Shell: $`command` runs the command with bash in the working directory.
+- `await $`ls src`` gives `{ stdout, stderr, exitCode }` and copies the command's output to `stdout` and `stderr`.
+- `.text()` gives the standard output as a string, `.json()` parses it, `.lines()` iterates over its lines. With these, and with `.quiet()`, the output is not copied to `stdout` and `stderr`.
+- An exit code other than 0 throws an error with `exitCode`, `stdout` and `stderr`. `.nothrow()` gives the output instead.
+- `${value}` in the command is passed as one argument, whatever characters it has. An array is passed as one argument per element.
+- `.cwd(dir)` runs the command in another folder. `.env({ NAME: "value" })` adds environment variables.
+- Every command starts a new shell: a `cd` or a variable set in one command is gone in the next, and a process left in the background ends with its command.
+- Commands have no network.
+
+Files, with paths relative to the working directory:
+- `await read(path)` gives the file's text.
+- `await write(path, text)` creates the file or replaces all of it.
+- `await edit(path, oldText, newText)` replaces `oldText` with `newText`. `oldText` must be in the file exactly once; otherwise it throws and the file stays as it was.
+
+Tools: each is an async method of `tools`. It takes one object and returns the tool's result. A tool's error throws.
+type Mcp_Mock_LookupInput = {
+    /** The term to look up. */
+    query: string;
+}
+type Mcp_Mock_LookupOutput = unknown
+type Mcp_Mock_AddInput = {
+    a: number;
+    b: number;
+}
+type Mcp_Mock_AddOutput = unknown
+
+declare const tools: {
+	/**
+	 * Look up a term in the reference catalog and return what it says.
+	 * @param input.query - The term to look up.
+	 */
+	mcp__mock__lookup: (input: Mcp_Mock_LookupInput) => Promise<Mcp_Mock_LookupOutput>;
+
+	/**
+	 * Add two numbers.
+	 */
+	mcp__mock__add: (input: Mcp_Mock_AddInput) => Promise<Mcp_Mock_AddOutput>;
+}
+
+The working directory is a folder made for this conversation. It starts as a copy of a project folder. Commands can read the system's programs, and write only in the working directory. The file helpers cannot leave it.
+
+Not available: `fetch`, `require`, `import`, `process` and Node.js modules. A script is stopped after 60 seconds.
+```
+
+The description states only what is true for the run:
+
+| Part | In the description when |
+| --- | --- |
+| The script, its result, what stays between scripts, the answer's fields | always |
+| "A `result`, `stdout` or `stderr` longer than N characters is cut in the middle." | the run has a result budget (the default: 24,000 characters) |
+| Shell | `shell` is on. Its last line is "Commands have no network." or "Commands can use the network." |
+| Files, one line per helper | at least one helper is on |
+| Tools, with the declarations | the run has at least one MCP tool |
+| The working directory: "It starts empty." or "It starts as a copy of a project folder." | the shell or a helper is on |
+| What is not available, and the time limit (`timeout_s`) | always |
+
+The declarations are written by the generator of the `code_tool` format, with `tools` as the
+namespace. A run can replace the text with `description`; the first `{{tools}}` in it is replaced
+by the declarations.
+
+The model calls the tool with a script. This one is the example of Claude Code's page, with a tool
+call added:
+
+```javascript
+const files = await $`grep -rl "maxAttempts: 3" src`.text();
+const target = files.trim().split("\n")[0];
+await edit(target, "maxAttempts: 3", "maxAttempts: 5");
+const entry = await tools.mcp__mock__lookup({ query: "retry policy" });
+console.log("edited", target);
+({ edited: target, entry, check: $`grep -c "maxAttempts: 5" ${target}`.nothrow() })
+```
+
+The tool message the model gets back, copied from a run:
+
+```json
+{"result":{"edited":"src/retry.js","entry":"Catalog entry for \"retry policy\": filed under section 6, last reviewed in 2026.","check":{"stdout":"1\n","stderr":"","exitCode":0}},"stdout":"edited src/retry.js\n","stderr":"","toolsUsed":["Bash","Edit","mcp__mock__lookup"]}
+```
+
+A script that fails, and its tool message:
+
+```javascript
+console.log("looking");
+const found = await $`grep -rl "no such text" src`.text();
+found.trim()
+```
+
+```json
+{"stdout":"looking\n","stderr":"","toolsUsed":["Bash"],"error":"ShellError: Failed with exit code 1: grep -rl \"no such text\" src"}
+```
+
+### What is Claude Code's and what is Stellarator's
+
+Claude Code's page is the only public source. This table lists everything it documents about the
+tool and how the format follows it.
+
+| Documented by Claude Code | In the `repl` format |
+| --- | --- |
+| The tool is named `REPL` and its input field is `code` | The same; `tool_name` can change the name |
+| "Claude writes JavaScript", with `await` at the top level of the example | A script with top-level `await` |
+| `` $`command` `` with `.text()` and `.nothrow()` | The same, with the rest of Bun Shell's documented API |
+| `edit(path, old, new)` | The same |
+| "The last line returns the file's path and the test output": the last expression is the result, and a promise inside the returned object is resolved | The same |
+| The response has fields "such as" `code`, `result`, `stdout`, `stderr`, `toolsUsed`, and `error` "only when the code failed or was stopped"; `result` can be missing or null | The tool message has `result`, `stdout`, `stderr`, `toolsUsed` and `error`. `code` is kept in the trace and not sent back |
+| In the example, `` $`cat notes.txt`.text() `` gives `"toolsUsed": ["Bash"]` and an empty `stdout` | `$` counts as `Bash`; output a script captured is not in `stdout` |
+| "Your sandbox settings apply to the shell commands that code runs. The JavaScript itself and its file, web, and MCP tool calls run outside the sandbox." | Commands run in the operating system's sandbox. The JavaScript runs in QuickJS with no file or network access of its own; file helpers and MCP calls run in Stellarator |
+| A command in a folder named `app` can reach a hook as `cd 'app' && git push` | `.cwd(dir)` runs `cd 'dir' && command` |
+| Code stops after ten minutes | `timeout_s`, 60 seconds by default, up to 3600 |
+
+Not published by Claude Code, so Stellarator's choice:
+
+| Part | Stellarator's choice |
+| --- | --- |
+| The tool's description | The text above |
+| The text of the result the model receives | `JSON.stringify` of the fields, in the order of the page's example |
+| How a script calls MCP tools | `tools.<name>(args)`, named `mcp__<server>__<tool>` as Claude Code names MCP tools elsewhere |
+| Helpers other than `$` and `edit` | `read(path)` and `write(path, text)`; a run can turn each off |
+| What `edit` returns, and what it does without a match | Nothing; it throws. The rules of one match are those Claude Code documents for its Edit tool |
+| Whether variables stay between scripts | They stay, for the sample |
+| The methods of `$` beyond `.text()` and `.nothrow()` | Bun Shell's documented API, since the page's example is written in it |
+| The JavaScript engine | QuickJS; engine errors are worded as V8 words them |
+| What is cut, and how | Each of `result`, `stdout` and `stderr`, in the middle |
+
+### Settings of the `repl` format
+
+In the API, set `params.tools.mode` to `"code"` and `params.tools.code.format` to `"repl"`. The
+app has no control for this format yet. `params.tools.servers` may be empty: a run needs at least
+one of the shell, a file helper or an MCP tool, and is refused when it has none.
+
+| Setting | Default | Range | Meaning |
+| --- | --- | --- | --- |
+| `tool_name` | `REPL` | 1 to 64 letters, digits, `_`, `-` | The tool's name |
+| `description` | null: the text above | up to 100,000 characters | The description template; the first `{{tools}}` is replaced by the declarations |
+| `shell` | true | true, false | Scripts have `$`. Needs a sandbox on the computer ([Where the shell runs](#where-the-shell-runs)) |
+| `network` | false | true, false | Commands may use the network (IPv4 and IPv6). False: a command has no socket at all |
+| `workspace_template` | null | the full path of a folder on the computer that runs Stellarator | Copied into each sample's workspace before its first script. Null: the workspace starts empty |
+| `helpers` | all three | `{"read": bool, "write": bool, "edit": bool}` | The file helpers scripts have |
+| `tool_pattern` | `mcp__{server}__{tool}` | up to 200 characters, with `{tool}` in it | How an MCP tool is named as a method of `tools` |
+| `timeout_s` | 60 | 1 to 3600 | Seconds one script may take, its commands and calls included |
+| `max_result_tokens` | null: 6,000 | null, 0, or 100 to 1,000,000 | The budget of each of `result`, `stdout` and `stderr`, at 4 characters per token. 0: nothing is cut |
+| `max_result_chars` | null | 1,000 to 4,000,000 | The same budget in characters; overrides `max_result_tokens * 4` |
+| `memory_limit_mb` | 128 | 8 to 1024 | Memory of the sample's JavaScript context, which keeps what scripts declared |
+
+`namespaces`, `connector_hints` and `server_instructions` belong to the other formats and are
+refused here. The settings of the `tools` section keep their meaning: `max_rounds` counts rounds
+of `REPL` calls, `tool_timeout_s` limits each MCP call a script makes, `tool_choice` applies to
+the `REPL` tool, and `max_result_chars` caps the texts stored for each inner call in the trace.
+`shell`, `network`, `workspace_template`, `helpers` and `tool_pattern` are left out of a stored
+run when they have their defaults.
+
+### How a script runs
+
+Each sample gets a QuickJS context on a thread of its own at its first `REPL` call, and keeps it
+until the sample ends. Nothing is shared between samples. When the model calls `REPL` several
+times in one answer, the scripts run one after the other, in the order written.
+
+A script is global code with `await` allowed at the top level.
+
+| Rule | Detail |
+| --- | --- |
+| The result | The value of the last statement, when that statement is an expression. A script that ends with a declaration, a loop, an `if` or a `try` has no result |
+| `return` at the top level | A syntax error: `SyntaxError: 'return' outside of function (1:0)` |
+| Promises in the result | Awaited, at any depth of arrays and plain objects. One that rejects fails the script |
+| What stays for the next script | Top-level `let`, `const`, `var`, functions and classes, and assignments to names never declared |
+| Declaring a name again | Allowed: the new declaration replaces the old value |
+| A `const` of an earlier script | Can be assigned: at the top level it is stored as a `var` |
+| A script that throws or times out midway | What ran before stays. Names declared after that point are `undefined` and can be declared again |
+| Inside one script | JavaScript's own rules: `let z = 1; let z = 2;` is a syntax error, and nothing of the script runs |
+| Blocks and functions | Their `let` and `const` keep their own scope and do not stay |
+
+The context keeps top-level declarations because the script is evaluated as global code (QuickJS's
+evaluation with top-level `await`). As written, `let`, `const` and `class` would break a REPL: a
+name could not be declared twice, and a name that a failed script did not reach could never be
+used again. So before a script runs, its top-level `let` and `const` become `var`, `let x;`
+becomes `var x = undefined;`, and `class A {}` becomes `var A = class A {};`. Nothing else in the
+script is changed, and lines keep their numbers.
+
+What a script has besides `$`, the file helpers and `tools`:
+
+| Global | In the REPL |
+| --- | --- |
+| `console` | `log`, `info` and `debug` write to `stdout`; `warn` and `error` write to `stderr`. Arguments are joined with spaces: a string as it is, an object as JSON, an Error as `Name: message`. The other methods write nothing |
+| `setTimeout`, `setInterval`, `setImmediate`, their `clear` functions, `queueMicrotask` | As usual. A script's timers are cancelled when it ends |
+| `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `structuredClone`, `crypto.randomUUID()`, `crypto.getRandomValues()`, `performance.now()` | The same as in the other formats' sandbox |
+| `eval`, `new Function` | Work |
+| `fetch`, `require`, `process`, `Buffer`, `navigator`, `Intl` | Not defined: using one is a `ReferenceError` |
+| `import("x")` | Rejects with `Cannot find module 'x': the REPL has no modules.` |
+
+When a script ends, what it did not wait for ends with it: its timers are cancelled, a command
+still running is killed, and a tool call still running is abandoned and recorded as unfinished. A
+`$` command that is never awaited does not start, as in Bun.
+
+### Shell commands: `$`
+
+`$` follows the documented API of [Bun Shell's `$`](https://bun.sh/docs/runtime/shell). The
+command line itself runs with `bash -c` (`sh` where there is no bash) in the sample's workspace,
+inside the sandbox, so the shell syntax is bash's, not that of Bun's own shell.
+
+| Use | Result |
+| --- | --- |
+| `` await $`command` `` | An object with `stdout`, `stderr` (strings) and `exitCode`, and the methods `text()`, `json()`, `bytes()` and `arrayBuffer()`. The command's output is also copied to the script's `stdout` and `stderr` |
+| `.text()`, `.json()`, `.lines()`, `.bytes()`, `.arrayBuffer()` on the promise | The standard output as a string, parsed as JSON, as an async iterator of its lines, or as bytes. The output is not copied |
+| `.quiet()` | The output is not copied to `stdout` and `stderr` |
+| `.nothrow()`, `.throws(false)` | An exit code other than 0 does not throw |
+| `.cwd(dir)` | Runs `cd 'dir' && command` |
+| `.env({ NAME: "value" })` | Adds the variables to the command's environment |
+| `$.nothrow()`, `$.throws(bool)`, `$.cwd(dir)`, `$.env(vars)` | The same as defaults for later commands of the sample |
+| `$.escape(text)` | The text as one shell word, written as Bun writes it |
+
+| Rule | Detail |
+| --- | --- |
+| A non-zero exit code | Throws a `ShellError` with `exitCode`, `stdout` and `stderr`, and the message `Failed with exit code N` |
+| `${value}` | One argument, whatever characters it holds. The value is quoted for where it stands: outside quotes, inside `"..."` or inside `'...'` |
+| `${array}` | One argument per element; nested arrays are flattened; an empty array adds nothing |
+| `${{ raw: text }}` | The text as written, not quoted |
+| A plain object, or a symbol | Refused, with Bun's messages |
+| The text between values | Passed to bash as written, backslashes included |
+| When a command starts | When its promise is awaited or `.run()` is called. After that, `.cwd()` and the others throw `Shell is already running` |
+| A promise of `$` in the script's result | Awaited by the REPL, and counted as captured: its output is in the result and not in `stdout` |
+| A signal ends the shell | `exitCode` is 128 plus the signal's number (137 after a kill) |
+
+Every command starts a new bash: a `cd`, a variable or a background process of one command is gone
+in the next. A command gets the fixed environment of the sandbox (`PATH`, `HOME`, `TMPDIR`, `USER`,
+`SHELL`, `LANG`, `TERM`, `TZ`, `PWD`) and an empty standard input; nothing of Stellarator's own
+environment reaches it. [The shell sandbox](shell-sandbox.md) says what a command can and cannot
+do, per platform.
+
+| Limit of a command | Value |
+| --- | --- |
+| Time | What is left of the script's `timeout_s` |
+| Output a script gets, per stream | 1 MiB: the first and the last half, around `[... N bytes omitted ...]` |
+| File size | 256 MiB: a larger write fails with "File too large" |
+| The sample's folder | 1 GiB: a command that grows it past this is stopped, and its `stderr` ends with `[stopped: the working directory grew past its limit of 1073741824 bytes]` |
+| Processes, memory per process, processor time, open files | 256, 4 GiB, 240 s, 1024 (the sandbox's defaults) |
+
+### File helpers
+
+The helpers read and write the sample's workspace through `crates/shell`'s file helpers, which
+resolve every path beneath the workspace's open folder.
+
+| Helper | What it does | Returns |
+| --- | --- | --- |
+| `read(path)` | Reads a file of UTF-8 text, at most 1 MiB | The text |
+| `write(path, text)` | Creates the file or replaces all of it, creating the folders above it; at most 1 MiB | Nothing |
+| `edit(path, oldText, newText)` | Replaces `oldText` with `newText`. `oldText` must be in the file exactly once | Nothing |
+
+| Situation | The helper throws an Error with |
+| --- | --- |
+| `edit`: the text is not in the file | `The text to replace was not found in <path>` |
+| `edit`: the text is there several times | `The text to replace is in <path> N times; it must be there once` |
+| A path outside the workspace: `..` that leaves it, an absolute path elsewhere, a symlink that leads outside | `<path> is outside the workspace` |
+| A file that is not there | `<path>: No such file or directory` |
+| A file that is not UTF-8 text (`read`, `edit`) | `<path> is not UTF-8 text` |
+| A file or a text over 1 MiB | `<what> is N bytes; the limit is 1048576` |
+| An argument that is not a string | `write(path, text): text must be a string` |
+
+The rule of one exact match is the one Claude Code documents for its Edit tool (`old_string` "must
+appear in the file exactly as written" and "exactly once"). The Edit tool's `replace_all` and its
+read-before-edit check have no counterpart here.
+
+A helper cannot be replaced by accident: assigning to `read`, `write`, `edit`, `$` or `tools`
+throws `read is the REPL's own and cannot be assigned`.
+
+### MCP tools in a script
+
+`tools` has one async method per MCP tool of the run. This calling convention is Stellarator's.
+
+| Part | Rule |
+| --- | --- |
+| The method's name | `tool_pattern` with the server's and the tool's names, then made a JavaScript identifier with the rules of the other formats (`sanitizeToolName`): `list-issues` of `issue-tracker` is `tools.mcp__issue_tracker__list_issues` |
+| Two tools with the same method name | The run is refused, with the names. A pattern without `{server}` makes this likely |
+| The argument | One object, the tool's arguments. Anything else throws `The arguments of tools.<name> must be an object of the tool's parameters.` |
+| What the call returns | What the other formats return to code: `structuredContent` when the result has one; for text results, the text parsed as JSON when it is JSON, otherwise the text; for other content, the whole MCP result |
+| Errors | A tool's error result throws an `Error` with the error text; a protocol error throws `MCP error <code>: <message>`; a call over `tool_timeout_s` throws `MCP error -32001: Request timed out` |
+| A name that is no tool | `tools.nope()` rejects with `Tool "nope" not found` |
+| Calls per script | At most 1,000 commands, helper calls and tool calls together, 8 at a time |
+
+When an MCP server cannot be reached even after a reconnect, the sample fails as in the other
+modes, and **Retry failed** runs it again.
+
+### The result
+
+The tool message is JSON, written as `JSON.stringify` writes it, with the fields in the order of
+Claude Code's example.
+
+| Field | Holds |
+| --- | --- |
+| `result` | The script's result. Left out when the script has none, and when it failed |
+| `stdout` | What the script wrote with `console.log`, `console.info` and `console.debug`, and the standard output of commands that was not captured |
+| `stderr` | The same for `console.warn`, `console.error` and the commands' standard error |
+| `toolsUsed` | `Bash` for `$`, `Edit`, `Read`, `Write`, and each MCP tool's method name, in the order of first use, each once |
+| `error` | Only for a script that failed, timed out or ran out of memory. `stdout` and `stderr` then hold what was written before |
+
+| Outcome | Tool message content |
+| --- | --- |
+| The script has a result | `{"result":41,"stdout":"","stderr":"","toolsUsed":[]}` |
+| The script has no result | `{"stdout":"hi\n","stderr":"","toolsUsed":[]}` |
+| The script threw | `{"stdout":"before the error\n","stderr":"","toolsUsed":[],"error":"Error: This script fails on purpose. (line 2)"}` |
+| It threw a value that is no Error | `"error":"Uncaught text"` |
+| A command failed and the script did not catch it | `"error":"ShellError: Failed with exit code 1: grep -rl \"no such text\" src"`. When the script captured the command's output (`.text()`, `.quiet()`), the command's `stderr` follows on the next lines |
+| Not JavaScript | `"error":"SyntaxError: Unexpected token (2:3)"`, with the line and column; nothing ran |
+| Over `timeout_s` | `"error":"The script ran past its time limit of 60 seconds and was stopped."` |
+| Over `memory_limit_mb` | `"error":"The script ran out of memory: the limit is 128 MB."` |
+| The result cannot be written as JSON (it contains itself) | `"error":"The result could not be written as JSON: ..."` |
+| The input is not `{"code": string}` | `{"stdout":"","stderr":"","toolsUsed":[],"error":"The input must be a JSON object with one string, `code`: ..."}` |
+| The model called another tool | `There is no tool named "x". The tools are: REPL.` |
+
+How the result is written: `undefined` and functions are left out, a `Date` is its ISO text, a
+BigInt is its digits as a string, and an Error is `{"name", "message"}` plus its own properties (a
+`ShellError` has `exitCode`, `stdout` and `stderr`). The awaited object of a command is
+`{"stdout", "stderr", "exitCode"}`.
+
+Each of `result`, `stdout`, `stderr` and `error` longer than the budget keeps its first and its
+last half, around the line `[... N characters omitted ...]`. A result that is not a text and whose
+JSON is over the budget is replaced by that JSON text, cut the same way. The trace keeps the
+whole values (`TraceTool.code`), except that a script's `stdout` and `stderr` each keep at most
+their first and last 500,000 characters.
+
+After a timeout or a memory error the sample's context goes on: the next script finds what earlier
+scripts left. Memory is the context's, so what a failed script still holds counts until the model
+drops it. Between rounds the assistant message goes back to the model as in direct mode: the
+call's arguments as the model wrote them.
+
+### Where the shell runs
+
+Commands run only inside the operating system's sandbox ([The shell sandbox](shell-sandbox.md)).
+There is no unsandboxed mode.
+
+| Where | `shell: true` |
+| --- | --- |
+| macOS | Works (Seatbelt) |
+| Linux 6.2 or later, x86-64 or arm64, with Landlock | Works (Landlock, seccomp) |
+| Linux before 6.2, or without Landlock | Refused: 422 on `params.tools.code.shell` |
+| Windows | Refused: 422 on `params.tools.code.shell` |
+| The Docker image on a Linux host as above | Works with Docker's default settings ([Docker](docker.md#the-shell-of-repl-runs)) |
+
+A refused run answers with the sandbox's own reason and the ways out, for example on Windows:
+
+```text
+Shell commands cannot run on this computer: Windows has no sandbox in Stellarator yet. Commands would need a low-privilege AppContainer with a job object, and a bash that runs inside one; neither is in place (docs/shell-sandbox.md). Turn the shell off (the file helpers and MCP tools still work), or run Stellarator on macOS, on Linux 6.2 or later, or in the Docker image on such a host.
+```
+
+With `shell: false` a run works on every platform: the file helpers and MCP tools need no sandbox.
+
+**Server mode.** The Docker image and `stellarator-server` have no sign-in and listen on the
+network, so in server mode the shell and workspace templates need the operator's opt-in, as stdio
+MCP servers do:
+
+```sh
+STELLARATOR_ALLOW_SHELL=1
+```
+
+Without it, creating a run with `shell: true` or with a `workspace_template` answers 403 with an
+explanation; a run with `shell: false` and no template is created. The desktop app allows both: it
+opens no port. A run stored with the shell that is resumed where the shell is not allowed, or
+cannot run, pauses with the same reason.
+
+`GET /api/settings` returns `shell`:
+
+| Field | Meaning |
+| --- | --- |
+| `available` | This computer has a sandbox, and a command ran through it at startup |
+| `mechanism` | `landlock`, `seatbelt` or `none` |
+| `reason` | Why commands cannot run here; null when they can |
+| `notes` | Limits of the sandbox on this computer |
+| `allowed` | Runs may use the shell and templates: the desktop app, or `STELLARATOR_ALLOW_SHELL=1` |
+
+`stellarator-server shell-check` prints the same, runs two commands through the sandbox in a
+workspace, and exits 0 only if they ran.
+
+**The workspace.** Each sample's commands and helpers work in a folder of the sample,
+`/var/tmp/stellarator/<n>/workspace` on Linux and `/private/tmp/stellarator/<n>/workspace` on
+macOS, where `<n>` is the lowest free number. The folder is made at the sample's first `REPL` call,
+as a copy of `workspace_template` when the run has one, and deleted when the sample ends. A sample
+that is retried starts from the template again. A template over 1 GiB, or one that is gone when
+the run starts, pauses the run with the reason.
+
+**What stays out of the data.**
+
+| What | How |
+| --- | --- |
+| The user's name | The workspace's path has none; `HOME` and `TMPDIR` are beside it; `USER` is `user`; owner names are not readable |
+| The computer's host name | Replaced by `localhost` in what a command prints and in what `read` returns, before the script gets it, so the model, the trace and the exports agree. Every whole-word occurrence of the name and of its first label is replaced, whatever its letters' case; a word is a run of letters, digits, `_` and `-`. A host named with an ordinary word has that word replaced |
+| The template's path | Stored with the run. A raw export writes the folder's name only |
+| Links in a template | Copied as links. A link's target path is visible to commands (`ls -l`); nothing can be read through a link that leaves the workspace |
+
+### What a script cannot do
+
+| A script that | Ends this way |
+| --- | --- |
+| Loops forever | Stopped at `timeout_s`; `error` says so, and `stdout` and `stderr` hold what it wrote before |
+| Waits for something that never comes | The same |
+| Starts background processes and returns | The processes are killed when their command ends; the script's result is returned |
+| Writes a very large file | The write fails at 256 MiB ("File too large"); a folder over 1 GiB stops the command |
+| Prints megabytes | A command's output is kept up to 1 MiB per stream; the model gets the budget's share of it, cut in the middle |
+| Reads `/etc/passwd` | Linux: "Permission denied". macOS: the file is readable and holds system accounts only. `read("/etc/passwd")` throws: the path is outside the workspace |
+| Reads the home folder | "Permission denied". `~` in a command is the sample's own empty `home` folder |
+| Opens a socket with `network: false` | "Operation not permitted" |
+| Prints the host name | The script gets `localhost` |
+| Reads through a template's link that points outside | "Permission denied" for a command; `read` throws: the path is outside the workspace |
+| Allocates without end | Stopped at `memory_limit_mb`; the context goes on |
+
+`crates/engine/tests/repl.rs` runs each of these.
+
+### The trace and the counts
+
+The model's call is an ordinary tool call to `REPL` with `{"code": ...}`, and its tool message
+holds exactly what the model saw. For viewing and audit, the tool message also has `code`
+(`TraceTool.code`):
+
+| Field | Holds |
+| --- | --- |
+| `code` | The script as the model wrote it |
+| `status` | `ok`, `error`, `syntax_error`, `timeout` or `memory_limit` |
+| `calls` | Every call the script made, in order |
+| `result`, `stdout`, `stderr` | The result as JSON text and what the script wrote, before anything was cut for the model |
+| `error` | The `error` the model saw |
+| `logs` | Empty in this format |
+
+Each entry of `calls` has a `kind`:
+
+| `kind` | `method`, `tool` | `arguments` | `result` | More |
+| --- | --- | --- | --- | --- |
+| `shell` | `$`, `Bash` | `{"command": ...}` as bash got it, with `env` when the script set one | The standard output | `shell`: `exit_code`, `stdout`, `stderr`, `timed_out`, and `limit` (`workspace_size`, `memory` or `processes`) when one stopped the command. `is_error` is true for an exit code other than 0 |
+| `edit` | `edit`, `Edit` | `{"path", "old_text", "new_text"}` | `Edited <path>.` | `is_error` and the message when it threw |
+| `read` | `read`, `Read` | `{"path"}` | The text | |
+| `write` | `write`, `Write` | `{"path", "text"}` | `Wrote <path>.` | |
+| left out | `tools.<name>`, the MCP tool | The tool's arguments | What the script got | `server`; as in the other formats |
+
+Texts stored for a call (output, file texts, results) are cut to the run's `max_result_chars`,
+with `truncated`. A command still running when the script's time ran out has `timed_out: true` and
+the output it had printed.
+
+`tool_calls` counts the scripts run. `inner_tool_calls` counts the calls scripts made: shell
+commands, file helper calls and MCP tool calls together, per sample and per run. While a script
+runs, the in-flight list shows the sample as `code` with the number of calls so far and the ones
+in progress: `$ <command>` (its first 80 characters), `edit <path>`, `read <path>`,
+`write <path>` or `tools.<name>`.
+
+### Exports in the `repl` format
+
+The exports carry what the model saw, as in the other formats:
+
+| Format | In the `repl` format |
+| --- | --- |
+| Chat messages | `tools` holds the `REPL` tool's definition; assistant turns call `REPL` with `{"code": ...}` as the arguments object; `tool` messages hold the results as sent |
+| ShareGPT | `function_call` turns with the script, `observation` turns with the results, `tools` with the `REPL` tool |
+| DPO, KTO (conversational) | Trajectories of `REPL` calls and results |
+| Raw | Everything above, plus `trace[].code` with the script, every inner call by kind, and the whole output |
+
+The dataset card names the format as Stellarator's:
+
+```text
+Tools: REPL (Stellarator's, after Claude Code's Code Mode): one tool, `REPL`, whose JavaScript runs shell commands in a sandboxed workspace (no network), uses the file helpers read, write, edit and calls tools.mcp__mock__lookup, tools.mcp__mock__add (MCP servers: mock). The format is Stellarator's own, modeled on the documented parts of Claude Code's Code Mode; it is not Claude Code's format
+```
+
+### At inference with the `repl` format
+
+A student trained on these traces expects this tool: the same name, the same description, a
+runtime that runs its scripts by the rules above, and results in the same JSON. No published
+runtime takes this exact format. Claude Code's Code Mode has the same tool name, script style and
+result fields, but its description and its result's text are not public, so a student trained
+here may meet a different description there, and MCP tools may be called another way.
+
+To serve such a student, give it the run's tool definition (`RunOut.tools.definitions`) and a
+runtime with the same behavior: scripts kept in one context per conversation, `$` with Bun
+Shell's API over bash in a workspace, the file helpers that were on, `tools` with the run's method
+names, and the result fields above.
+
+### The `$` of the REPL and Bun's
+
+`crates/codemode/tests/bun` holds a corpus of 165 uses of `$` and what Bun 1.4.5 returns, throws
+and prints for each (`fixtures.json`, written by `generate.mjs`). The cases use commands that Bun's
+own shell and bash run the same way. A test (`crates/engine/tests/repl_bun.rs`) runs the same
+source in a sample's REPL and compares the returned value or the error (its name, message, exit
+code, `stdout` and `stderr`) and what was printed, byte for byte.
+
+| | Cases |
+| --- | --- |
+| In the corpus | 165 |
+| The same byte for byte | 153 |
+| Different | 12 |
+
+Every difference is listed with its cause in `crates/codemode/tests/bun/known-differences.json`;
+the test fails on a difference that is not listed and on a listed case that matches.
+
+| Cause | Cases | Bun | Stellarator |
+| --- | --- | --- | --- |
+| `stdout` and `stderr` are strings | 5 | Buffers: `typeof` is `object`, the JSON form is a list of bytes, `length` counts bytes, `text("base64")` encodes, bytes that are not UTF-8 are kept | Strings, so that a result is readable JSON. `.toString()` and interpolation work on both. Bytes that are not UTF-8 become U+FFFD |
+| bash runs the command line | 2 | A missing command exits with 1 and `bun: command not found`; `.cwd()` of a missing folder throws `No such file or directory` | bash's exit code 127 and message; `cd 'dir' && command`, so bash's `cd` fails and the error is a `ShellError` |
+| `.env()` adds to the environment | 1 | `.env(vars)` replaces the whole environment | The sandbox's fixed variables stay; `vars` are added |
+| `JSON.parse`'s message | 1 | JavaScriptCore's wording | V8's wording, as in every code mode format |
+| `$.escape` of a backspace character | 1 | Closes and reopens the quotes after the character | Leaves the text as it is; bash reads both the same |
+| Not in the sandbox | 2 | `blob()`, `$.braces` | Not defined |
+
+What the comparison does not cover: Bun's own shell (its built-in commands, its parser, redirection
+to and from JavaScript objects such as `Response` and `Buffer`), which the REPL does not have; and
+Claude Code's `$`, which is not public beyond the page's example.
+
 ## Tools run for real
 
 Every call is a real call, made for every sample:
@@ -679,6 +1238,9 @@ Every call is a real call, made for every sample:
 - Tools that change things (write files, send messages, create issues) do so each time. Use
   read-only tools, a test account or a sandbox.
 - Tool arguments and results are stored in the data folder with the samples, and exported.
+- In the `repl` format, commands and file edits are real too, in a workspace folder that is made
+  for each sample and deleted with it. They change nothing outside that folder; MCP tools called
+  from a script change what they change.
 
 ## Stdio servers in server mode
 
@@ -699,6 +1261,17 @@ Node.js, Python or Docker: build an image that adds them, or run the MCP server 
 over HTTP. The desktop app allows stdio servers: it opens no port.
 
 `GET /api/settings` returns `stdio_mcp_allowed`.
+
+## The shell in server mode
+
+A run in the `repl` format can run shell commands, which Stellarator starts on its own machine,
+and can copy a template folder of that machine. Both need `STELLARATOR_ALLOW_SHELL=1` in server
+mode, for the reason stdio servers need their own switch; the desktop app allows them.
+[Where the shell runs](#where-the-shell-runs) has the details, and
+[docker.md](docker.md#the-shell-of-repl-runs) what holds in a container.
+
+`GET /api/settings` returns `shell`: whether this computer has a sandbox, and whether runs may
+use it.
 
 ## Try it with the mock
 
@@ -731,6 +1304,24 @@ searches and describes in one execution; `code:catch`, `code:throw`, `code:step`
 (`codemode.step`), `code:slow`, `code:syntax`, `code:infinite` and `code:memory` shape the call.
 `mock-tools-loop` repeats the call and never answers.
 
+Given the `REPL` tool, `mock-tools` writes scripts for it, one per request, then answers from
+their results. `repl:` in the prompt picks the script; without one, a hash of the prompt picks
+among the shapes the tool's description allows.
+
+| In the prompt | The script |
+| --- | --- |
+| `repl:shell` | A command's output with `.text()` |
+| `repl:nothrow` | A failing command with `.nothrow()`; its exit code and `stderr` are the result |
+| `repl:edit` | `write`, then `edit`, then `read` of one file |
+| `repl:example` | The example of Claude Code's page: a command finds a file with `maxAttempts: 3`, `edit` changes it, and the result holds a command's promise. Needs a template with such a file |
+| `repl:tool` | One tool call |
+| `repl:loop` | A loop over tool calls, with a `console.log` |
+| `repl:throw` | Output, then an uncaught error |
+| `repl:state` | Two scripts: the first declares variables, the second uses them |
+| `repl:slow` | A command that takes a second (the `slow` tool in a run without a shell) |
+| `repl:syntax`, `repl:infinite`, `repl:memory` | Invalid JavaScript, `while (true) {}`, allocation without end |
+| `repl:script` | The rest of the prompt is the script; lines of `---` separate the scripts of successive requests |
+
 ## API
 
 | Route | Body | Answer |
@@ -745,8 +1336,10 @@ searches and describes in one execution; `code:catch`, `code:throw`, `code:step`
 | `POST /api/runs/tool-snapshot` | `{"params": {"tools": RunTools}}`, as in `POST /api/runs` | `ToolSnapshot`: what a run created now with these tools would send (`RunOut.tools`). No run is created. The servers are checked as for a run, and errors name the same fields (`params.tools...`) |
 
 A run's tools are `params.tools` in `POST /api/runs` (`mode` and `code` for code mode, `code.format`
-for its two formats); `RunOut.tools` holds the definitions sent, and in code mode
+for its three formats); `RunOut.tools` holds the definitions sent, and in code mode
 `RunOut.tools.code` the format (`kind`), the namespaces and, for the `runtime` format, the
 connectors. A
 sample's `trace` (in `GET /api/samples/{id}`) lists the messages after the prompt, `tool_calls`
-counts the calls run and `inner_tool_calls` the MCP calls made by code. The types are in [`crates/api`](../crates/api/src/lib.rs).
+counts the calls run and `inner_tool_calls` the calls made by code (MCP calls; in the `repl`
+format also shell commands and file helper calls). `GET /api/settings` returns `stdio_mcp_allowed`
+and `shell`. The types are in [`crates/api`](../crates/api/src/lib.rs).

@@ -4,8 +4,9 @@
 operating system's sandbox. It is the foundation for runs where the model works as coding harnesses
 do: every sample of such a run executes model-written commands on the user's own computer.
 
-This page says what is enforced on each platform, what is not, and how each rule is proven. The
-crate is not wired into runs yet.
+This page says what is enforced on each platform, what is not, and how each rule is proven. Runs
+in the REPL format use the crate: their scripts' `$` commands and file helpers go through it
+([tools.md](tools.md#the-repl-format)).
 
 - [What a command gets](#what-a-command-gets)
 - [What is enforced](#what-is-enforced)
@@ -106,6 +107,8 @@ These hold on every platform:
 - **A command sees the computer's host name**, the user's number (not name), the kernel version and
   the hardware (`uname -a`, `hostname`, `id`). On many Macs the host name holds the owner's first
   name. Output goes into training data, so a run that exports it should replace the host name.
+  Runs in the REPL format do: the name becomes `localhost` in what a command prints, before a
+  script reads it ([tools.md](tools.md#where-the-shell-runs)).
 - **Disk and processor use below the limits** is not throttled: a command can keep every core busy
   until its timeout.
 
@@ -193,7 +196,7 @@ Landlock in the kernel's `lsm=` list, on x86-64 or arm64. The tests ran on x86-6
 | Ubuntu 24.04 and later, Debian 13, Fedora 40 and later | 6.8 or later | yes |
 | Ubuntu 22.04 with the HWE kernel | 6.5 or later | yes |
 | Ubuntu 22.04 with the 5.15 kernel, Debian 12 | 5.15, 6.1 | no: commands are refused |
-| Docker | the host's | as the host; not tried in a container for this page |
+| Docker | the host's | as the host, with Docker's default settings ([docker.md](docker.md#the-shell-of-repl-runs)) |
 
 `support()` runs one command through the sandbox the first time it is called and reports
 unavailable, with the reason, if that fails: a container that blocks seccomp or Landlock shows up

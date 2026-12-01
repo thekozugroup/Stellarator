@@ -106,6 +106,64 @@ Each version's section is copied into its GitHub release under "What's new".
   tool it searches, describes and then calls, one execution per request. The mock serves a second
   MCP server, an issue tracker at `/tracker/mcp`, with instructions and an output schema.
 
+### The REPL format
+
+- A third code mode format, `params.tools.code.format: "repl"`. The model gets one tool, `REPL`,
+  and writes a JavaScript script with top-level `await`. The script runs shell commands with a `$`
+  template, reads and edits files with `read`, `write` and `edit`, and calls the run's MCP tools as
+  `tools.mcp__<server>__<tool>(args)`. The value of its last expression is the result. See
+  [docs/tools.md](docs/tools.md#the-repl-format).
+- The format is Stellarator's own, modeled on Claude Code's experimental Code Mode. Claude Code
+  documents the tool's name and input, one example script and the result's field names; the format
+  follows those. Its tool description and the text of its results are not public, so the
+  description, the result's text, the way scripts call MCP tools, `read` and `write`, and the
+  keeping of variables are Stellarator's. A dataset in this format is not in Claude Code's format,
+  and the dataset card says so.
+- Each sample has one JavaScript context, kept across its `REPL` calls: what a script declares at
+  the top level is there in the next one, a name can be declared again, and a script that fails
+  keeps what ran before it. Nothing is shared between samples.
+- Each sample has a workspace folder of its own, empty or a copy of the run's
+  `workspace_template`, deleted when the sample ends. Shell commands run with bash in it, inside
+  the operating system's sandbox (`crates/shell`: Landlock and seccomp on Linux, Seatbelt on
+  macOS), with no network unless the run sets `network`. There is no unsandboxed mode.
+- `$` follows the documented API of Bun Shell's `$`: `.text()`, `.json()`, `.lines()`, `.quiet()`,
+  `.nothrow()`, `.throws()`, `.cwd()`, `.env()`, an error with `exitCode`, `stdout` and `stderr`
+  for a failing command, and interpolated values passed as single arguments. It is compared with
+  Bun 1.4.5 over 165 recorded cases (`crates/codemode/tests/bun`): 153 are the same byte for byte,
+  and the 12 that differ are listed by cause (strings where Bun has Buffers, bash running the
+  command line, and a few more).
+- The tool's result is JSON with Claude Code's documented field names: `result`, `stdout`,
+  `stderr`, `toolsUsed` (`Bash` for `$`, `Edit`, `Read`, `Write`, and each MCP tool's name), and
+  `error` in place of `result` for a script that failed, timed out or ran out of memory. Each of
+  `result`, `stdout` and `stderr` over the budget (6,000 tokens by default) is cut in the middle.
+- Per run: `shell`, `network`, `workspace_template`, the `helpers` that are on, `tool_pattern`
+  (how MCP tools are named), and the tool's name, description template, script timeout (60 s),
+  result budget and memory limit. A `repl` run needs no MCP server; it is refused only when it
+  would offer the model nothing.
+- A run with the shell is refused where commands cannot run (Windows, Linux before 6.2), with the
+  sandbox's reason and the ways out. In server mode (Docker, `stellarator-server`) the shell and
+  workspace templates need `STELLARATOR_ALLOW_SHELL=1`; the desktop app allows them.
+  `GET /api/settings` returns `shell`: whether this computer has a sandbox, why not, and whether
+  runs may use it.
+- `stellarator-server shell-check` prints which sandbox the machine has, runs two commands through
+  it, and exits 0 only if they ran. A new workflow builds the Docker image and runs it inside: the
+  sandbox works in a container with Docker's default settings on a host with Linux 6.2 or later
+  ([docs/docker.md](docs/docker.md#the-shell-of-repl-runs)).
+- The computer's host name is replaced by `localhost` in what a command prints and in what `read`
+  returns, before a script gets it, so it is not in the trace or the exports. A raw export writes
+  a template's folder name, not its path.
+- The trace keeps, for each script, every call it made with its kind: a shell command (the command
+  line, exit code, output, whether the script's time ran out or a limit stopped it), `edit`,
+  `read`, `write` (the path and the texts), or an MCP tool call. `inner_tool_calls` counts all of
+  them. The live view shows the commands and calls in progress. Exports carry what the model saw;
+  raw also holds the inner calls.
+- The mock tool model writes scripts when it is given the `REPL` tool (`repl:shell`,
+  `repl:nothrow`, `repl:edit`, `repl:tool`, `repl:loop`, `repl:throw`, `repl:state` and more in the
+  prompt pick the script; `repl:script` takes the script from the prompt).
+- The Docker image installs the nsh release the app accepts (0.6.1); it had installed the newest,
+  which the app's `nsh.json` refuses since nsh 0.7.
+- The app has no control for the format yet: set it in the API.
+
 ## 0.4.0
 
 ### A native app

@@ -14,7 +14,10 @@ use std::path::Path;
 use axum::http::StatusCode;
 use common::{assert_counters_match, env, env_allowing_shell, i, s, shell_or_skip, Env};
 use serde_json::{json, Value};
+use stellarator_codemode::{code_tool, ReplLimits};
+use stellarator_core::schemas::CodeModeOptions;
 use stellarator_core::time;
+use stellarator_engine::repl::ReplRun;
 
 async fn mcp_server(e: &Env, name: &str) -> i64 {
     let now = time::now_db();
@@ -267,10 +270,29 @@ async fn a_repl_run_needs_no_mcp_server() {
     let all = run_scripts(
         &e,
         json!({"format": "repl", "shell": false}),
-        &["await write('a/b.txt', 'one\\n');\nawait edit('a/b.txt', 'one', 'two');\n[await read('a/b.txt'), typeof tools]"],
+        &[
+            "await write('a/b.txt', 'one\\n');\nawait edit('a/b.txt', 'one', 'two');\n[await read('a/b.txt'), typeof tools]",
+            // What the helpers refuse, in the words a script reads.
+            "await write('a/b.txt', 'one one');\nconst errors = [];\nconst attempts = [() => read('missing.txt'), () => read('../outside.txt'), () => edit('a/b.txt', 'zzz', 'y'), () => edit('a/b.txt', 'one', 'y'), () => write('big.txt', 'x'.repeat(1048577))];\nfor (const attempt of attempts) {\n  try { await attempt() } catch (e) { errors.push(e.message) }\n}\nerrors",
+        ],
     )
     .await;
     assert_eq!(seen(&all[0]["trace"][1])["result"], json!(["two\n", "undefined"]));
+    let errors = seen(&all[1]["trace"][1])["result"].clone();
+    // The first is the operating system's sentence, without its error number.
+    assert!(s(&errors[0]).starts_with("missing.txt: ") && !s(&errors[0]).contains("os error"), "{errors}");
+    if cfg!(unix) {
+        assert_eq!(errors[0], "missing.txt: No such file or directory");
+    }
+    assert_eq!(
+        errors.as_array().unwrap()[1..],
+        [
+            json!("../outside.txt is outside the workspace"),
+            json!("The text to replace was not found in a/b.txt"),
+            json!("The text to replace is in a/b.txt 2 times; it must be there once"),
+            json!("The content for big.txt is 1048577 bytes; the limit is 1048576"),
+        ]
+    );
     let run = e.run(i(&all[0]["run_id"])).await;
     assert_eq!((run["tools"]["servers"].clone(), run["tools"]["code"]["namespaces"].clone()), (json!([]), json!([])));
     assert!(!s(&run["tools"]["definitions"][0]["function"]["description"]).contains("`tools`"));
@@ -535,4 +557,34 @@ async fn commands_can_use_the_network_when_the_run_turns_it_on() {
     assert_eq!(seen(&on[0]["trace"][1])["result"], "opened");
     let run = e.run(i(&on[0]["run_id"])).await;
     assert!(s(&run["tools"]["definitions"][0]["function"]["description"]).contains("Commands can use the network."));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_cannot_start_here_says_why() {
+    // What a stored run meets when it starts or resumes: the reason it pauses with.
+    let limits = || ReplLimits { timeout: std::time::Duration::from_secs(5), memory_bytes: 32 << 20, budget: None, store_chars: 1000 };
+    let open = |code: Value, allow_shell: bool| async move {
+        let options: CodeModeOptions = serde_json::from_value(code).unwrap();
+        let built = code_tool(&[], &options).unwrap();
+        ReplRun::open(&built.snapshot, &options, limits(), allow_shell).await.err()
+    };
+    // A template that is gone.
+    let gone = open(json!({"format": "repl", "shell": false, "workspace_template": "/no/such/template/folder"}), true).await.unwrap();
+    assert!(gone.starts_with("The template folder cannot be used: "), "{gone}");
+    // The data folder moved to a server without the operator's opt-in.
+    let template = open(json!({"format": "repl", "shell": false, "workspace_template": "/no/such/template/folder"}), false).await.unwrap();
+    assert!(template.starts_with("A workspace template is a folder of this machine"), "{template}");
+    let shell = open(json!({"format": "repl"}), false).await.unwrap();
+    assert!(shell.starts_with("Shell commands run on this machine, so the shell is off in server mode"), "{shell}");
+    // Allowed, on a computer without a sandbox: the sandbox's reason and the ways out.
+    let support = stellarator_shell::support();
+    match open(json!({"format": "repl"}), true).await {
+        None => assert!(support.available),
+        Some(reason) => {
+            assert!(!support.available);
+            assert!(reason.starts_with("Commands cannot run here: ") && reason.contains("Turn the shell off"), "{reason}");
+        }
+    }
+    // File helpers alone need neither.
+    assert_eq!(open(json!({"format": "repl", "shell": false}), false).await, None);
 }
