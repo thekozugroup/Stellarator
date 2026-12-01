@@ -1,0 +1,58 @@
+{
+  "causes": [
+    {
+      "id": "strings-for-buffers",
+      "title": "stdout and stderr are strings, not Buffers",
+      "reason": "Bun gives a command's stdout and stderr as Buffers. The sandbox has no Buffer, and a model's result is JSON, where a Buffer would be a list of byte numbers; so they are strings here. `.toString()` and string interpolation work on both. What differs is what only a Buffer has: `typeof`, its JSON form, its length in bytes, `text(encoding)`, and bytes that are not UTF-8 (replaced with U+FFFD when the output is read).",
+      "cases": [
+        "buffer/typeof-stdout",
+        "buffer/json-of-output",
+        "buffer/length-of-non-ascii",
+        "buffer/text-with-encoding",
+        "buffer/bytes-that-are-not-text"
+      ]
+    },
+    {
+      "id": "bash-runs-the-command",
+      "title": "bash runs the command line, not Bun's shell",
+      "reason": "A command line goes to `bash -c` in the sandbox (Claude Code's `$` goes to its Bash tool). A command that does not exist is bash's error (exit code 127, `command not found` in bash's words) where Bun's own shell answers 1 with its own message. `.cwd(dir)` becomes `cd 'dir' && command`, the form Claude Code's page shows, so a folder that does not exist is bash's `cd` failing (a ShellError with exit code 1) where Bun throws `No such file or directory` before it starts anything.",
+      "cases": [
+        "error/command-not-found",
+        "cwd/missing"
+      ]
+    },
+    {
+      "id": "fixed-environment",
+      "title": ".env() adds to the sandbox's environment",
+      "reason": "In Bun `.env(vars)` replaces the whole environment. A command in the sandbox always has the fixed short list of crates/shell (PATH, HOME, TMPDIR, USER, SHELL, LANG, TERM, TZ, PWD), and `.env(vars)` adds to it: a variable of that list, such as TERM, is still set.",
+      "cases": [
+        "env/replaces-the-environment"
+      ]
+    },
+    {
+      "id": "engine-messages",
+      "title": "JSON.parse's error message is the engine's",
+      "reason": "Bun runs on JavaScriptCore, whose JSON.parse says `JSON Parse error: Unexpected identifier \"nope\"`. The sandbox words JSON errors as V8 does, in every code mode format. The error's type (SyntaxError) is the same.",
+      "cases": [
+        "error/json-message"
+      ]
+    },
+    {
+      "id": "escape-of-a-backspace",
+      "title": "$.escape of a backspace character",
+      "reason": "For text with a backspace character (U+0008) Bun 1.4.5 closes the quotes after it and opens them again (`\"a\\b\"\"b\"`). The sandbox leaves such text as it is: the character means nothing to bash. Both are read by bash as the same text.",
+      "cases": [
+        "escape/backspace"
+      ]
+    },
+    {
+      "id": "not-in-the-sandbox",
+      "title": "blob() and $.braces are not there",
+      "reason": "The sandbox has no Blob, so a command's promise and its output have no `blob()`. `$.braces` expands braces as Bun's own shell parser does, which the sandbox does not have: bash expands them when the command runs.",
+      "cases": [
+        "missing/blob",
+        "missing/braces"
+      ]
+    }
+  ]
+}

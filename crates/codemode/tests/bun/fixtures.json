@@ -1,0 +1,1821 @@
+{
+ "source": {
+  "bun": "1.4.5",
+  "note": "written by generate.mjs; do not edit by hand"
+ },
+ "values": {
+  "s": "a b  c",
+  "special": "it's \"q\" $HOME `x` \\ *"
+ },
+ "cases": [
+  {
+   "id": "output/text",
+   "code": "async ($, v) => await $`echo hello`.text()",
+   "bun": {
+    "value": "hello\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/text-no-newline",
+   "code": "async ($, v) => await $`printf 'no newline'`.text()",
+   "bun": {
+    "value": "no newline",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/text-empty",
+   "code": "async ($, v) => await $`true`.text()",
+   "bun": {
+    "value": "",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/text-multiline",
+   "code": "async ($, v) => await $`printf 'one\\ntwo\\nthree\\n'`.text()",
+   "bun": {
+    "value": "one\ntwo\nthree\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/json-object",
+   "code": "async ($, v) => await $`echo '{\"a\": [1, 2], \"b\": null}'`.json()",
+   "bun": {
+    "value": {
+     "a": [
+      1,
+      2
+     ],
+     "b": null
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/json-array",
+   "code": "async ($, v) => await $`echo '[1, \"two\", false]'`.json()",
+   "bun": {
+    "value": [
+     1,
+     "two",
+     false
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/json-number",
+   "code": "async ($, v) => await $`echo 42`.json()",
+   "bun": {
+    "value": 42,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/lines",
+   "code": "async ($, v) => {\n    const out = [];\n    for await (const line of $`printf 'a\\nb\\n\\nc\\n'`.lines())\n      out.push(line);\n    return out;\n  }",
+   "bun": {
+    "value": [
+     "a",
+     "b",
+     "",
+     "c",
+     ""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/lines-no-trailing-newline",
+   "code": "async ($, v) => {\n    const out = [];\n    for await (const line of $`printf 'a\\nb'`.lines())\n      out.push(line);\n    return out;\n  }",
+   "bun": {
+    "value": [
+     "a",
+     "b"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/lines-empty",
+   "code": "async ($, v) => {\n    const out = [];\n    for await (const line of $`true`.lines())\n      out.push(line);\n    return out;\n  }",
+   "bun": {
+    "value": [
+     ""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/lines-crlf",
+   "code": "async ($, v) => {\n    const out = [];\n    for await (const line of $`printf 'a\\r\\nb\\r\\n'`.lines())\n      out.push(line);\n    return out;\n  }",
+   "bun": {
+    "value": [
+     "a\r",
+     "b\r",
+     ""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/await-fields",
+   "code": "async ($, v) => {\n    const o = await $`echo hello`.quiet();\n    return { keys: Object.keys(o), stdout: o.stdout.toString(), stderr: o.stderr.toString(), exitCode: o.exitCode };\n  }",
+   "bun": {
+    "value": {
+     "keys": [
+      "stdout",
+      "stderr",
+      "exitCode"
+     ],
+     "stdout": "hello\n",
+     "stderr": "",
+     "exitCode": 0
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/await-methods",
+   "code": "async ($, v) => {\n    const o = await $`echo '[1, 2]'`.quiet();\n    return { text: o.text(), again: o.text(), json: o.json(), bytes: Array.from(o.bytes()).slice(0, 3) };\n  }",
+   "bun": {
+    "value": {
+     "text": "[1, 2]\n",
+     "again": "[1, 2]\n",
+     "json": [
+      1,
+      2
+     ],
+     "bytes": [
+      91,
+      49,
+      44
+     ]
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/stdout-and-stderr",
+   "code": "async ($, v) => {\n    const o = await $`sh -c 'echo 1; echo 2 >&2; echo 3'`.quiet();\n    return [o.stdout.toString(), o.stderr.toString(), o.exitCode];\n  }",
+   "bun": {
+    "value": [
+     "1\n3\n",
+     "2\n",
+     0
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/stderr-with-exit-0",
+   "code": "async ($, v) => {\n    const o = await $`sh -c 'echo warn >&2'`.quiet();\n    return [o.exitCode, o.stderr.toString(), o.stdout.toString()];\n  }",
+   "bun": {
+    "value": [
+     0,
+     "warn\n",
+     ""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/template-of-stdout",
+   "code": "async ($, v) => {\n    const o = await $`echo s`.quiet();\n    return [String(o.stdout), `${o.stdout}`, o.stdout.toString()];\n  }",
+   "bun": {
+    "value": [
+     "s\n",
+     "s\n",
+     "s\n"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/large",
+   "code": "async ($, v) => (await $`sh -c 'i=0; while [ $i -lt 2000 ]; do echo 0123456789; i=$((i+1)); done'`.text()).length",
+   "bun": {
+    "value": 22000,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/unicode",
+   "code": "async ($, v) => await $`printf 'h\\u00E9llo w\\u00F6rld \\u2603 \\u65E5\\u672C\\n'`.text()",
+   "bun": {
+    "value": "héllo wörld ☃ 日本\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/promise-all",
+   "code": "async ($, v) => (await Promise.all([$`echo 1`.text(), $`echo 2`.text(), $`echo 3`.text()])).join(\"\")",
+   "bun": {
+    "value": "1\n2\n3\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/then-chain",
+   "code": "async ($, v) => await $`echo chained`.quiet().then((o) => o.stdout.toString().trim().toUpperCase())",
+   "bun": {
+    "value": "CHAINED",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/finally",
+   "code": "async ($, v) => {\n    let ran = 0;\n    await $`true`.quiet().finally(() => {\n      ran = 1;\n    });\n    return ran;\n  }",
+   "bun": {
+    "value": 1,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/quiet-then-text",
+   "code": "async ($, v) => await $`echo qt`.quiet().text()",
+   "bun": {
+    "value": "qt\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "output/instanceof",
+   "code": "async ($, v) => {\n    const p = $`true`.quiet(), seen = [p instanceof Promise, p instanceof $.ShellPromise, typeof p.then, typeof p.catch, typeof p.finally];\n    await p;\n    return seen;\n  }",
+   "bun": {
+    "value": [
+     true,
+     true,
+     "function",
+     "function",
+     "function"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/pipe",
+   "code": "async ($, v) => await $`echo hello | tr a-z A-Z`.text()",
+   "bun": {
+    "value": "HELLO\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/and-or",
+   "code": "async ($, v) => await $`false || echo recovered`.text()",
+   "bun": {
+    "value": "recovered\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/and",
+   "code": "async ($, v) => await $`true && echo both`.text()",
+   "bun": {
+    "value": "both\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/substitution",
+   "code": "async ($, v) => await $`echo $(echo inner)`.text()",
+   "bun": {
+    "value": "inner\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/two-lines",
+   "code": "async ($, v) => await $`echo a\necho b`.text()",
+   "bun": {
+    "value": "a\nb\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/redirect-to-file",
+   "code": "async ($, v) => {\n    await $`echo data > r.txt`.quiet();\n    return await $`cat r.txt`.text();\n  }",
+   "bun": {
+    "value": "data\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/append-to-file",
+   "code": "async ($, v) => {\n    await $`echo one > r.txt`.quiet();\n    await $`echo two >> r.txt`.quiet();\n    return await $`cat r.txt`.text();\n  }",
+   "bun": {
+    "value": "one\ntwo\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/variable-prefix",
+   "code": "async ($, v) => await $`FOO=bar sh -c 'printf %s \"$FOO\"'`.text()",
+   "bun": {
+    "value": "bar",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/raw-backslash-in-quotes",
+   "code": "async ($, v) => await $`printf '%s' 'a\\tb'`.text()",
+   "bun": {
+    "value": "a\\tb",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/backslash-space",
+   "code": "async ($, v) => await $`printf '%s|' a\\ b`.text()",
+   "bun": {
+    "value": "a b|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/stdin-is-empty",
+   "code": "async ($, v) => await $`cat`.text()",
+   "bun": {
+    "value": "",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/empty-command",
+   "code": "async ($, v) => await $``.text()",
+   "bun": {
+    "value": "",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "syntax/files-stay-between-commands",
+   "code": "async ($, v) => {\n    await $`mkdir -p d/e`.quiet();\n    await $`touch d/e/f.txt`.quiet();\n    return await $`ls d/e`.text();\n  }",
+   "bun": {
+    "value": "f.txt\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/exit-code",
+   "code": "async ($, v) => {\n    try {\n      await $`sh -c 'echo out; echo err >&2; exit 3'`.quiet();\n      return \"no error\";\n    } catch (e) {\n      return { name: e.name, message: e.message, exitCode: e.exitCode, stdout: e.stdout.toString(), stderr: e.stderr.toString(), keys: Object.keys(e) };\n    }\n  }",
+   "bun": {
+    "value": {
+     "name": "ShellError",
+     "message": "Failed with exit code 3",
+     "exitCode": 3,
+     "stdout": "out\n",
+     "stderr": "err\n",
+     "keys": [
+      "exitCode",
+      "stdout",
+      "stderr",
+      "name"
+     ]
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/uncaught",
+   "code": "async ($, v) => await $`sh -c 'echo out; echo err >&2; exit 3'`.quiet()",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 3",
+     "exitCode": 3,
+     "stdout": "out\n",
+     "stderr": "err\n"
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/text-throws",
+   "code": "async ($, v) => await $`sh -c 'echo out; exit 3'`.text()",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 3",
+     "exitCode": 3,
+     "stdout": "out\n",
+     "stderr": ""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/json-throws",
+   "code": "async ($, v) => await $`sh -c 'echo \"[1]\"; exit 2'`.json()",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 2",
+     "exitCode": 2,
+     "stdout": "[1]\n",
+     "stderr": ""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/lines-throw",
+   "code": "async ($, v) => {\n    const out = [];\n    for await (const line of $`sh -c 'echo x; exit 2'`.lines())\n      out.push(line);\n    return out;\n  }",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 2",
+     "exitCode": 2,
+     "stdout": "x\n",
+     "stderr": ""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/false",
+   "code": "async ($, v) => await $`false`.quiet()",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 1",
+     "exitCode": 1,
+     "stdout": "",
+     "stderr": ""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/exit-255",
+   "code": "async ($, v) => (await $`sh -c 'exit 255'`.nothrow().quiet()).exitCode",
+   "bun": {
+    "value": 255,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/killed-by-signal",
+   "code": "async ($, v) => (await $`sh -c 'kill -9 $$'`.nothrow().quiet()).exitCode",
+   "bun": {
+    "value": 137,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/is-an-error",
+   "code": "async ($, v) => {\n    try {\n      await $`false`.quiet();\n    } catch (e) {\n      return [e instanceof Error, e instanceof $.ShellError, String(e), typeof e.text, typeof e.json, e.text()];\n    }\n  }",
+   "bun": {
+    "value": [
+     true,
+     true,
+     "ShellError: Failed with exit code 1",
+     "function",
+     "function",
+     ""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/methods",
+   "code": "async ($, v) => {\n    try {\n      await $`sh -c 'echo \"[7]\"; exit 1'`.quiet();\n    } catch (e) {\n      return [e.text(), e.json()];\n    }\n  }",
+   "bun": {
+    "value": [
+     "[7]\n",
+     [
+      7
+     ]
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/catch",
+   "code": "async ($, v) => await $`sh -c 'exit 9'`.quiet().catch((e) => `caught ${e.exitCode}`)",
+   "bun": {
+    "value": "caught 9",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/nothrow",
+   "code": "async ($, v) => {\n    const o = await $`sh -c 'echo out; echo err >&2; exit 3'`.nothrow().quiet();\n    return { stdout: o.stdout.toString(), stderr: o.stderr.toString(), exitCode: o.exitCode };\n  }",
+   "bun": {
+    "value": {
+     "stdout": "out\n",
+     "stderr": "err\n",
+     "exitCode": 3
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/nothrow-text",
+   "code": "async ($, v) => await $`sh -c 'echo out; exit 3'`.nothrow().text()",
+   "bun": {
+    "value": "out\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/nothrow-lines",
+   "code": "async ($, v) => {\n    const out = [];\n    for await (const line of $`sh -c 'echo x; exit 2'`.nothrow().lines())\n      out.push(line);\n    return out;\n  }",
+   "bun": {
+    "value": [
+     "x",
+     ""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/throws-false",
+   "code": "async ($, v) => (await $`sh -c 'exit 4'`.throws(!1).quiet()).exitCode",
+   "bun": {
+    "value": 4,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/throws-true-after-nothrow",
+   "code": "async ($, v) => await $`sh -c 'exit 4'`.nothrow().throws(!0).quiet()",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 4",
+     "exitCode": 4,
+     "stdout": "",
+     "stderr": ""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/nothrow-after-throws",
+   "code": "async ($, v) => (await $`sh -c 'exit 4'`.throws(!0).nothrow().quiet()).exitCode",
+   "bun": {
+    "value": 4,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/global-nothrow",
+   "code": "async ($, v) => {\n    $.nothrow();\n    const o = await $`sh -c 'exit 5'`.quiet();\n    $.throws(!0);\n    return o.exitCode;\n  }",
+   "bun": {
+    "value": 5,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/global-throws-false",
+   "code": "async ($, v) => {\n    $.throws(!1);\n    const o = await $`sh -c 'exit 6'`.quiet();\n    $.throws(!0);\n    return o.exitCode;\n  }",
+   "bun": {
+    "value": 6,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/global-throws-restored",
+   "code": "async ($, v) => {\n    $.nothrow();\n    $.throws(!0);\n    return await $`sh -c 'exit 7'`.quiet();\n  }",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 7",
+     "exitCode": 7,
+     "stdout": "",
+     "stderr": ""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/throws-overrides-global",
+   "code": "async ($, v) => {\n    $.nothrow();\n    try {\n      return await $`sh -c 'exit 8'`.throws(!0).quiet();\n    } finally {\n      $.throws(!0);\n    }\n  }",
+   "bun": {
+    "error": {
+     "name": "ShellError",
+     "message": "Failed with exit code 8",
+     "exitCode": 8,
+     "stdout": "",
+     "stderr": ""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/json-of-invalid-output",
+   "code": "async ($, v) => {\n    try {\n      await $`echo nope`.json();\n      return \"parsed\";\n    } catch (e) {\n      return [e.name, e instanceof SyntaxError];\n    }\n  }",
+   "bun": {
+    "value": [
+     "SyntaxError",
+     true
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/json-message",
+   "code": "async ($, v) => await $`echo nope`.json()",
+   "bun": {
+    "error": {
+     "name": "SyntaxError",
+     "message": "JSON Parse error: Unexpected identifier \"nope\""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "error/command-not-found",
+   "code": "async ($, v) => {\n    const o = await $`no-such-command-xyz`.nothrow().quiet();\n    return { exitCode: o.exitCode, stderr: o.stderr.toString() };\n  }",
+   "bun": {
+    "value": {
+     "exitCode": 1,
+     "stderr": "bun: command not found: no-such-command-xyz\n"
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "start/changing-a-running-command",
+   "code": "async ($, v) => {\n    const p = $`echo x`.quiet();\n    p.then(() => {});\n    try {\n      p.cwd(\"/tmp\");\n      return \"no error\";\n    } catch (e) {\n      return e.message;\n    } finally {\n      await p;\n    }\n  }",
+   "bun": {
+    "value": "Shell is already running",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "start/not-awaited-does-not-run",
+   "code": "async ($, v) => {\n    $`touch unawaited.txt`;\n    await new Promise((resolve) => setTimeout(resolve, 300));\n    return await $`sh -c 'test -e unawaited.txt && echo ran || echo did-not-run'`.text();\n  }",
+   "bun": {
+    "value": "did-not-run\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "start/run-starts-it",
+   "code": "async ($, v) => {\n    const p = $`touch started.txt`.quiet().run();\n    await new Promise((resolve) => setTimeout(resolve, 300));\n    const seen = await $`sh -c 'test -e started.txt && echo ran || echo did-not-run'`.text();\n    await p;\n    return seen;\n  }",
+   "bun": {
+    "value": "ran\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "start/plain-call",
+   "code": "async ($, v) => {\n    try {\n      $(\"echo not a template\");\n      return \"no error\";\n    } catch (e) {\n      return [e.name, e.message];\n    }\n  }",
+   "bun": {
+    "value": [
+     "Error",
+     "Please use '$' as a tagged template function: $`cmd arg1 arg2`"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "start/quiet-argument",
+   "code": "async ($, v) => (await $`echo q`.quiet(!0)).stdout.toString()",
+   "bun": {
+    "value": "q\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/awaited",
+   "code": "async ($, v) => (await $`echo printed`).exitCode",
+   "bun": {
+    "value": 0,
+    "stdout": "printed\n",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/awaited-stderr",
+   "code": "async ($, v) => (await $`sh -c 'echo to-stderr >&2'`).exitCode",
+   "bun": {
+    "value": 0,
+    "stdout": "",
+    "stderr": "to-stderr\n"
+   }
+  },
+  {
+   "id": "echo/both-streams",
+   "code": "async ($, v) => (await $`sh -c 'echo out; echo err >&2'`).exitCode",
+   "bun": {
+    "value": 0,
+    "stdout": "out\n",
+    "stderr": "err\n"
+   }
+  },
+  {
+   "id": "echo/quiet",
+   "code": "async ($, v) => (await $`sh -c 'echo out; echo err >&2'`.quiet()).exitCode",
+   "bun": {
+    "value": 0,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/text",
+   "code": "async ($, v) => (await $`sh -c 'echo out; echo err >&2'`.text()).length",
+   "bun": {
+    "value": 4,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/json",
+   "code": "async ($, v) => await $`sh -c 'echo \"[1]\"; echo err >&2'`.json()",
+   "bun": {
+    "value": [
+     1
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/lines",
+   "code": "async ($, v) => {\n    let count = 0;\n    for await (const line of $`sh -c 'echo out; echo err >&2'`.lines())\n      count += line.length;\n    return count;\n  }",
+   "bun": {
+    "value": 3,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/nothrow",
+   "code": "async ($, v) => (await $`sh -c 'echo out; echo err >&2; exit 1'`.nothrow()).exitCode",
+   "bun": {
+    "value": 1,
+    "stdout": "out\n",
+    "stderr": "err\n"
+   }
+  },
+  {
+   "id": "echo/failing",
+   "code": "async ($, v) => {\n    try {\n      await $`sh -c 'echo out; echo err >&2; exit 1'`;\n    } catch (e) {\n      return e.exitCode;\n    }\n  }",
+   "bun": {
+    "value": 1,
+    "stdout": "out\n",
+    "stderr": "err\n"
+   }
+  },
+  {
+   "id": "echo/two-commands-in-order",
+   "code": "async ($, v) => {\n    await $`echo first`;\n    await $`echo second`;\n    return null;\n  }",
+   "bun": {
+    "value": null,
+    "stdout": "first\nsecond\n",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/quiet-false",
+   "code": "async ($, v) => (await $`echo shown`.quiet(!1)).exitCode",
+   "bun": {
+    "value": 0,
+    "stdout": "shown\n",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "echo/then",
+   "code": "async ($, v) => await $`echo via-then`.then((o) => o.exitCode)",
+   "bun": {
+    "value": 0,
+    "stdout": "via-then\n",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/spaces",
+   "code": "async ($, v) => await $`printf '%s|' ${v.s}`.text()",
+   "bun": {
+    "value": "a b  c|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/special-characters",
+   "code": "async ($, v) => await $`printf '%s|' ${v.special}`.text()",
+   "bun": {
+    "value": "it's \"q\" $HOME `x` \\ *|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/empty-string",
+   "code": "async ($, v) => await $`printf '%s|' a ${\"\"} b`.text()",
+   "bun": {
+    "value": "a||b|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/numbers-and-booleans",
+   "code": "async ($, v) => await $`printf '%s|' ${42} ${1.5} ${-5} ${0} ${!0} ${!1}`.text()",
+   "bun": {
+    "value": "42|1.5|-5|0|true|false|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/null-undefined-nan",
+   "code": "async ($, v) => await $`printf '%s|' ${null} ${void 0} ${NaN}`.text()",
+   "bun": {
+    "value": "null|undefined|NaN|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/bigint",
+   "code": "async ($, v) => await $`printf '%s|' ${10n}`.text()",
+   "bun": {
+    "value": "10|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/newline",
+   "code": "async ($, v) => await $`printf '%s|' ${`l1\nl2`}`.text()",
+   "bun": {
+    "value": "l1\nl2|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/tab-and-cr",
+   "code": "async ($, v) => await $`printf '%s|' ${\"a\\tb\"} ${\"c\\rd\"}`.text()",
+   "bun": {
+    "value": "a\tb|c\rd|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/glob-characters",
+   "code": "async ($, v) => await $`printf '%s|' ${\"*\"} ${\"file?.txt\"} ${\"[abc]\"} ${\"{a,b}\"}`.text()",
+   "bun": {
+    "value": "*|file?.txt|[abc]|{a,b}|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/leading-dash",
+   "code": "async ($, v) => await $`printf '%s|' x ${\"-n\"} ${\"--flag=1\"}`.text()",
+   "bun": {
+    "value": "x|-n|--flag=1|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/tilde",
+   "code": "async ($, v) => await $`printf '%s|' ${\"~/x\"} ${\"~\"}`.text()",
+   "bun": {
+    "value": "~/x|~|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/equals",
+   "code": "async ($, v) => await $`printf '%s|' ${\"A=b c\"}`.text()",
+   "bun": {
+    "value": "A=b c|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/hash",
+   "code": "async ($, v) => await $`printf '%s|' ${\"#not a comment\"}`.text()",
+   "bun": {
+    "value": "#not a comment|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/bang",
+   "code": "async ($, v) => await $`printf '%s|' ${\"hello!\"} ${\"!x\"}`.text()",
+   "bun": {
+    "value": "hello!|!x|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/injection-semicolon",
+   "code": "async ($, v) => await $`printf '%s|' ${\"a; echo INJECTED\"}`.text()",
+   "bun": {
+    "value": "a; echo INJECTED|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/injection-substitution",
+   "code": "async ($, v) => await $`printf '%s|' ${\"$(echo INJECTED)\"}`.text()",
+   "bun": {
+    "value": "$(echo INJECTED)|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/injection-backticks",
+   "code": "async ($, v) => await $`printf '%s|' ${\"`echo INJECTED`\"}`.text()",
+   "bun": {
+    "value": "`echo INJECTED`|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/injection-pipe",
+   "code": "async ($, v) => await $`printf '%s|' ${\"a | cat\"} ${\"a && b\"} ${\"a || b\"}`.text()",
+   "bun": {
+    "value": "a | cat|a && b|a || b|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/injection-redirect",
+   "code": "async ($, v) => {\n    const out = await $`printf '%s|' ${\"> injected.txt\"} ${\"< x\"}`.text(), made = await $`sh -c 'test -e injected.txt && echo made || echo not-made'`.text();\n    return [out, made];\n  }",
+   "bun": {
+    "value": [
+     "> injected.txt|< x|",
+     "not-made\n"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/injection-variable",
+   "code": "async ($, v) => await $`FOO=secret sh -c 'printf \"%s|\" \"$@\"' sh ${\"$FOO\"} ${\"${FOO}\"}`.text()",
+   "bun": {
+    "value": "$FOO|${FOO}|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/quotes",
+   "code": "async ($, v) => await $`printf '%s|' ${\"'\"} ${'\"'} ${`'\"'`} ${`a\"b'c`}`.text()",
+   "bun": {
+    "value": "'|\"|'\"'|a\"b'c|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/backslashes",
+   "code": "async ($, v) => await $`printf '%s|' ${\"trail\\\\\"} ${\"\\\\\"} ${\"a\\\\nb\"}`.text()",
+   "bun": {
+    "value": "trail\\|\\|a\\nb|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/unicode",
+   "code": "async ($, v) => await $`printf '%s|' ${\"h\\xE9llo w\\xF6rld \\u2603\"} ${\"\\u65E5\\u672C\\u8A9E\"} ${\"\\uD83D\\uDE00\"}`.text()",
+   "bun": {
+    "value": "héllo wörld ☃|日本語|😀|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/long",
+   "code": "async ($, v) => (await $`printf '%s' ${\"x\".repeat(50000)}`.text()).length",
+   "bun": {
+    "value": 50000,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/adjacent-text",
+   "code": "async ($, v) => await $`printf '%s|' pre-${v.s}-post`.text()",
+   "bun": {
+    "value": "pre-a b  c-post|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/two-adjacent",
+   "code": "async ($, v) => await $`printf '%s|' ${\"a b\"}${\"c d\"}`.text()",
+   "bun": {
+    "value": "a bc d|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/empty-adjacent",
+   "code": "async ($, v) => await $`printf '%s|' pre${\"\"}post`.text()",
+   "bun": {
+    "value": "prepost|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/in-double-quotes",
+   "code": "async ($, v) => await $`printf '%s|' \"in ${v.s} dq\"`.text()",
+   "bun": {
+    "value": "in a b  c dq|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/in-single-quotes",
+   "code": "async ($, v) => await $`printf '%s|' 'in ${v.s} sq'`.text()",
+   "bun": {
+    "value": "in a b  c sq|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/special-in-double-quotes",
+   "code": "async ($, v) => await $`printf '%s|' \"x ${v.special} y\"`.text()",
+   "bun": {
+    "value": "x it's \"q\" $HOME `x` \\ * y|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/dollar-in-double-quotes",
+   "code": "async ($, v) => await $`printf '%s|' \"${\"$HOME\"}\" \"${\"`id`\"}\"`.text()",
+   "bun": {
+    "value": "$HOME|`id`|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/quote-in-double-quotes",
+   "code": "async ($, v) => await $`printf '%s|' \"${'say \"hi\"'}\"`.text()",
+   "bun": {
+    "value": "say \"hi\"|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/quote-in-single-quotes",
+   "code": "async ($, v) => await $`printf '%s|' '${\"it's\"}'`.text()",
+   "bun": {
+    "value": "it's|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/in-substitution",
+   "code": "async ($, v) => await $`echo $(printf '%s|' ${\"a b\"})`.text()",
+   "bun": {
+    "value": "a b|\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/in-quoted-substitution",
+   "code": "async ($, v) => await $`echo \"$(printf '%s|' ${\"a b\"})\"`.text()",
+   "bun": {
+    "value": "a b|\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/redirect-target",
+   "code": "async ($, v) => {\n    await $`echo to-file > ${\"out file.txt\"}`.quiet();\n    return await $`cat ${\"out file.txt\"}`.text();\n  }",
+   "bun": {
+    "value": "to-file\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/variable-assignment",
+   "code": "async ($, v) => await $`X=${\"a b\"} sh -c 'printf \"%s|\" \"$X\"'`.text()",
+   "bun": {
+    "value": "a b|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/command-name",
+   "code": "async ($, v) => await $`${\"printf\"} '%s|' ok`.text()",
+   "bun": {
+    "value": "ok|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array",
+   "code": "async ($, v) => await $`printf '%s|' ${[\"x y\", \"z\", 3]}`.text()",
+   "bun": {
+    "value": "x y|z|3|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-nested",
+   "code": "async ($, v) => await $`printf '%s|' ${[\"a\", [\"b\", [\"c d\"]]]}`.text()",
+   "bun": {
+    "value": "a|b|c d|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-empty",
+   "code": "async ($, v) => await $`printf '%s|' a ${[]} b`.text()",
+   "bun": {
+    "value": "a|b|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-single",
+   "code": "async ($, v) => await $`printf '%s|' ${[\"only one\"]}`.text()",
+   "bun": {
+    "value": "only one|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-empty-string",
+   "code": "async ($, v) => await $`printf '%s|' ${[\"\", \"x\"]}`.text()",
+   "bun": {
+    "value": "|x|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-of-values",
+   "code": "async ($, v) => await $`printf '%s|' ${[\"a\", null, void 0, 1, !0]}`.text()",
+   "bun": {
+    "value": "a|null|undefined|1|true|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-adjacent",
+   "code": "async ($, v) => await $`printf '%s|' pre${[\"a\", \"b\"]}post`.text()",
+   "bun": {
+    "value": "prea|bpost|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-empty-adjacent",
+   "code": "async ($, v) => await $`printf '%s|' pre${[]}post`.text()",
+   "bun": {
+    "value": "prepost|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-in-double-quotes",
+   "code": "async ($, v) => await $`printf '%s|' \"${[\"a b\", \"c\"]}\"`.text()",
+   "bun": {
+    "value": "a b c|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/array-in-single-quotes",
+   "code": "async ($, v) => await $`printf '%s|' '${[\"a b\", \"c\"]}'`.text()",
+   "bun": {
+    "value": "a b c|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/raw",
+   "code": "async ($, v) => await $`printf '%s|' ${{ raw: \"x y z\" }}`.text()",
+   "bun": {
+    "value": "x|y|z|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/raw-with-syntax",
+   "code": "async ($, v) => await $`printf '%s|' ${{ raw: \"a && printf '%s|' b\" }}`.text()",
+   "bun": {
+    "value": "a|b|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/raw-number",
+   "code": "async ($, v) => await $`printf '%s|' ${{ raw: 5 }}`.text()",
+   "bun": {
+    "value": "5|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/raw-in-array",
+   "code": "async ($, v) => await $`printf '%s|' ${[\"a\", { raw: \"b c\" }]}`.text()",
+   "bun": {
+    "value": "a|b|c|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/raw-of-escape",
+   "code": "async ($, v) => await $`printf '%s|' ${{ raw: $.escape(\"a b $HOME\") }}`.text()",
+   "bun": {
+    "value": "a b $HOME|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/object-with-tostring",
+   "code": "async ($, v) => await $`printf '%s|' ${{\n    toString() {\n      return \"custom text\";\n    }\n  }}`.text()",
+   "bun": {
+    "value": "custom text|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/function",
+   "code": "async ($, v) => await $`printf '%s|' ${() => 1}`.text()",
+   "bun": {
+    "value": "() => 1|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/plain-object",
+   "code": "async ($, v) => {\n    try {\n      $`printf '%s|' ${{ a: 1 }}`;\n      return \"no error\";\n    } catch (e) {\n      return [e.name, e.message];\n    }\n  }",
+   "bun": {
+    "value": [
+     "Error",
+     "Invalid JS object used in shell: [object Object], you might need to call `.toString()` on it"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/plain-object-in-array",
+   "code": "async ($, v) => {\n    try {\n      $`printf '%s|' ${[{ a: 1 }]}`;\n      return \"no error\";\n    } catch (e) {\n      return [e.name, e.message];\n    }\n  }",
+   "bun": {
+    "value": [
+     "Error",
+     "Invalid JS object used in shell: [object Object], you might need to call `.toString()` on it"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/output-object",
+   "code": "async ($, v) => {\n    const o = await $`echo from-output`.quiet();\n    try {\n      $`printf '%s|' ${o}`;\n      return \"no error\";\n    } catch (e) {\n      return [e.name, e.message];\n    }\n  }",
+   "bun": {
+    "value": [
+     "Error",
+     "Invalid JS object used in shell: [object Object], you might need to call `.toString()` on it"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/symbol",
+   "code": "async ($, v) => {\n    try {\n      $`printf '%s|' ${Symbol(\"s\")}`;\n      return \"no error\";\n    } catch (e) {\n      return [e.name, e.message];\n    }\n  }",
+   "bun": {
+    "value": [
+     "TypeError",
+     "Cannot convert a symbol to a string"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/date",
+   "code": "async ($, v) => await $`printf '%s|' ${new Date(0)}`.text()",
+   "bun": {
+    "value": "Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/relative",
+   "code": "async ($, v) => {\n    await $`mkdir -p sub/dir`.quiet();\n    return await $`sh -c 'basename \"$PWD\"'`.cwd(\"sub/dir\").text();\n  }",
+   "bun": {
+    "value": "dir\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/with-a-space",
+   "code": "async ($, v) => {\n    await $`mkdir -p ${\"my folder\"}`.quiet();\n    return await $`sh -c 'basename \"$PWD\"'`.cwd(\"my folder\").text();\n  }",
+   "bun": {
+    "value": "my folder\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/last-wins",
+   "code": "async ($, v) => {\n    await $`mkdir -p one two`.quiet();\n    return await $`sh -c 'basename \"$PWD\"'`.cwd(\"one\").cwd(\"two\").text();\n  }",
+   "bun": {
+    "value": "two\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/files-there",
+   "code": "async ($, v) => {\n    await $`mkdir -p sub`.quiet();\n    await $`touch made-here.txt`.cwd(\"sub\").quiet();\n    return await $`ls sub`.text();\n  }",
+   "bun": {
+    "value": "made-here.txt\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/global",
+   "code": "async ($, v) => {\n    await $`mkdir -p sub`.quiet();\n    $.cwd(\"sub\");\n    const inside = await $`sh -c 'basename \"$PWD\"'`.text();\n    $.cwd(void 0);\n    const outside = await $`sh -c 'test -d sub && echo back'`.text();\n    return [inside, outside];\n  }",
+   "bun": {
+    "value": [
+     "sub\n",
+     "back\n"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/missing",
+   "code": "async ($, v) => await $`echo unreachable`.cwd(\"no-such-folder\").text()",
+   "bun": {
+    "error": {
+     "name": "Error",
+     "message": "No such file or directory"
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "env/variable",
+   "code": "async ($, v) => await $`/bin/sh -c 'printf %s \"$FOO\"'`.env({ FOO: \"bar baz\" }).text()",
+   "bun": {
+    "value": "bar baz",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "env/number-and-undefined",
+   "code": "async ($, v) => await $`/bin/sh -c 'printf \"[%s][%s]\" \"$A\" \"$B\"'`.env({ A: 5, B: void 0 }).text()",
+   "bun": {
+    "value": "[5][]",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "env/last-wins",
+   "code": "async ($, v) => await $`/bin/sh -c 'printf \"[%s][%s]\" \"$A\" \"$B\"'`.env({ A: \"1\" }).env({ B: \"2\" }).text()",
+   "bun": {
+    "value": "[][2]",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "env/expanded-by-the-shell",
+   "code": "async ($, v) => await $`/bin/echo $FOO`.env({ FOO: \"from-env\" }).text()",
+   "bun": {
+    "value": "from-env\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "env/global",
+   "code": "async ($, v) => {\n    $.env({ FOO: \"global\" });\n    const set = await $`/bin/sh -c 'printf %s \"$FOO\"'`.text();\n    $.env(void 0);\n    return set;\n  }",
+   "bun": {
+    "value": "global",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "env/replaces-the-environment",
+   "code": "async ($, v) => await $`/bin/sh -c 'test -n \"$TERM\" && printf set || printf unset'`.env({ FOO: \"x\" }).text()",
+   "bun": {
+    "value": "unset",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/documented",
+   "code": "async ($, v) => $.escape('$(foo) `bar` \"baz\"')",
+   "bun": {
+    "value": "\"\\$(foo) \\`bar\\` \\\"baz\\\"\"",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/plain",
+   "code": "async ($, v) => [$.escape(\"plain\"), $.escape(\"path/to/file.txt\"), $.escape(\"a-b_c.d\"), $.escape(\"\\xE9\"), $.escape(\"\\u65E5\\u672C\")]",
+   "bun": {
+    "value": [
+     "plain",
+     "path/to/file.txt",
+     "a-b_c.d",
+     "é",
+     "日本"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/quoted",
+   "code": "async ($, v) => [$.escape(\"a b\"), $.escape(\"it's\"), $.escape(\"\"), $.escape(`a\nb`), $.escape(\"*?[x]\"), $.escape(\"~\"), $.escape(\"a;b|c&d\"), $.escape(\"x>y<z\"), $.escape(\"#c\"), $.escape(\"{a,b}\"), $.escape(\"a=b\"), $.escape(\"a,b\"), $.escape(\"(a)\")]",
+   "bun": {
+    "value": [
+     "\"a b\"",
+     "\"it's\"",
+     "\"\"",
+     "\"a\nb\"",
+     "\"*?[x]\"",
+     "\"~\"",
+     "\"a;b|c&d\"",
+     "\"x>y<z\"",
+     "\"#c\"",
+     "\"{a,b}\"",
+     "\"a=b\"",
+     "\"a,b\"",
+     "\"(a)\""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/escaped",
+   "code": "async ($, v) => [$.escape('a\"b'), $.escape(\"a$b\"), $.escape(\"a\\\\b\"), $.escape(\"a`b\"), $.escape(\"\\\\\"), $.escape(`a'b\"c`)]",
+   "bun": {
+    "value": [
+     "\"a\\\"b\"",
+     "\"a\\$b\"",
+     "\"a\\\\b\"",
+     "\"a\\`b\"",
+     "\"\\\\\"",
+     "\"a'b\\\"c\""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/digits",
+   "code": "async ($, v) => [$.escape(\"abc1\"), $.escape(\"42\"), $.escape(\"v1.2.3\")]",
+   "bun": {
+    "value": [
+     "\"abc1\"",
+     "\"42\"",
+     "\"v1.2.3\""
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/each-ascii-character",
+   "code": "async ($, v) => {\n    const out = {};\n    for (let code = 32;code < 127; code++) {\n      const c = String.fromCharCode(code);\n      out[c] = $.escape(`a${c}b`);\n    }\n    return out;\n  }",
+   "bun": {
+    "value": {
+     "0": "\"a0b\"",
+     "1": "\"a1b\"",
+     "2": "\"a2b\"",
+     "3": "\"a3b\"",
+     "4": "\"a4b\"",
+     "5": "\"a5b\"",
+     "6": "\"a6b\"",
+     "7": "\"a7b\"",
+     "8": "\"a8b\"",
+     "9": "\"a9b\"",
+     " ": "\"a b\"",
+     "!": "a!b",
+     "\"": "\"a\\\"b\"",
+     "#": "\"a#b\"",
+     "$": "\"a\\$b\"",
+     "%": "a%b",
+     "&": "\"a&b\"",
+     "'": "\"a'b\"",
+     "(": "\"a(b\"",
+     ")": "\"a)b\"",
+     "*": "\"a*b\"",
+     "+": "a+b",
+     ",": "\"a,b\"",
+     "-": "a-b",
+     ".": "a.b",
+     "/": "a/b",
+     ":": "a:b",
+     ";": "\"a;b\"",
+     "<": "\"a<b\"",
+     "=": "\"a=b\"",
+     ">": "\"a>b\"",
+     "?": "\"a?b\"",
+     "@": "a@b",
+     "A": "aAb",
+     "B": "aBb",
+     "C": "aCb",
+     "D": "aDb",
+     "E": "aEb",
+     "F": "aFb",
+     "G": "aGb",
+     "H": "aHb",
+     "I": "aIb",
+     "J": "aJb",
+     "K": "aKb",
+     "L": "aLb",
+     "M": "aMb",
+     "N": "aNb",
+     "O": "aOb",
+     "P": "aPb",
+     "Q": "aQb",
+     "R": "aRb",
+     "S": "aSb",
+     "T": "aTb",
+     "U": "aUb",
+     "V": "aVb",
+     "W": "aWb",
+     "X": "aXb",
+     "Y": "aYb",
+     "Z": "aZb",
+     "[": "\"a[b\"",
+     "\\": "\"a\\\\b\"",
+     "]": "\"a]b\"",
+     "^": "a^b",
+     "_": "a_b",
+     "`": "\"a\\`b\"",
+     "a": "aab",
+     "b": "abb",
+     "c": "acb",
+     "d": "adb",
+     "e": "aeb",
+     "f": "afb",
+     "g": "agb",
+     "h": "ahb",
+     "i": "aib",
+     "j": "ajb",
+     "k": "akb",
+     "l": "alb",
+     "m": "amb",
+     "n": "anb",
+     "o": "aob",
+     "p": "apb",
+     "q": "aqb",
+     "r": "arb",
+     "s": "asb",
+     "t": "atb",
+     "u": "aub",
+     "v": "avb",
+     "w": "awb",
+     "x": "axb",
+     "y": "ayb",
+     "z": "azb",
+     "{": "\"a{b\"",
+     "|": "\"a|b\"",
+     "}": "\"a}b\"",
+     "~": "\"a~b\""
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/round-trip",
+   "code": "async ($, v) => {\n    const values = [\"a b\", 'say \"hi\"', \"$HOME\", \"`x`\", \"back\\\\slash\", \"it's\", \"semi;colon\", `new\nline`, \"*\", \"\"], out = [];\n    for (const value of values)\n      out.push(await $`printf '%s' ${{ raw: $.escape(value) }}`.text() === value);\n    return out;\n  }",
+   "bun": {
+    "value": [
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/non-string",
+   "code": "async ($, v) => [$.escape(42), $.escape(!0)]",
+   "bun": {
+    "value": [
+     "\"42\"",
+     "true"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "escape/backspace",
+   "code": "async ($, v) => $.escape(\"a\\bb\")",
+   "bun": {
+    "value": "\"a\b\"\"b\"",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "buffer/typeof-stdout",
+   "code": "async ($, v) => typeof (await $`echo x`.quiet()).stdout",
+   "bun": {
+    "value": "object",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "buffer/json-of-output",
+   "code": "async ($, v) => JSON.stringify(await $`echo x`.quiet())",
+   "bun": {
+    "value": "{\"stdout\":{\"type\":\"Buffer\",\"data\":[120,10]},\"stderr\":{\"type\":\"Buffer\",\"data\":[]},\"exitCode\":0}",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "buffer/length-of-non-ascii",
+   "code": "async ($, v) => (await $`printf '\\u00E9'`.quiet()).stdout.length",
+   "bun": {
+    "value": 2,
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "buffer/text-with-encoding",
+   "code": "async ($, v) => (await $`echo hi`.quiet()).text(\"base64\")",
+   "bun": {
+    "value": "aGkK",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "buffer/bytes-that-are-not-text",
+   "code": "async ($, v) => Array.from((await $`printf '\\377\\376ok'`.quiet()).bytes())",
+   "bun": {
+    "value": [
+     255,
+     254,
+     111,
+     107
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "missing/blob",
+   "code": "async ($, v) => typeof $`true`.quiet().blob",
+   "bun": {
+    "value": "function",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "missing/braces",
+   "code": "async ($, v) => typeof $.braces",
+   "bun": {
+    "value": "function",
+    "stdout": "",
+    "stderr": ""
+   }
+  }
+ ]
+}

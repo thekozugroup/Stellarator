@@ -311,6 +311,8 @@ if (config.shell) {
       into.push({ text, raw: false });
       return into;
     }
+    // As Bun: a symbol has no text form here (String(symbol) would give one).
+    if (typeof value === "symbol") throw new TypeError("Cannot convert a symbol to a string");
     into.push({ text: String(value), raw: false });
     return into;
   };

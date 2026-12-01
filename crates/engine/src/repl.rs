@@ -214,6 +214,11 @@ impl Drop for SampleRepl {
 }
 
 impl SampleRepl {
+    /// The sample's JavaScript context.
+    pub fn session(&self) -> &ReplSession {
+        &self.session
+    }
+
     /// The sample's workspace folder, as commands see it.
     pub fn workspace_path(&self) -> Option<&std::path::Path> {
         self.workspace.as_deref().map(Workspace::path)

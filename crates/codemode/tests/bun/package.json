@@ -1,0 +1,13 @@
+{
+  "name": "stellarator-repl-bun-reference",
+  "private": true,
+  "description": "Runs Bun Shell's $ over a corpus and writes the fixtures the repl format's $ is tested against",
+  "type": "module",
+  "scripts": {
+    "fixtures": "bun generate.mjs",
+    "check": "bun generate.mjs --check"
+  },
+  "dependencies": {
+    "bun": "1.4.5"
+  }
+}
