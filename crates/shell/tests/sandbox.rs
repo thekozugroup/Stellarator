@@ -369,14 +369,17 @@ async fn processes_cannot_be_spawned_without_end() {
         let mark = marker();
         options.timeout = Duration::from_secs(3);
         options.limits = Limits { processes: Some(40), ..Limits::default() };
-        // One more process each turn, 2,000 times.
-        let command = format!("n=0; while [ $n -lt 2000 ]; do sleep {mark} & n=$((n+1)); echo $n > count; done; wait");
+        // One more process each turn, 2,000 times. The count is appended, not rewritten: `>` empties
+        // the file before echo writes, and a command stopped in between would leave it empty.
+        let command = format!("n=0; while [ $n -lt 2000 ]; do sleep {mark} & n=$((n+1)); echo $n >> count; done; wait");
         let started = Instant::now();
         let output = run(&workspace, &command, &options).await;
         assert!(started.elapsed() < Duration::from_secs(15), "{name}: took {:?}", started.elapsed());
         assert!(survivors(&mark).await.is_empty(), "{name}: processes outlived the command");
         assert!(output.all_processes_ended, "{name}");
-        let count: u32 = std::fs::read_to_string(workspace.path().join("count")).unwrap().trim().parse().unwrap();
+        let counts = std::fs::read_to_string(workspace.path().join("count")).unwrap();
+        let count: u32 = counts.lines().last().unwrap_or_default().parse().unwrap();
+        std::fs::remove_file(workspace.path().join("count")).unwrap();
         if cfg!(target_os = "linux") {
             // The shell and 39 more, exactly: the fortieth start is refused, bash waits and tries
             // again, and the timeout ends it.
