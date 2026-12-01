@@ -35,7 +35,7 @@ use crate::generation::{
     generate, last_user_text, prepare_messages, Backoff, GenerateError, GenerationResult, Progress, ProgressSink,
     ServerCaps,
 };
-use crate::tools::{run_sample, ToolRuntime, TOOL_ROUNDS};
+use crate::tools::{run_sample, Allowed, ToolRuntime, TOOL_ROUNDS};
 
 pub const RESTART_REASON: &str = "Paused because Stellarator restarted. Resume to continue.";
 pub const ENDPOINT_GONE: &str =
@@ -496,7 +496,7 @@ pub(crate) struct RunTask {
     tool_snapshot: Option<ToolSnapshot>,
     /// The open MCP sessions, while the task runs.
     tools: Mutex<Option<Arc<ToolRuntime>>>,
-    allow_stdio_mcp: bool,
+    allowed: Allowed,
     st: Mutex<State>,
     rates: Mutex<Rates>,
     /// State transitions (pause, resume, retry, finalize).
@@ -560,7 +560,7 @@ impl RunTask {
             caps: ServerCaps::default(),
             tool_snapshot: run.tools,
             tools: Mutex::new(None),
-            allow_stdio_mcp: engine.ctx.config.allow_stdio_mcp,
+            allowed: Allowed { stdio_mcp: engine.ctx.config.allow_stdio_mcp, shell: engine.ctx.config.allow_shell },
             st: Mutex::new(State {
                 concurrency: run.concurrency.max(1) as usize,
                 total: run.total,
@@ -638,7 +638,7 @@ impl RunTask {
         let Some(snapshot) = self.tool_snapshot.clone() else { return Ok(()) };
         let settings = self.params.tools.clone().unwrap_or_default();
         let opened = tokio::select! {
-            r = ToolRuntime::open(&self.db, snapshot, settings, self.allow_stdio_mcp) => r,
+            r = ToolRuntime::open_with(&self.db, snapshot, settings, self.allowed) => r,
             _ = self.stop_workers.cancelled() => return Ok(()),
         };
         let rt = opened.map_err(|e| format!("Paused: {e}"))?;
@@ -1629,6 +1629,9 @@ impl Engine {
     /// On startup: runs left running or pausing become paused; their in-flight samples pending;
     /// their counters are recounted from the sample rows.
     pub async fn recover(&self) -> anyhow::Result<()> {
+        // Which sandbox this computer has for the repl format's commands: found once, here, on a
+        // blocking thread (the first call runs a command through the sandbox to see it work).
+        let _ = tokio::task::spawn_blocking(|| stellarator_shell::support().available).await;
         let active: HashSet<i64> = self.tasks.lock().keys().copied().collect();
         let mut tx = self.ctx.db.begin().await?;
         let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM runs WHERE status IN ('running', 'pausing')")

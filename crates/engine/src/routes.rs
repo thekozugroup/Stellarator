@@ -4,6 +4,11 @@
 //! the exact tool definitions it will send (`runs.tools`, returned as `RunOut.tools`): one function
 //! per tool in direct mode, the code tool with its generated types in code mode.
 //! `POST /api/runs/tool-snapshot` answers with the same definitions for tools no run has yet.
+//!
+//! A run in the `repl` format is refused when it could not start here: its shell needs a sandbox
+//! on this computer (422, with the reason and the ways out) and, in server mode, the operator's
+//! STELLARATOR_ALLOW_SHELL=1 (403); a workspace template needs the same opt-in and must be a
+//! folder that exists.
 
 use std::sync::Arc;
 
@@ -17,11 +22,11 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::types::Json as SqlJson;
 use sqlx::Row;
-use stellarator_core::config::STDIO_MCP_BLOCKED;
+use stellarator_core::config::{Config, SHELL_BLOCKED, STDIO_MCP_BLOCKED, TEMPLATE_BLOCKED};
 use stellarator_core::error::Validate;
 use stellarator_core::schemas::{
-    check_run_tools, McpTransport, MetricPoint, Page, RunCreate, RunLive, RunOut, RunParams, RunPatch, RunStatus, RunTools,
-    SampleOut, SampleStatus, SampleSummary, ToolMode, ToolSnapshot, TraceMessage,
+    check_run_tools, CodeFormat, CodeModeOptions, McpTransport, MetricPoint, Page, RunCreate, RunLive, RunOut, RunParams, RunPatch,
+    RunStatus, RunTools, SampleOut, SampleStatus, SampleSummary, ToolMode, ToolSnapshot, TraceMessage,
 };
 use stellarator_core::{time, ApiError, ApiJson, ApiQuery, FieldErrors};
 use stellarator_mcp::names::{snapshot, Selected};
@@ -161,6 +166,9 @@ async fn require_run(engine: &Engine, run_id: i64) -> Result<(), ApiError> {
 /// exist, and the names must fit (see `stellarator_mcp::names`).
 pub async fn tool_snapshot(engine: &Engine, t: &RunTools) -> Result<ToolSnapshot, ApiError> {
     let ctx = engine.ctx();
+    if let Some(code) = t.code.as_ref().filter(|c| t.mode == ToolMode::Code && c.format == CodeFormat::Repl) {
+        check_repl(&ctx.config, code).await?;
+    }
     let mut rows = Vec::new();
     for (i, s) in t.servers.iter().enumerate() {
         let field = format!("params.tools.servers.{i}.server_id");
@@ -214,6 +222,38 @@ pub async fn tool_snapshot(engine: &Engine, t: &RunTools) -> Result<ToolSnapshot
         return code_snapshot(selected, t.code.clone().unwrap_or_default()).await;
     }
     snapshot(&selected).map_err(|e| ApiError::field("params.tools", e))
+}
+
+/// The `repl` format: whether this computer can give a run what its settings ask for.
+async fn check_repl(config: &Config, code: &CodeModeOptions) -> Result<(), ApiError> {
+    if code.shell {
+        if !config.allow_shell {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, SHELL_BLOCKED));
+        }
+        // Found at startup; this reads the answer.
+        let support = tokio::task::spawn_blocking(|| stellarator_shell::support().clone()).await.map_err(anyhow::Error::from)?;
+        if !support.available {
+            let reason = support.reason.unwrap_or_else(|| "this computer has no sandbox for commands.".into());
+            return Err(ApiError::field(
+                "params.tools.code.shell",
+                format!("Shell commands cannot run on this computer: {reason} {}", crate::repl::SHELL_WAYS_OUT),
+            ));
+        }
+    }
+    if let Some(template) = &code.workspace_template {
+        if !config.allow_shell {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, TEMPLATE_BLOCKED));
+        }
+        let path = std::path::PathBuf::from(template);
+        let is_folder = tokio::task::spawn_blocking(move || path.is_dir()).await.map_err(anyhow::Error::from)?;
+        if !is_folder {
+            return Err(ApiError::field(
+                "params.tools.code.workspace_template",
+                "This folder does not exist on the computer that runs Stellarator. Give the full path of a folder there.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Code mode: the one code tool. In the `code_tool` format its description holds the types

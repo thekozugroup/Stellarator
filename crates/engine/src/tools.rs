@@ -19,6 +19,12 @@
 //! calls runs the model's JavaScript in a sandbox (`stellarator_codemode::execute`), whose
 //! namespace methods call the MCP tools through [`CodeHost`]. The tool message is what Cloudflare's
 //! Code Mode sends the model; the trace also keeps what happened inside (`TraceTool.code`).
+//!
+//! The `repl` format of code mode (`params.tools.code.format` = `repl`) is Stellarator's REPL: the
+//! one tool runs a script in a JavaScript context kept for the whole sample
+//! ([`crate::repl::SampleRepl`], made at the sample's first call and dropped with the sample), with
+//! a workspace folder of the sample for its shell commands and file helpers. A sample's calls run
+//! one after the other, in the order the model wrote them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,10 +35,13 @@ use futures::StreamExt;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use sqlx::SqlitePool;
-use stellarator_codemode::{execute, invalid_input, resend_arguments, unknown_tool_message, CallAnswer, Host, Limits};
+use stellarator_codemode::{
+    execute, invalid_input, repl_unknown_tool_message, resend_arguments, unknown_tool_message, CallAnswer, FileOp, Host, HostError,
+    Limits, ReplHost, ReplLimits, ShellResult,
+};
 use stellarator_core::config::STDIO_MCP_BLOCKED;
 use stellarator_core::schemas::{
-    CodeToolSnapshot, LiveCode, McpTransport, Phase, RunParams, RunTools, ToolCall, ToolChoice, ToolMode, ToolSnapshot,
+    CodeFormat, CodeToolSnapshot, LiveCode, McpTransport, Phase, RunParams, RunTools, ToolCall, ToolChoice, ToolMode, ToolSnapshot,
     TraceAssistant, TraceMessage, TraceTool,
 };
 use stellarator_mcp::result::truncate;
@@ -42,6 +51,7 @@ use stellarator_mcp::{RawOutcome, Session};
 use crate::generation::{
     generate_round, Backoff, GenerateError, GenerationResult, Progress, ProgressSink, RequestTools, ServerCaps,
 };
+use crate::repl::{ReplRun, SampleRepl};
 
 /// Tool calls of one answer run at the same time, at most this many.
 pub const PARALLEL_CALLS: usize = 8;
@@ -62,17 +72,49 @@ pub struct ToolRuntime {
     /// Code mode: namespace, then method.
     code_routes: HashMap<String, HashMap<String, Route>>,
     sessions: Vec<Arc<Session>>,
+    /// The `repl` format: what every sample's REPL starts from.
+    repl: Option<ReplRun>,
+}
+
+/// What a run may do on this computer beyond calling MCP servers over HTTP.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Allowed {
+    /// Stdio MCP servers (commands Stellarator starts).
+    pub stdio_mcp: bool,
+    /// The `repl` format's shell and workspace templates.
+    pub shell: bool,
 }
 
 impl ToolRuntime {
     /// Open a session with every server of `snapshot`, with each server's saved settings. Err is
-    /// the reason the run cannot go on.
+    /// the reason the run cannot go on. A `repl` run that uses the shell or a workspace template
+    /// is refused here: [`ToolRuntime::open_with`] takes that permission.
     pub async fn open(
         db: &SqlitePool,
         snapshot: ToolSnapshot,
         settings: RunTools,
         allow_stdio: bool,
     ) -> Result<ToolRuntime, String> {
+        Self::open_with(db, snapshot, settings, Allowed { stdio_mcp: allow_stdio, shell: false }).await
+    }
+
+    /// [`ToolRuntime::open`], with everything the computer's settings allow the run.
+    pub async fn open_with(db: &SqlitePool, snapshot: ToolSnapshot, settings: RunTools, allowed: Allowed) -> Result<ToolRuntime, String> {
+        let allow_stdio = allowed.stdio_mcp;
+        // The repl format first: a computer that cannot run its commands starts no MCP server.
+        let repl = match snapshot.code.as_ref().filter(|c| snapshot.mode == ToolMode::Code && c.kind == CodeFormat::Repl) {
+            Some(code) => {
+                let options = settings.code.clone().unwrap_or_default();
+                let limits = ReplLimits {
+                    timeout: Duration::from_secs_f64(options.timeout_s.max(0.001)),
+                    memory_bytes: (options.memory_limit_mb.max(1) as usize) << 20,
+                    budget: options.result_budget().map(|(chars, _)| chars.max(1) as usize),
+                    store_chars: settings.max_result_chars.max(1) as usize,
+                };
+                Some(ReplRun::open(code, &options, limits, allowed.shell).await?)
+            }
+            None => None,
+        };
         let mut configs = Vec::new();
         for s in &snapshot.servers {
             let row = stellarator_mcp::store::fetch(db, s.server_id).await.map_err(|e| e.to_string())?;
@@ -134,12 +176,90 @@ impl ToolRuntime {
                 }
             }
         }
-        Ok(ToolRuntime { snapshot, settings, routes, code_routes, sessions })
+        Ok(ToolRuntime { snapshot, settings, routes, code_routes, sessions, repl })
     }
 
     /// True when the run uses code mode.
     pub fn code_mode(&self) -> bool {
         self.snapshot.mode == ToolMode::Code && self.snapshot.code.is_some()
+    }
+
+    /// True when the run uses the `repl` format of code mode.
+    pub fn repl(&self) -> bool {
+        self.repl.is_some()
+    }
+
+    /// The `repl` format: run one answer's calls of the `REPL` tool in the sample's REPL, one
+    /// after the other. `sample` is the sample's REPL, made here at its first call. Err: the
+    /// sample fails (its workspace or context could not be made, or an MCP server is gone).
+    pub async fn run_repl_calls(
+        &self,
+        calls: &[ToolCall],
+        round: i64,
+        sink: &dyn ProgressSink,
+        sample: &mut Option<SampleRepl>,
+    ) -> Result<Vec<TraceTool>, String> {
+        let (Some(code), Some(run)) = (self.snapshot.code.as_ref(), self.repl.as_ref()) else { return Ok(Vec::new()) };
+        let report = |live: &LiveCode| {
+            sink.on_reset(&Progress {
+                phase: Phase::Code,
+                round,
+                tools: vec![code.tool_name.clone()],
+                code: Some(live.clone()),
+                ..Progress::default()
+            });
+        };
+        report(&LiveCode::default());
+        // The calls of this answer's earlier scripts stay counted while a later one runs.
+        let mut before: i64 = 0;
+        let mut out = Vec::new();
+        for c in calls {
+            let started = Instant::now();
+            if c.name != code.tool_name {
+                out.push(TraceTool {
+                    tool_call_id: c.id.clone(),
+                    name: c.name.clone(),
+                    server: String::new(),
+                    content: repl_unknown_tool_message(&c.name, &code.tool_name),
+                    is_error: true,
+                    truncated: false,
+                    latency_ms: 0,
+                    code: None,
+                });
+                continue;
+            }
+            if sample.is_none() {
+                *sample = Some(run.start_sample().await?);
+            }
+            let Some(state) = sample.as_ref() else { continue };
+            let host = ReplSampleHost { rt: self, sample: state };
+            let progress = |live: &LiveCode| report(&LiveCode { calls: before + live.calls, running: live.running.clone() });
+            let e = state.session.run(&c.arguments, &host, &progress).await?;
+            before += e.detail.as_ref().map_or(0, |d| d.calls.len() as i64);
+            out.push(TraceTool {
+                tool_call_id: c.id.clone(),
+                name: c.name.clone(),
+                server: String::new(),
+                content: e.content,
+                is_error: e.is_error,
+                truncated: e.truncated,
+                latency_ms: started.elapsed().as_millis() as i64,
+                code: e.detail,
+            });
+        }
+        Ok(out)
+    }
+
+    /// One call of an MCP tool by code, answered as code gets it.
+    async fn call_route(&self, route: &Route, arguments: Option<Map<String, Value>>) -> CallAnswer {
+        match route.session.call_raw(&route.server_tool, arguments, self.tool_timeout()).await {
+            Err(e) => CallAnswer::Fatal(e),
+            Ok(RawOutcome::Result(v)) => CallAnswer::Mcp(v),
+            Ok(RawOutcome::TimedOut(_)) => CallAnswer::Thrown("MCP error -32001: Request timed out".into()),
+            Ok(RawOutcome::ServerError { code, message }) => CallAnswer::Thrown(format!("MCP error {code}: {message}")),
+            Ok(RawOutcome::Failed(text)) => CallAnswer::Thrown(text),
+            Ok(RawOutcome::Transport(e)) => CallAnswer::Fatal(e),
+        }
     }
 
     fn tool_timeout(&self) -> Duration {
@@ -285,15 +405,44 @@ impl Host for CodeHost<'_> {
             let Some(route) = CodeHost::route(self, &namespace, &method) else {
                 return CallAnswer::Thrown(format!("Tool \"{method}\" not found"));
             };
-            match route.session.call_raw(&route.server_tool, arguments, self.rt.tool_timeout()).await {
-                Err(e) => CallAnswer::Fatal(e),
-                Ok(RawOutcome::Result(v)) => CallAnswer::Mcp(v),
-                Ok(RawOutcome::TimedOut(_)) => CallAnswer::Thrown("MCP error -32001: Request timed out".into()),
-                Ok(RawOutcome::ServerError { code, message }) => CallAnswer::Thrown(format!("MCP error {code}: {message}")),
-                Ok(RawOutcome::Failed(text)) => CallAnswer::Thrown(text),
-                Ok(RawOutcome::Transport(e)) => CallAnswer::Fatal(e),
-            }
+            self.rt.call_route(route, arguments).await
         })
+    }
+}
+
+/// The `repl` format's side of one sample: `tools.<method>` calls the run's MCP tools as the
+/// namespaces of the other formats do; `$` and the file helpers go to the sample's workspace.
+struct ReplSampleHost<'a> {
+    rt: &'a ToolRuntime,
+    sample: &'a SampleRepl,
+}
+
+impl ReplSampleHost<'_> {
+    fn method(&self, method: &str) -> Option<&Route> {
+        self.rt.code_routes.get("tools").and_then(|m| m.get(method))
+    }
+}
+
+impl ReplHost for ReplSampleHost<'_> {
+    fn route(&self, method: &str) -> Option<(String, String)> {
+        self.method(method).map(|r| (r.server.clone(), r.server_tool.clone()))
+    }
+
+    fn tool(&self, method: String, arguments: Option<Map<String, Value>>) -> BoxFuture<'_, CallAnswer> {
+        Box::pin(async move {
+            let Some(route) = self.method(&method) else {
+                return CallAnswer::Thrown(format!("Tool \"{method}\" not found"));
+            };
+            self.rt.call_route(route, arguments).await
+        })
+    }
+
+    fn shell(&self, command: String, env: Vec<(String, String)>, time_left: Duration) -> BoxFuture<'_, Result<ShellResult, HostError>> {
+        Box::pin(self.sample.shell(command, env, time_left))
+    }
+
+    fn file(&self, op: FileOp) -> BoxFuture<'_, Result<String, HostError>> {
+        Box::pin(self.sample.file(op))
     }
 }
 
@@ -349,7 +498,8 @@ pub struct SampleOutcome {
     pub trace: Vec<TraceMessage>,
     /// Tool calls run (code mode: executions).
     pub tool_calls: i64,
-    /// Code mode: the MCP tool calls the code made.
+    /// Code mode: the calls the code made (MCP tools; in the `repl` format also shell commands and
+    /// file helper calls).
     pub inner_tool_calls: i64,
 }
 
@@ -384,6 +534,9 @@ pub async fn run_sample(
     let (mut prompt_tokens, mut completion_tokens, mut reasoning_tokens) = (None, None, None);
     let (mut retries, mut chunks, mut ttft_ms) = (0_i64, 0_i64, None);
     let mut round: i64 = 1;
+    // The `repl` format: the sample's REPL, from its first call until the sample ends (also when
+    // this future is dropped: its workspace is deleted and its commands are stopped).
+    let mut repl: Option<SampleRepl> = None;
     loop {
         let choice = if round == 1 && rt.settings.tool_choice == ToolChoice::Required { "required" } else { "auto" };
         let tools = RequestTools { definitions: &rt.snapshot.definitions, choice };
@@ -429,7 +582,7 @@ pub async fn run_sample(
             };
             return Ok(SampleOutcome { result, trace, tool_calls: executed, inner_tool_calls: inner });
         }
-        match rt.snapshot.code.as_ref().filter(|_| rt.code_mode()) {
+        match rt.snapshot.code.as_ref().filter(|_| rt.code_mode() && !rt.repl()) {
             Some(code) => {
                 // Cloudflare's helpers run in QuickJS: off the async threads.
                 let (code, text, calls) = (code.clone(), r.response.clone(), r.tool_calls.clone());
@@ -441,10 +594,12 @@ pub async fn run_sample(
             None => convo.push(assistant_request_message(&r.response, &r.tool_calls)),
         }
         if rt.code_mode() {
-            let results = rt
-                .run_code_calls(&r.tool_calls, round, sink)
-                .await
-                .map_err(|message| GenerateError::Failed { message, attempts: retries + 1 })?;
+            let results = if rt.repl() {
+                rt.run_repl_calls(&r.tool_calls, round, sink, &mut repl).await
+            } else {
+                rt.run_code_calls(&r.tool_calls, round, sink).await
+            }
+            .map_err(|message| GenerateError::Failed { message, attempts: retries + 1 })?;
             for t in results {
                 inner += t.code.as_ref().map_or(0, |c| c.calls.len() as i64);
                 convo.push(json!({"role": "tool", "tool_call_id": t.tool_call_id, "content": t.content}));

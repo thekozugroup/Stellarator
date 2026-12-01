@@ -20,9 +20,15 @@ sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio
 stellarator-core = { version = "0.4.0", path = "../core" }
 stellarator-mcp = { version = "0.4.0", path = "../mcp" }
 stellarator-codemode = { version = "0.4.0", path = "../codemode" }
+# The repl format's workspaces, sandboxed shell commands and confined file helpers.
+stellarator-shell = { version = "0.4.0", path = "../shell" }
 tokio = { version = "1.53.3", features = ["full"] }
 tokio-util = "0.7.20"
 tracing = "0.1.44"
+
+# gethostname: the name the repl format keeps out of what commands print.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
 
 [dev-dependencies]
 http-body-util = "0.1.5"

@@ -1,6 +1,6 @@
 //! The run engine: one chat request at a time ([`generation`]), many at once ([`Engine`]), the
-//! tool loop of runs with MCP tools ([`tools`]), and the `/api/runs*` and `/api/samples/{id}`
-//! routes ([`router`]).
+//! tool loop of runs with MCP tools ([`tools`]), the workspaces and shell of runs in the `repl`
+//! format ([`repl`]), and the `/api/runs*` and `/api/samples/{id}` routes ([`router`]).
 //!
 //! Wiring: `Engine::new(ctx)` once; `engine.recover()` on startup before serving; `router(engine)`
 //! merged into the app; `engine.shutdown()` on exit. `Engine` implements `RunsProbe` for the routes
@@ -8,6 +8,7 @@
 
 pub mod engine;
 pub mod generation;
+pub mod repl;
 pub mod routes;
 pub mod tools;
 

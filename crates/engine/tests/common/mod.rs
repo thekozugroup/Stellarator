@@ -41,8 +41,35 @@ pub async fn env() -> Env {
 }
 
 pub async fn env_with_tps(tps: f64) -> Env {
+    env_with(tps, |_| {}).await
+}
+
+/// A fresh engine whose settings allow the `repl` format's shell and workspace templates, as the
+/// desktop app's do and a server's with STELLARATOR_ALLOW_SHELL=1.
+pub async fn env_allowing_shell() -> Env {
+    env_with(400.0, |config| config.allow_shell = true).await
+}
+
+/// True when shell commands can run on this computer. Where they cannot (Windows, Linux before
+/// 6.2), says on the test log that `test` was skipped and why, and returns false. The line is
+/// written past the test harness's capture, so that it shows in a CI log.
+pub fn shell_or_skip(test: &str) -> bool {
+    let support = stellarator_shell::support();
+    if support.available {
+        return true;
+    }
+    use std::io::Write as _;
+    let reason = support.reason.as_deref().unwrap_or("no sandbox");
+    let _ = writeln!(std::io::stderr(), "SKIPPED {test}: shell commands cannot run on this computer ({reason})");
+    false
+}
+
+pub async fn env_with(tps: f64, adjust: impl FnOnce(&mut Config)) -> Env {
     let dir = tempfile::tempdir().expect("temp dir");
-    let config = Config::new(dir.path().to_path_buf(), Mode::Native);
+    let mut config = Config::new(dir.path().to_path_buf(), Mode::Native);
+    // Whatever the environment of the test run says: the tests set what they need.
+    config.allow_shell = false;
+    adjust(&mut config);
     let ctx = Ctx::open(config).await.expect("open database");
     let db = ctx.db.clone();
     let engine = Engine::new(ctx);

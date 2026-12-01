@@ -17,7 +17,8 @@
 //! prompt makes the first call's arguments invalid JSON. Once the results are in, it answers with
 //! a sentence quoting them. Each answer has a thinking trace in `delta.reasoning`.
 //!
-//! When the only tool is a Code Mode tool, `mock-tools` writes JavaScript instead ([`crate::codemodel`]).
+//! When the only tool is a Code Mode tool, `mock-tools` writes JavaScript instead ([`crate::codemodel`]);
+//! when it is Stellarator's `REPL` tool, it writes scripts for the REPL ([`crate::replmodel`]).
 //!
 //! Requests are checked as a strict server would: every `tool` message must answer a call of the
 //! assistant message before it, every call must be answered before the next turn, and assistant
@@ -190,6 +191,19 @@ pub fn plan(model: &str, body: &Value, rng: &mut fastrand::Rng) -> Plan {
         None => Vec::new(),
     };
     let head: String = prompt.split_whitespace().take(12).collect::<Vec<_>>().join(" ");
+    // Stellarator's REPL tool: one script per request, then the answer.
+    if crate::replmodel::is_repl_tool(&tools) {
+        if let Some((script, reasoning)) =
+            crate::replmodel::write_script(&tools[0].2, &prompt, results.len(), hash(&prompt), model == "mock-tools-loop")
+        {
+            let arguments = if prompt.contains("badargs") && results.is_empty() {
+                "{\"code\": \"unterminated".to_string()
+            } else {
+                json!({ "code": script }).to_string()
+            };
+            return Plan::Calls { reasoning, calls: vec![Call { id: call_id(rng), name: tools[0].0.clone(), arguments }] };
+        }
+    }
     // The durable runtime's tool: one execution per request (search, describe, call), then the answer.
     if let Some(connectors) = crate::codemodel::runtime_connectors(&tools) {
         if let Some((code, reasoning)) = crate::codemodel::write_runtime_code(&connectors, &prompt, &results, hash(&prompt), model == "mock-tools-loop") {
@@ -201,7 +215,7 @@ pub fn plan(model: &str, body: &Value, rng: &mut fastrand::Rng) -> Plan {
             return Plan::Calls { reasoning, calls: vec![Call { id: call_id(rng), name: tools[0].0.clone(), arguments }] };
         }
     }
-    let wants_calls = !tools.is_empty() && (model == "mock-tools-loop" || results.is_empty());
+    let wants_calls = !tools.is_empty() && (model == "mock-tools-loop" || results.is_empty()) && !crate::replmodel::is_repl_tool(&tools);
     if !wants_calls {
         if results.is_empty() {
             return Plan::Answer {
