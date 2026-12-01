@@ -376,7 +376,7 @@ fn settings(state: State, data: Data, submit: Rc<dyn Fn()>) -> impl IntoElement 
             .align_end()
             .hint(match setup {
                 None => "Rounds of tool calls per sample, 1–32.",
-                Some(CodeFormat::CodeTool) => "Rounds of code per sample, 1–32.",
+                Some(CodeFormat::CodeTool | CodeFormat::Repl) => "Rounds of code per sample, 1–32.",
                 Some(CodeFormat::Runtime) => "Rounds of code per sample, 1–32. Search, describe and call take three.",
             })
             .error(state.error(Field::MaxRounds))
@@ -507,7 +507,7 @@ fn code_rows(state: State, data: Data, submit: &Rc<dyn Fn()>, format: CodeFormat
 /// What the result limit's field shows while it is empty: the setup's own limit.
 pub fn result_limit_placeholder(format: CodeFormat) -> &'static str {
     match format {
-        CodeFormat::CodeTool => "6000",
+        CodeFormat::CodeTool | CodeFormat::Repl => "6000",
         CodeFormat::Runtime => "No limit",
     }
 }
@@ -517,6 +517,7 @@ pub fn result_limit_hint(format: CodeFormat) -> &'static str {
     match format {
         CodeFormat::CodeTool => "What the model sees of a run’s result and console output. Empty: 6,000. 0 does not cut.",
         CodeFormat::Runtime => "What the model sees of a run’s result. Empty or 0: not cut, as Cloudflare’s runtime. Console output is always cut at 6,000.",
+        CodeFormat::Repl => "What the model sees of a script’s result, stdout and stderr. Empty: 6,000 each. 0 does not cut.",
     }
 }
 

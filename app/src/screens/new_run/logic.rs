@@ -419,6 +419,8 @@ fn description_param(form: &Form) -> Option<String> {
     let (custom, text, default) = match form.tools.format {
         CodeFormat::CodeTool => (form.tools.custom_description, form.get(Field::CodeDescription), Some(CODE_TOOL_DESCRIPTION)),
         CodeFormat::Runtime => (form.tools.custom_runtime_description, form.get(Field::RuntimeDescription), form.tools.runtime_default.as_deref()),
+        // The form has no field for the REPL format's description: the server's own is sent.
+        CodeFormat::Repl => (false, "", None),
     };
     (custom && !text.trim().is_empty() && default != Some(text)).then(|| text.to_owned())
 }
@@ -442,6 +444,8 @@ pub fn code_options(form: &Form, servers: &[Server]) -> CodeModeOptions {
         memory_limit_mb: js_number(form.get(Field::CodeMemory)) as i64,
         connector_hints: if runtime { connector_hints(&form.tools, &form.hints, servers) } else { BTreeMap::new() },
         server_instructions: !runtime || form.tools.server_instructions,
+        // The REPL format's settings, which the form does not have yet: the server's defaults.
+        ..CodeModeOptions::default()
     }
 }
 
@@ -584,7 +588,7 @@ fn from_run(run: &Run) -> Form {
             f.set(Field::CodeResultChars, c.max_result_chars.map(|n| n.to_string()).unwrap_or_default());
             f.set(Field::CodeMemory, c.memory_limit_mb.to_string());
             let description = match c.format {
-                CodeFormat::CodeTool => Field::CodeDescription,
+                CodeFormat::CodeTool | CodeFormat::Repl => Field::CodeDescription,
                 CodeFormat::Runtime => Field::RuntimeDescription,
             };
             f.set(description, c.description.clone().unwrap_or_default());

@@ -79,6 +79,9 @@ pub fn tools_note(with_tools: bool, code: Option<CodeFormat>) -> Option<&'static
         (true, Some(CodeFormat::Runtime)) => Some(
             "This run used code mode in the durable runtime’s setup: each record includes the code tool, the code of every execution (the ones that search for tools and describe them too) and its result as the model saw it, with the runtime’s status and execution id. The tool calls the code made are not records of their own; Raw keeps them with the trace.",
         ),
+        (true, Some(CodeFormat::Repl)) => Some(
+            "This run used the REPL format: each record includes the REPL tool, the scripts the model wrote and their results, as the model saw them. The commands, file edits and tool calls the scripts made are not records of their own; Raw keeps them with the trace.",
+        ),
     }
 }
 

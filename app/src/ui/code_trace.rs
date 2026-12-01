@@ -195,6 +195,7 @@ pub const fn setup_name(format: CodeFormat) -> &'static str {
     match format {
         CodeFormat::CodeTool => "Code tool",
         CodeFormat::Runtime => "Durable runtime",
+        CodeFormat::Repl => "REPL",
     }
 }
 
@@ -781,6 +782,7 @@ mod tests {
 
     fn inner(method: &str, error: bool) -> InnerToolCall {
         InnerToolCall {
+            kind: Default::default(),
             method: method.into(),
             server: "lookup".into(),
             tool: method.split('.').next_back().unwrap_or("").into(),
@@ -789,11 +791,12 @@ mod tests {
             is_error: error,
             truncated: false,
             latency_ms: 40,
+            shell: None,
         }
     }
 
     fn execution(status: CodeStatus, calls: Vec<InnerToolCall>) -> CodeExecution {
-        CodeExecution { code: "async () => 1".into(), status, calls, logs: vec![], result: Some("1".into()), error: None, latency_ms: 120 }
+        CodeExecution { code: "async () => 1".into(), status, calls, logs: vec![], result: Some("1".into()), error: None, latency_ms: 120, stdout: None, stderr: None }
     }
 
     fn block(id: &str, exec: Option<CodeExecution>) -> CallBlock {
@@ -895,7 +898,7 @@ mod tests {
 
     /// A runtime execution whose normalized code is `code` and whose tool message is `content`.
     fn runtime_block(code: &str, content: &str, calls: Vec<InnerToolCall>, status: CodeStatus) -> CallBlock {
-        let mut b = block("r", Some(CodeExecution { code: code.into(), status, calls, logs: vec![], result: None, error: None, latency_ms: 30 }));
+        let mut b = block("r", Some(CodeExecution { code: code.into(), status, calls, logs: vec![], result: None, error: None, latency_ms: 30, stdout: None, stderr: None }));
         b.call.arguments = json!({"code": code}).to_string();
         let r = b.result.as_mut().unwrap();
         r.content = content.into();

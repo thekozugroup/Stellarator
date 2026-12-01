@@ -53,6 +53,7 @@ fn example_call(id: &str, name: &str, arguments: &str, content: &str, error: boo
 fn example_code_run(id: &str, status: CodeStatus, failing_call: bool) -> CallBlock {
     let code = "async () => {\n  const hits = await lookup.search({ query: \"rate limits\", limit: 3 });\n  const page = await lookup.fetch({ url: hits[0].url });\n  console.log(`fetched ${page.length} characters`);\n  return { title: hits[0].title, page };\n}";
     let call = |method: &str, tool: &str, args: serde_json::Value, result: &str, error: bool| InnerToolCall {
+        kind: Default::default(),
         method: method.into(),
         server: "lookup".into(),
         tool: tool.into(),
@@ -61,6 +62,7 @@ fn example_code_run(id: &str, status: CodeStatus, failing_call: bool) -> CallBlo
         is_error: error,
         truncated: false,
         latency_ms: 180,
+        shell: None,
     };
     let calls = vec![
         call("lookup.search", "search", serde_json::json!({"query": "rate limits", "limit": 3}), "[{\"title\":\"Rate limits\",\"url\":\"https://docs.example.com/limits\"}]", false),
@@ -79,6 +81,8 @@ fn example_code_run(id: &str, status: CodeStatus, failing_call: bool) -> CallBlo
         result: (status == CodeStatus::Ok).then(|| "{\"title\":\"Rate limits\"}".to_owned()),
         error: (status != CodeStatus::Ok).then(|| "Error: 404: no page at that address.".to_owned()),
         latency_ms: 612,
+        stdout: None,
+        stderr: None,
     };
     CallBlock {
         call: ToolCall { id: id.into(), name: "codemode".into(), arguments: serde_json::json!({"code": code}).to_string() },
@@ -115,6 +119,7 @@ fn example_runtime_run(id: &str, failed: bool) -> CallBlock {
     };
     let calls = if failed {
         vec![InnerToolCall {
+            kind: Default::default(),
             method: "tracker.missing".into(),
             server: String::new(),
             tool: String::new(),
@@ -123,6 +128,7 @@ fn example_runtime_run(id: &str, failed: bool) -> CallBlock {
             is_error: true,
             truncated: false,
             latency_ms: 2,
+            shell: None,
         }]
     } else {
         Vec::new()
@@ -135,6 +141,8 @@ fn example_runtime_run(id: &str, failed: bool) -> CallBlock {
         result: (!failed).then(|| content["result"].to_string()),
         error: failed.then(|| "Code execution failed: Tool \"missing\" not found on tracker".to_owned()),
         latency_ms: 41,
+        stdout: None,
+        stderr: None,
     };
     CallBlock {
         call: ToolCall { id: id.into(), name: "codemode".into(), arguments: serde_json::json!({"code": code}).to_string() },

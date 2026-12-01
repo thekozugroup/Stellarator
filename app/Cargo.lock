@@ -4976,6 +4976,7 @@ dependencies = [
  "chrono",
  "fastrand",
  "futures",
+ "libc",
  "parking_lot",
  "reqwest",
  "serde",
@@ -4984,6 +4985,7 @@ dependencies = [
  "stellarator-codemode",
  "stellarator-core",
  "stellarator-mcp",
+ "stellarator-shell",
  "tokio",
  "tokio-util",
  "tracing",
@@ -5081,10 +5083,21 @@ dependencies = [
  "stellarator-export",
  "stellarator-import",
  "stellarator-mcp",
+ "stellarator-shell",
  "tokio",
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "stellarator-shell"
+version = "0.4.0"
+dependencies = [
+ "cap-std",
+ "libc",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
