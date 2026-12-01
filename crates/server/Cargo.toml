@@ -24,6 +24,8 @@ stellarator-engine = { version = "0.4.0", path = "../engine" }
 stellarator-export = { version = "0.4.0", path = "../export" }
 stellarator-import = { version = "0.4.0", path = "../import" }
 stellarator-mcp = { version = "0.4.0", path = "../mcp" }
+# Which sandbox this machine has for the repl format's shell (GET /api/settings, shell-check).
+stellarator-shell = { version = "0.4.0", path = "../shell" }
 tokio = { version = "1.53.3", features = ["full"] }
 tower-http = { version = "0.7.1", features = ["trace", "compression-gzip"] }
 tracing = "0.1.44"

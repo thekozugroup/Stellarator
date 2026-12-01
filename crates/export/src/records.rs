@@ -21,6 +21,20 @@ use stellarator_core::schemas::{
     TraceMessage,
 };
 
+/// A run's parameters as a raw record carries them. A `repl` run's workspace template is a path
+/// on the computer that made the data, and such paths hold user names: only the folder's own name
+/// is written.
+fn exported_params(params: &Value) -> Value {
+    let mut params = params.clone();
+    if let Some(template) = params.pointer_mut("/tools/code/workspace_template") {
+        if let Some(path) = template.as_str() {
+            let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default().to_string();
+            *template = Value::String(name);
+        }
+    }
+    params
+}
+
 /// The run fields a record needs.
 #[derive(Debug, Clone)]
 pub struct RunInfo {
@@ -456,7 +470,7 @@ pub fn sft_record(
                 _ => json!({}),
             };
             let params = match &run.params {
-                Value::Object(m) if !m.is_empty() => run.params.clone(),
+                Value::Object(m) if !m.is_empty() => exported_params(&run.params),
                 _ => json!({}),
             };
             let mut rec = json!({

@@ -28,6 +28,21 @@ async fn out(ctx: &Ctx) -> SettingsOut {
             Mode::Native => "native",
         },
         stdio_mcp_allowed: ctx.config.allow_stdio_mcp,
+        shell: {
+            // Found once at startup (the engine's recover); this reads the answer. Off the async
+            // threads all the same: an app without the engine finds it here.
+            let allowed = ctx.config.allow_shell;
+            match tokio::task::spawn_blocking(move || crate::shellcheck::support_out(stellarator_shell::support(), allowed)).await {
+                Ok(out) => out,
+                Err(e) => stellarator_core::schemas::ShellSupportOut {
+                    available: false,
+                    mechanism: "none".into(),
+                    reason: Some(format!("The check of the shell sandbox stopped: {e}.")),
+                    notes: Vec::new(),
+                    allowed,
+                },
+            }
+        },
     }
 }
 

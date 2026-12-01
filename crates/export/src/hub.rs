@@ -7,7 +7,7 @@ use std::time::Duration;
 use base64::Engine;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use stellarator_core::schemas::{CodeFormat, ExportOptions, PrefExportOptions};
+use stellarator_core::schemas::{CodeFormat, CodeModeOptions, ExportOptions, PrefExportOptions, REPL_FORMAT_LABEL};
 use stellarator_core::{ApiError, Ctx};
 use tokio::io::AsyncReadExt;
 use tokio_util::io::ReaderStream;
@@ -62,8 +62,39 @@ fn card(title: &str, split: &str, lines: &[String]) -> String {
     s
 }
 
+/// The `repl` format's line: the format named as Stellarator's own, then what the run's scripts
+/// had (its shell, its file helpers, its MCP tools). The run's settings say which.
+fn repl_line(run: &RunInfo, tool_name: &str, names: &[String], servers: &[&str]) -> String {
+    let options: CodeModeOptions =
+        run.params.pointer("/tools/code").and_then(|c| serde_json::from_value(c.clone()).ok()).unwrap_or_default();
+    let mut does: Vec<String> = Vec::new();
+    if options.shell {
+        does.push(format!(
+            "runs shell commands in a sandboxed workspace ({})",
+            if options.network { "with the network" } else { "no network" }
+        ));
+    }
+    let helpers: Vec<&str> =
+        [(options.helpers.read, "read"), (options.helpers.write, "write"), (options.helpers.edit, "edit")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect();
+    if !helpers.is_empty() {
+        does.push(format!("uses the file helpers {}", helpers.join(", ")));
+    }
+    if !names.is_empty() {
+        does.push(format!("calls {} (MCP servers: {})", names.join(", "), servers.join(", ")));
+    }
+    let does = match does.len() {
+        0 => "runs".to_string(),
+        1 => does[0].clone(),
+        n => format!("{} and {}", does[..n - 1].join(", "), does[n - 1]),
+    };
+    format!(
+        "Tools: {REPL_FORMAT_LABEL}: one tool, `{tool_name}`, whose JavaScript {does}. The format is Stellarator's own, modeled on \
+         the documented parts of Claude Code's Code Mode; it is not Claude Code's format"
+    )
+}
+
 /// "Tools: lookup, add (MCP servers: docs)" for a run with tools; in code mode, the code tool, the
-/// Cloudflare setup it reproduces and the methods its code calls.
+/// setup it reproduces (one of Cloudflare's, or Stellarator's REPL) and the methods its code calls.
 pub fn tools_line(run: &RunInfo) -> Option<String> {
     let t = run.tools.as_ref()?;
     let names: Vec<String> = t.servers.iter().flat_map(|s| s.tools.iter().map(|x| x.name.clone())).collect();
@@ -72,6 +103,7 @@ pub fn tools_line(run: &RunInfo) -> Option<String> {
         let (setup, does) = match code.kind {
             CodeFormat::CodeTool => (String::new(), "calls"),
             CodeFormat::Runtime => (", durable runtime".to_string(), "discovers and calls"),
+            CodeFormat::Repl => return Some(repl_line(run, &code.tool_name, &names, &servers)),
         };
         return Some(format!(
             "Tools: Code Mode ({}{setup}): one tool, `{}`, whose JavaScript {does} {} (MCP servers: {})",

@@ -37,6 +37,51 @@ async fn health_and_settings_round_trip() {
 }
 
 #[tokio::test]
+async fn settings_say_whether_runs_can_use_the_shell() {
+    let env = env().await;
+    let (status, s) = env.get("/api/settings").await;
+    assert_eq!(status, StatusCode::OK);
+    let support = stellarator_shell::support();
+    let shell = &s["shell"];
+    // The sandbox this computer has, as crates/shell found it, and the server's own switch.
+    assert_eq!(shell["available"], support.available);
+    assert_eq!(shell["allowed"], false);
+    assert_eq!(shell["reason"], json!(support.reason));
+    assert_eq!(shell["notes"], json!(support.notes));
+    let mechanism = shell["mechanism"].as_str().unwrap();
+    assert!(["landlock", "seatbelt", "none"].contains(&mechanism), "{mechanism}");
+    assert_eq!(mechanism == "none", !support.available || matches!(support.mechanism, stellarator_shell::Mechanism::None));
+    if !support.available {
+        assert!(shell["reason"].as_str().is_some_and(|r| !r.is_empty()), "{shell}");
+    }
+    // The report of `stellarator-server shell-check` agrees.
+    let (report, ok) = stellarator_server::shellcheck::report(false).await;
+    assert_eq!(ok, support.available, "{report}");
+    assert!(report.starts_with("Stellarator shell check\n\nCommands can run here: "), "{report}");
+    assert!(report.contains("Runs may use the shell (STELLARATOR_ALLOW_SHELL=1 in server mode): no, the operator has not allowed it"), "{report}");
+    if ok {
+        assert!(report.contains("A command in a workspace: ran (") && report.contains("A write outside the workspace: refused"), "{report}");
+        assert!(report.ends_with("Result: the sandbox works here.\n"), "{report}");
+    } else {
+        assert!(report.contains("Reason: ") && report.ends_with("Runs in the repl format need the shell turned off.\n"), "{report}");
+    }
+}
+
+#[tokio::test]
+async fn the_desktop_app_allows_the_shell_and_a_server_needs_the_operator() {
+    use stellarator_core::config::Mode;
+    // The switch is read when the config is made; a test must not depend on the environment.
+    let dir = tempfile::tempdir().unwrap();
+    let desktop = stellarator_core::Config::new(dir.path().to_path_buf(), Mode::Desktop);
+    assert!(desktop.allow_shell && desktop.allow_stdio_mcp);
+    if std::env::var("STELLARATOR_ALLOW_SHELL").is_err() {
+        for mode in [Mode::Native, Mode::Docker] {
+            assert!(!stellarator_core::Config::new(dir.path().to_path_buf(), mode).allow_shell);
+        }
+    }
+}
+
+#[tokio::test]
 async fn mode_follows_the_config() {
     use std::sync::Arc;
     use stellarator_core::config::Mode;

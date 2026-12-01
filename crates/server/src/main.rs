@@ -5,6 +5,10 @@
 //!
 //! `stellarator-server healthcheck` exits 0 when the server on STELLARATOR_BIND's port answers
 //! /api/health (used by the Docker HEALTHCHECK, which has no curl).
+//!
+//! `stellarator-server shell-check` prints whether this machine can run the shell commands of
+//! runs in the repl format (which sandbox it has, and two commands run through it), and exits 0
+//! only if it can. In a container: `docker run --rm stellarator:latest stellarator-server shell-check`.
 
 use std::net::SocketAddr;
 
@@ -15,6 +19,12 @@ async fn main() -> anyhow::Result<()> {
         .parse()?;
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         std::process::exit(if healthy(bind.port()).await { 0 } else { 1 });
+    }
+    if std::env::args().nth(1).as_deref() == Some("shell-check") {
+        let allowed = stellarator_core::Config::from_env().allow_shell;
+        let (report, ok) = stellarator_server::shellcheck::report(allowed).await;
+        print!("{report}");
+        std::process::exit(if ok { 0 } else { 1 });
     }
     stellarator_server::init_tracing();
     let config = stellarator_core::Config::from_env();

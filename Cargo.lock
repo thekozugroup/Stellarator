@@ -3301,6 +3301,7 @@ dependencies = [
  "stellarator-import",
  "stellarator-mcp",
  "stellarator-mock",
+ "stellarator-shell",
  "tempfile",
  "tokio",
  "tower",

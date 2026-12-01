@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 mod assets;
 mod guard;
 pub mod routes;
+pub mod shellcheck;
 
 /// Everything the routers need. `runs` and `imports` are the engine and the import jobs, seen
 /// through the probes in core so this crate's own routes don't depend on their implementations.
