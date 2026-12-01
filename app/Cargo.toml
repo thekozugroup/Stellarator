@@ -8,8 +8,11 @@ license = "MIT"
 publish = false
 
 # Its own workspace: nsh's dependencies stay out of the server builds and the root workspace
-# (which excludes app/). Builds go to app/target.
+# (which excludes app/). Builds go to app/target. `packaging/runner` declares what the runner that
+# `nsh package` builds around this crate links, so this lock file pins it too (its Cargo.toml says
+# why); commands run here still build only this package unless asked for it.
 [workspace]
+members = ["packaging/runner"]
 
 [lib]
 name = "stellarator_app"

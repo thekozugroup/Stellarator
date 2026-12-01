@@ -1,0 +1,47 @@
+# The dependencies of the executable `nsh package` ships. For a Rust app, nsh 0.6.1 builds a runner
+# around app/'s crate in its generated workspace (app/.nsh/rust): `rust-macos`, `rust-windows` and
+# `rust-linux` for the desktops, `rust-web` for the browser. This package declares the same
+# dependencies with the same features, so that:
+#
+# - app/Cargo.lock pins every crate the runners link (`nsh package` starts from a copy of it), and
+# - tools/notices/notices.py lists them in THIRD-PARTY-NOTICES.md (`cargo tree` of this package
+#   for each shipped target).
+#
+# Nothing builds it. The packaging jobs compare it with the runner nsh really built
+# (`notices.py --verify-runner`), so a newer nsh that links other crates fails there. When nsh is
+# updated, copy the dependency lines of app/.nsh/rust/rust-*/Cargo.toml here.
+
+[package]
+name = "stellarator-runner"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+# Every runner (nsh's `rust-*` members).
+[dependencies]
+nsh-core = { version = "=0.6.1" }
+nsh-base = { version = "=0.6.1", features = ["highlight"] }
+stellarator-app = { path = "../.." }
+
+# rust-linux
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-linux-app = { version = "=0.6.1", default-features = false }
+nsh-platform-linux = { version = "=0.6.1", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg", "net", "sound"] }
+
+# rust-macos
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-macos-app = { version = "=0.6.1", default-features = false }
+nsh-platform-macos = { version = "=0.6.1", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg"] }
+
+# rust-windows
+[target.'cfg(windows)'.dependencies]
+nsh-windows-app = { version = "=0.6.1", default-features = false }
+nsh-platform-windows = { version = "=0.6.1", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg", "net"] }
+
+# rust-web (built with its feature `linkable`, which adds no dependency)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+nsh-platform-web = { version = "=0.6.1", default-features = false }
