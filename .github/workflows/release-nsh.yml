@@ -47,6 +47,10 @@ on:
 env:
   # "false" builds the installers only; "true" also publishes releases.
   PUBLISH: "true"
+  # The nsh release the install scripts fetch. It must satisfy "nsh" in app/nsh.json; without it
+  # they fetch the newest, which stopped this workflow when nsh 0.7 came out. Keep it equal to
+  # nsh.yml's.
+  NSH_VERSION: v0.6.1
   CARGO_TERM_COLOR: always
   CARGO_TARGET_DIR: ${{ github.workspace }}/app/target
 
