@@ -2,8 +2,10 @@
 //! `params.tools`, the summary and the name clashes the group shows, and a copied run's tools
 //! checked against the servers there are now (Run again).
 
+use std::collections::BTreeMap;
+
 use crate::api::types::{
-    CodeModeOptions, CodeNamespaces, McpServerOut as Server, McpStatus, RunToolServer, RunTools, ToolChoice, ToolMode, ToolSnapshot,
+    CodeFormat, CodeModeOptions, CodeNamespaces, McpServerOut as Server, McpStatus, RunToolServer, RunTools, ToolChoice, ToolMode, ToolSnapshot,
 };
 use crate::format::{count, int};
 
@@ -15,7 +17,7 @@ pub struct Pick {
 }
 
 /// The group's choices (the numbers are form fields).
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ToolsForm {
     /// "Use tools".
     pub on: bool,
@@ -24,11 +26,42 @@ pub struct ToolsForm {
     pub choice: ToolChoice,
     /// How the model gets the tools: one function each, or one code tool.
     pub mode: ToolMode,
-    /// Code mode: where the code finds the tools.
+    /// Code mode: which of Cloudflare's setups the run reproduces (the code tool, or the durable
+    /// runtime).
+    pub format: CodeFormat,
+    /// The code tool setup: where the code finds the tools. The runtime always has one connector
+    /// per server, so the choice is kept but not sent there.
     pub namespaces: CodeNamespaces,
-    /// Code mode: the description is the user's own (its text is the `CodeDescription` field);
-    /// otherwise Cloudflare's default is sent as null.
+    /// The code tool setup: the description template is the user's own (its text is the
+    /// `CodeDescription` field); otherwise Cloudflare's default is sent as null.
     pub custom_description: bool,
+    /// The runtime setup: the description is the user's own (its text is the `RuntimeDescription`
+    /// field); otherwise the runtime writes it and null is sent.
+    pub custom_runtime_description: bool,
+    /// The runtime setup: the description the server wrote for the picks when Customize… was
+    /// pressed. A text still equal to it is sent as null, so the run gets the description of the
+    /// servers it has.
+    pub runtime_default: Option<String>,
+    /// The runtime setup: whether `codemode.describe` of a connector shows the server's
+    /// instructions.
+    pub server_instructions: bool,
+}
+
+impl Default for ToolsForm {
+    fn default() -> Self {
+        ToolsForm {
+            on: false,
+            picks: Vec::new(),
+            choice: ToolChoice::default(),
+            mode: ToolMode::default(),
+            format: CodeFormat::default(),
+            namespaces: CodeNamespaces::default(),
+            custom_description: false,
+            custom_runtime_description: false,
+            runtime_default: None,
+            server_instructions: true,
+        }
+    }
 }
 
 /// Why `server` cannot be picked, or `None` when it can: blocked here, turned off, its last check
@@ -134,6 +167,46 @@ fn live<'a>(form: &'a ToolsForm, servers: &'a [Server]) -> Vec<(&'a Pick, &'a Se
         .collect()
 }
 
+/// The servers the run would take tools from, in order: picked, usable, with a tool offered. In the
+/// runtime setup each is a connector, which a hint can describe.
+pub fn picked_servers<'a>(form: &'a ToolsForm, servers: &'a [Server]) -> Vec<&'a Server> {
+    live(form, servers).into_iter().filter(|(p, s)| !offered(p, s).is_empty()).map(|(_, s)| s).collect()
+}
+
+/// Whether a hint breaks the rule the server checks (after trimming it, as the server does): one
+/// line of at most 2,000 characters.
+pub fn hint_is_invalid(hint: &str) -> bool {
+    let hint = hint.trim();
+    hint.chars().count() > 2000 || hint.contains('\n')
+}
+
+/// The runtime setup's `connector_hints` for the picked servers, by server name: the hints typed
+/// (kept by server id), trimmed, the empty ones left out.
+pub fn connector_hints(form: &ToolsForm, hints: &BTreeMap<i64, String>, servers: &[Server]) -> BTreeMap<String, String> {
+    picked_servers(form, servers)
+        .into_iter()
+        .filter_map(|s| hints.get(&s.id).map(|h| h.trim()).filter(|h| !h.is_empty()).map(|h| (s.name.clone(), h.to_owned())))
+        .collect()
+}
+
+/// A copied run's hints (by server name, or by the connector's name) as the form keeps them, by
+/// server id. The run's snapshot says which server each name was; a hint of a server that is gone
+/// is dropped with it.
+pub fn hints_from_run(code: &CodeModeOptions, snapshot: Option<&ToolSnapshot>, servers: &[Server]) -> BTreeMap<i64, String> {
+    let id_of = |key: &str| -> Option<i64> {
+        let named = snapshot.and_then(|s| s.servers.iter().find(|x| x.name == key).map(|x| x.server_id));
+        let connector = || {
+            let code = snapshot?.code.as_ref()?;
+            code.namespaces.iter().find(|n| n.name == key)?.methods.first().map(|m| m.server_id)
+        };
+        named.or_else(connector).or_else(|| servers.iter().find(|s| s.name == key).map(|s| s.id))
+    };
+    code.connector_hints
+        .iter()
+        .filter_map(|(key, hint)| id_of(key).filter(|id| servers.iter().any(|s| s.id == *id)).map(|id| (id, hint.clone())))
+        .collect()
+}
+
 /// How many tools are offered, from how many servers.
 pub fn totals(form: &ToolsForm, servers: &[Server]) -> (usize, usize) {
     let picked = live(form, servers);
@@ -199,8 +272,9 @@ pub fn clash_lines(found: &[Clash]) -> Vec<String> {
 
 /// The names offered by more than one picked server, in the order they first appear.
 pub fn clashes(form: &ToolsForm, servers: &[Server]) -> Vec<Clash> {
-    // Code mode with a namespace per server keeps the names apart (`docs.search`, `github.search`).
-    if form.mode == ToolMode::Code && form.namespaces == CodeNamespaces::Servers {
+    // Code mode with a namespace per server keeps the names apart (`docs.search`, `github.search`);
+    // the runtime setup always has one connector per server.
+    if form.mode == ToolMode::Code && (form.namespaces == CodeNamespaces::Servers || form.format == CodeFormat::Runtime) {
         return Vec::new();
     }
     let mut by_name: Vec<(String, Vec<String>)> = Vec::new();
@@ -280,13 +354,19 @@ pub fn from_run_tools(tools: &RunTools, snapshot: Option<&ToolSnapshot>, servers
     let order = |id: i64| servers.iter().position(|s| s.id == id).unwrap_or(usize::MAX);
     picks.sort_by_key(|p| order(p.server_id));
     let code = tools.code.as_ref();
+    let format = code.map(|c| c.format).unwrap_or_default();
+    let described = code.is_some_and(|c| c.description.is_some());
     let form = ToolsForm {
         on: true,
         picks,
         choice: tools.tool_choice,
         mode: tools.mode,
+        format,
         namespaces: code.map(|c| c.namespaces).unwrap_or_default(),
-        custom_description: code.is_some_and(|c| c.description.is_some()),
+        custom_description: described && format == CodeFormat::CodeTool,
+        custom_runtime_description: described && format == CodeFormat::Runtime,
+        runtime_default: None,
+        server_instructions: code.is_none_or(|c| c.server_instructions),
     };
     (form, notes)
 }
@@ -296,10 +376,38 @@ pub fn dropped_note(dropped: &[String]) -> Option<String> {
     (!dropped.is_empty()).then(|| format!("Not copied from the earlier run: {}.", dropped.join(", ")))
 }
 
+/// What the summary reads of code mode's settings: the setup, and the texts of the code timeout
+/// and of the result limit in tokens and in characters.
+#[derive(Debug, Clone, Copy)]
+pub struct CodeSummary<'a> {
+    pub format: CodeFormat,
+    pub timeout: &'a str,
+    pub tokens: &'a str,
+    pub chars: &'a str,
+}
+
+/// The result limit in words: "6,000 tokens per result", "8,000 characters per result" (the
+/// characters replace the tokens), "results not cut". An empty limit is the setup's own, which the
+/// API's `result_budget` knows: 6,000 tokens for the code tool, none for the runtime. `None` while
+/// a field does not read as a whole number.
+pub fn budget_words(code: CodeSummary) -> Option<String> {
+    let typed = |s: &str| match s.trim() {
+        "" => Some(None),
+        t => t.parse::<i64>().ok().map(Some),
+    };
+    let (tokens, chars) = (typed(code.tokens)?, typed(code.chars)?);
+    let options = CodeModeOptions { format: code.format, max_result_tokens: tokens, max_result_chars: chars, ..CodeModeOptions::default() };
+    Some(match (options.result_budget(), chars) {
+        (None, _) => "results not cut".to_owned(),
+        (Some((characters, _)), Some(_)) => format!("{} characters per result", int(characters)),
+        (Some((_, tokens)), None) => format!("{} tokens per result", int(tokens)),
+    })
+}
+
 /// The Tool settings group's closed summary: "8 rounds, 60 s per call, 20,000 characters per
 /// result, auto"; in code mode "8 rounds, 60 s per call, auto, 60 s per run, 6,000 tokens per
 /// result" (the characters are the trace's copy, which the code does not see).
-pub fn settings_summary(rounds: &str, timeout: &str, chars: &str, choice: ToolChoice, code: Option<(&str, &str)>) -> String {
+pub fn settings_summary(rounds: &str, timeout: &str, chars: &str, choice: ToolChoice, code: Option<CodeSummary>) -> String {
     let n = |s: &str| s.trim().parse::<f64>().ok();
     let mut parts = Vec::new();
     if let Some(r) = n(rounds) {
@@ -315,15 +423,11 @@ pub fn settings_summary(rounds: &str, timeout: &str, chars: &str, choice: ToolCh
         ToolChoice::Auto => "auto".to_owned(),
         ToolChoice::Required => "a call required".to_owned(),
     });
-    if let Some((run_timeout, tokens)) = code {
-        if let Some(t) = n(run_timeout) {
+    if let Some(code) = code {
+        if let Some(t) = n(code.timeout) {
             parts.push(format!("{t} s per run"));
         }
-        match n(tokens) {
-            Some(0.0) => parts.push("results not cut".to_owned()),
-            Some(k) => parts.push(format!("{} tokens per result", int(k as i64))),
-            None => {}
-        }
+        parts.extend(budget_words(code));
     }
     parts.join(", ")
 }
@@ -462,10 +566,97 @@ mod tests {
     fn the_settings_summary() {
         assert_eq!(settings_summary("8", "60", "20000", ToolChoice::Auto, None), "8 rounds, 60 s per call, 20,000 characters per result, auto");
         assert_eq!(settings_summary("1", "", "x", ToolChoice::Required, None), "1 round, a call required");
+        let code = |format, timeout, tokens, chars| Some(CodeSummary { format, timeout, tokens, chars });
         assert_eq!(
-            settings_summary("8", "60", "20000", ToolChoice::Auto, Some(("90", "6000"))),
+            settings_summary("8", "60", "20000", ToolChoice::Auto, code(CodeFormat::CodeTool, "90", "6000", "")),
             "8 rounds, 60 s per call, auto, 90 s per run, 6,000 tokens per result"
         );
-        assert_eq!(settings_summary("8", "60", "20000", ToolChoice::Auto, Some(("60", "0"))), "8 rounds, 60 s per call, auto, 60 s per run, results not cut");
+        assert_eq!(
+            settings_summary("8", "60", "20000", ToolChoice::Auto, code(CodeFormat::CodeTool, "60", "0", "")),
+            "8 rounds, 60 s per call, auto, 60 s per run, results not cut"
+        );
+    }
+
+    #[test]
+    fn an_empty_result_limit_is_the_setups_own() {
+        let words = |format, tokens, chars| budget_words(CodeSummary { format, timeout: "60", tokens, chars });
+        // The code tool cuts at 6,000 tokens unless told otherwise; the runtime does not cut.
+        assert_eq!(words(CodeFormat::CodeTool, "", "").as_deref(), Some("6,000 tokens per result"));
+        assert_eq!(words(CodeFormat::Runtime, "", "").as_deref(), Some("results not cut"));
+        assert_eq!(words(CodeFormat::Runtime, "2000", "").as_deref(), Some("2,000 tokens per result"));
+        assert_eq!(words(CodeFormat::Runtime, " 0 ", "").as_deref(), Some("results not cut"));
+        // Characters replace the tokens, and alone they turn the runtime's cut on.
+        assert_eq!(words(CodeFormat::CodeTool, "", "8000").as_deref(), Some("8,000 characters per result"));
+        assert_eq!(words(CodeFormat::Runtime, "", "8000").as_deref(), Some("8,000 characters per result"));
+        assert_eq!(words(CodeFormat::CodeTool, "0", "8000").as_deref(), Some("results not cut"));
+        // A field that is being typed says nothing yet.
+        assert_eq!(words(CodeFormat::CodeTool, "6k", ""), None);
+        assert_eq!(
+            settings_summary("8", "60", "20000", ToolChoice::Auto, Some(CodeSummary { format: CodeFormat::Runtime, timeout: "60", tokens: "", chars: "" })),
+            "8 rounds, 60 s per call, auto, 60 s per run, results not cut"
+        );
+    }
+
+    #[test]
+    fn the_runtime_keeps_names_apart_and_takes_a_hint_per_picked_server() {
+        let list = servers();
+        let mut f = ToolsForm { on: true, mode: ToolMode::Code, format: CodeFormat::Runtime, ..Default::default() };
+        f.set_server(&list[0], true, &list);
+        f.set_server(&list[1], true, &list);
+        // One connector per server, whatever the namespaces choice of the other setup holds.
+        f.namespaces = CodeNamespaces::Codemode;
+        assert!(clashes(&f, &list).is_empty());
+        assert_eq!(picked_servers(&f, &list).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["docs", "github"]);
+        // Hints are kept by server id and sent by name, trimmed; empty ones and those of servers
+        // not picked (or that cannot run) are left out.
+        let hints: BTreeMap<i64, String> = [(1, "  The docs site.  ".to_owned()), (2, "   ".to_owned()), (3, "Broken.".to_owned())].into();
+        assert_eq!(connector_hints(&f, &hints, &list), [("docs".to_owned(), "The docs site.".to_owned())].into());
+        f.set_server(&list[0], false, &list);
+        assert!(connector_hints(&f, &hints, &list).is_empty());
+        // The server's rule for one hint.
+        assert!(!hint_is_invalid("") && !hint_is_invalid(&"x".repeat(2000)) && !hint_is_invalid(&format!("  {}\n", "x".repeat(2000))));
+        assert!(hint_is_invalid(&"x".repeat(2001)) && hint_is_invalid("two\nlines"));
+    }
+
+    #[test]
+    fn run_again_copies_the_setup_and_finds_each_hints_server() {
+        let list = servers();
+        let copied: RunTools = serde_json::from_value(json!({
+            "servers": [{"server_id": 1}, {"server_id": 2}],
+            "mode": "code",
+            "code": {
+                "format": "runtime", "description": "Run code.", "server_instructions": false,
+                "connector_hints": {"docs": "The docs site.", "gh_old": "Issues.", "gone": "Deleted."}
+            }
+        }))
+        .unwrap();
+        // The run named server 2 "gh-old" (its connector `gh_old`); it is "github" now.
+        let snapshot: ToolSnapshot = serde_json::from_value(json!({
+            "servers": [
+                {"server_id": 1, "name": "docs", "transport": "http", "tools": []},
+                {"server_id": 2, "name": "gh-old", "transport": "http", "tools": []},
+                {"server_id": 9, "name": "gone", "transport": "http", "tools": []}
+            ],
+            "definitions": [], "mode": "code",
+            "code": {"tool_name": "codemode", "types": "", "format": "x", "kind": "runtime", "namespaces": [
+                {"name": "docs", "methods": [{"name": "search", "server_id": 1, "server": "docs", "tool": "search"}]},
+                {"name": "gh_old", "methods": [{"name": "issues", "server_id": 2, "server": "gh-old", "tool": "issues"}]}
+            ]}
+        }))
+        .unwrap();
+        let (form, _) = from_run_tools(&copied, Some(&snapshot), &list);
+        assert_eq!((form.mode, form.format), (ToolMode::Code, CodeFormat::Runtime));
+        assert!(form.custom_runtime_description && !form.custom_description);
+        assert!(!form.server_instructions);
+        let code = copied.code.as_ref().unwrap();
+        let hints = hints_from_run(code, Some(&snapshot), &list);
+        assert_eq!(hints, [(1, "The docs site.".to_owned()), (2, "Issues.".to_owned())].into());
+        // Without a snapshot the servers' names today are all there is to go by.
+        assert_eq!(hints_from_run(code, None, &list), [(1, "The docs site.".to_owned())].into());
+        // A code tool run keeps its template as the code tool's, and instructions stay on.
+        let tool: RunTools = serde_json::from_value(json!({"servers": [{"server_id": 1}], "mode": "code", "code": {"description": "T {{types}}"}})).unwrap();
+        let (form, _) = from_run_tools(&tool, None, &list);
+        assert_eq!(form.format, CodeFormat::CodeTool);
+        assert!(form.custom_description && !form.custom_runtime_description && form.server_instructions);
     }
 }

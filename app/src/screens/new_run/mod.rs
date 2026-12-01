@@ -236,7 +236,7 @@ fn start(state: State, data: Data) {
         match result {
             Ok(run) => nav::reset_to(Route::Run { id: run.id }, Some(run.name)),
             Err(e) if !e.fields.is_empty() => {
-                let (mapped, other) = server_errors(&e.fields);
+                let (mapped, other) = server_errors(&e.fields, form.tools.format);
                 state.show_errors(&mapped);
                 state.form_error.set((!other.is_empty()).then(|| other.join(" ")));
             }

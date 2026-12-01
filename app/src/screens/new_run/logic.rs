@@ -7,10 +7,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::tools::{ToolsForm, dropped_note, from_run_tools, to_run_tools};
+use super::tools::{ToolsForm, connector_hints, dropped_note, from_run_tools, hint_is_invalid, hints_from_run, to_run_tools};
 use crate::api::types::{
-    CODE_RESULT_TOKENS, CODE_TOOL_DESCRIPTION, CODE_TOOL_NAME, CodeModeOptions, EndpointOut as Endpoint, MaxTokensField, McpServerOut as Server, PromptSetOut as PromptSet,
-    PromptSetStatus, RunCreate, RunOut as Run, RunParams, RunTools, ToolMode,
+    CODE_TOOL_DESCRIPTION, CODE_TOOL_NAME, CodeFormat, CodeModeOptions, CodeNamespaces, EndpointOut as Endpoint, MaxTokensField, McpServerOut as Server,
+    PromptSetOut as PromptSet, PromptSetStatus, RunCreate, RunOut as Run, RunParams, RunTools, ToolMode,
 };
 use crate::format::{count, date_time, duration, int};
 use crate::ui::stepper::parse_int;
@@ -35,16 +35,23 @@ pub enum Field {
     MaxResultChars,
     /// Code mode: the code tool's name.
     CodeToolName,
+    /// Code mode, the runtime setup: the hints of the picked servers (its value is unused; the
+    /// hints are `Form::hints`).
+    CodeHints,
     /// Code mode: seconds one execution may take.
     CodeTimeout,
-    /// Code mode: the result budget in tokens (0: not cut).
+    /// Code mode: the result budget in tokens (empty: the setup's own; 0: not cut).
     CodeResultTokens,
     /// Code mode: the same budget in characters (empty: tokens times four).
     CodeResultChars,
     /// Code mode: memory one execution may use, in MB.
     CodeMemory,
-    /// Code mode: the description's text (used while `ToolsForm::custom_description`).
+    /// Code mode, the code tool setup: the description template's text (used while
+    /// `ToolsForm::custom_description`).
     CodeDescription,
+    /// Code mode, the runtime setup: the whole description's text (used while
+    /// `ToolsForm::custom_runtime_description`).
+    RuntimeDescription,
     SystemPrompt,
     UserTemplate,
     ExtraBody,
@@ -58,7 +65,7 @@ pub enum Field {
 
 impl Field {
     /// How many fields there are.
-    pub const COUNT: usize = 28;
+    pub const COUNT: usize = 30;
 
     /// The fields in the order they are on screen: the first with an error gets the focus.
     pub const ALL: [Field; Field::COUNT] = [
@@ -76,11 +83,13 @@ impl Field {
         Field::ToolTimeout,
         Field::MaxResultChars,
         Field::CodeToolName,
+        Field::CodeHints,
         Field::CodeTimeout,
         Field::CodeResultTokens,
         Field::CodeResultChars,
         Field::CodeMemory,
         Field::CodeDescription,
+        Field::RuntimeDescription,
         Field::SystemPrompt,
         Field::UserTemplate,
         Field::ExtraBody,
@@ -120,15 +129,29 @@ impl Field {
         matches!(
             self,
             Field::CodeToolName
+                | Field::CodeHints
                 | Field::CodeTimeout
                 | Field::CodeResultTokens
                 | Field::CodeResultChars
                 | Field::CodeMemory
                 | Field::CodeDescription
+                | Field::RuntimeDescription
         )
     }
 
-    /// The field a server message names (a path of `RunCreate`).
+    /// The setup a setting belongs to, or `None` for one both have: the hints and the whole
+    /// description are the runtime's, the description template the code tool's.
+    pub fn of_format(self) -> Option<CodeFormat> {
+        match self {
+            Field::CodeHints | Field::RuntimeDescription => Some(CodeFormat::Runtime),
+            Field::CodeDescription => Some(CodeFormat::CodeTool),
+            _ => None,
+        }
+    }
+
+    /// The field a server message names (a path of `RunCreate`). The description's path is the
+    /// code tool's field here; [`server_errors`] gives it to the runtime's field for a form in that
+    /// setup.
     pub fn from_server(path: &str) -> Option<Field> {
         Some(match path {
             "endpoint_id" => Field::Endpoint,
@@ -158,6 +181,7 @@ impl Field {
             "params.tools.code.max_result_chars" => Field::CodeResultChars,
             "params.tools.code.memory_limit_mb" => Field::CodeMemory,
             "params.tools.code.description" => Field::CodeDescription,
+            "params.tools.code.connector_hints" => Field::CodeHints,
             p if p == "params.tools" || p.starts_with("params.tools.") => Field::Tools,
             _ => return None,
         })
@@ -172,13 +196,21 @@ pub struct Form {
     pub stream: bool,
     /// "Use tools" and the servers and tools picked.
     pub tools: ToolsForm,
+    /// Code mode, the runtime setup: the hint typed for each server, by server id. A hint stays
+    /// while its server is not picked; only the picked servers' hints are sent.
+    pub hints: BTreeMap<i64, String>,
 }
 
 impl Default for Form {
     /// The defaults of a run with nothing chosen yet.
     fn default() -> Self {
-        let mut form =
-            Form { values: Default::default(), max_tokens_field: MaxTokensField::MaxTokens, stream: true, tools: ToolsForm::default() };
+        let mut form = Form {
+            values: Default::default(),
+            max_tokens_field: MaxTokensField::MaxTokens,
+            stream: true,
+            tools: ToolsForm::default(),
+            hints: BTreeMap::new(),
+        };
         for (field, value) in [
             (Field::Concurrency, "16"),
             (Field::Samples, "1"),
@@ -194,7 +226,6 @@ impl Default for Form {
             (Field::MaxResultChars, "20000"),
             (Field::CodeToolName, CODE_TOOL_NAME),
             (Field::CodeTimeout, "60"),
-            (Field::CodeResultTokens, "6000"),
             (Field::CodeMemory, "128"),
         ] {
             form.set(field, value);
@@ -309,8 +340,9 @@ pub fn check(field: Field, form: &Form) -> Option<String> {
             (num.is_nan() || v.is_empty() || !(1.0..=3600.0).contains(&num)).then(|| "The tool timeout must be from 1 to 3,600 seconds.".to_owned())
         }
         Field::MaxResultChars => int_in(1000, 1_000_000, "Max result characters"),
-        // Code mode's settings count only in code mode.
+        // Code mode's settings count only in code mode, and a setup's own only in that setup.
         _ if field.in_code_settings() && form.tools.mode != ToolMode::Code => None,
+        _ if field.of_format().is_some_and(|f| f != form.tools.format) => None,
         Field::CodeToolName => {
             let ok = (1..=64).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
             (!ok).then(|| "Use 1 to 64 letters, digits, _ or -.".to_owned())
@@ -319,6 +351,10 @@ pub fn check(field: Field, form: &Form) -> Option<String> {
             (num.is_nan() || v.is_empty() || !(1.0..=3600.0).contains(&num)).then(|| "Use a number of seconds from 1 to 3,600.".to_owned())
         }
         Field::CodeResultTokens => {
+            // Empty is the setup's own limit: 6,000 tokens for the code tool, none for the runtime.
+            if v.is_empty() {
+                return None;
+            }
             let ok = is_int(v) && (num == 0.0 || (100.0..=1_000_000.0).contains(&num));
             (!ok).then(|| "Use 0 (no truncation) or a number from 100 to 1,000,000.".to_owned())
         }
@@ -330,6 +366,17 @@ pub fn check(field: Field, form: &Form) -> Option<String> {
         }
         Field::CodeMemory => int_in(8, 1024, "Memory"),
         Field::CodeDescription => (form.tools.custom_description && form.get(field).chars().count() > 100_000).then(|| "At most 100,000 characters.".to_owned()),
+        Field::RuntimeDescription => {
+            (form.tools.custom_runtime_description && form.get(field).chars().count() > 100_000).then(|| "At most 100,000 characters.".to_owned())
+        }
+        // The hints of the servers picked: the others are not sent.
+        Field::CodeHints => form
+            .tools
+            .picks
+            .iter()
+            .filter_map(|p| form.hints.get(&p.server_id))
+            .any(|h| hint_is_invalid(h))
+            .then(|| "A hint is one line of at most 2,000 characters.".to_owned()),
         Field::SystemPrompt | Field::Name => None,
     }
 }
@@ -350,12 +397,14 @@ pub fn first_error(errors: &[(Field, String)]) -> Option<Field> {
 }
 
 /// The server's messages for single fields (`ApiError::fields`) as the fields' errors, and what it
-/// said about anything else, which the form shows under its fields.
-pub fn server_errors(fields: &BTreeMap<String, String>) -> (Vec<(Field, String)>, Vec<String>) {
+/// said about anything else, which the form shows under its fields. `format` is the setup the form
+/// has: the description is one field per setup.
+pub fn server_errors(fields: &BTreeMap<String, String>, format: CodeFormat) -> (Vec<(Field, String)>, Vec<String>) {
     let mut mapped = Vec::new();
     let mut other = Vec::new();
     for (path, message) in fields {
         match Field::from_server(path) {
+            Some(Field::CodeDescription) if format == CodeFormat::Runtime => mapped.push((Field::RuntimeDescription, message.clone())),
             Some(field) => mapped.push((field, message.clone())),
             None => other.push(message.clone()),
         }
@@ -363,24 +412,53 @@ pub fn server_errors(fields: &BTreeMap<String, String>) -> (Vec<(Field, String)>
     (mapped, other)
 }
 
-/// The code mode options the form's fields say (for a valid form). The description is null unless
-/// it is the user's own: not turned on, empty, or Cloudflare's text unchanged.
-pub fn code_options(form: &Form) -> CodeModeOptions {
+/// The description the form sends: null unless it is the user's own. Not the user's own: Customize…
+/// not pressed, an empty text, or the default's text unchanged (Cloudflare's template for the code
+/// tool; for the runtime, the description the server wrote when Customize… was pressed).
+fn description_param(form: &Form) -> Option<String> {
+    let (custom, text, default) = match form.tools.format {
+        CodeFormat::CodeTool => (form.tools.custom_description, form.get(Field::CodeDescription), Some(CODE_TOOL_DESCRIPTION)),
+        CodeFormat::Runtime => (form.tools.custom_runtime_description, form.get(Field::RuntimeDescription), form.tools.runtime_default.as_deref()),
+    };
+    (custom && !text.trim().is_empty() && default != Some(text)).then(|| text.to_owned())
+}
+
+/// The code mode options the form's fields say (for a valid form), in the setup the form has. The
+/// description is null unless it is the user's own, and an empty result limit is null: the setup's
+/// own (6,000 tokens for the code tool, none for the runtime). The runtime takes the hints of the
+/// picked servers in `servers` and the instructions switch, and no namespaces choice.
+pub fn code_options(form: &Form, servers: &[Server]) -> CodeModeOptions {
+    let runtime = form.tools.format == CodeFormat::Runtime;
+    let tokens = form.get(Field::CodeResultTokens).trim();
     let chars = form.get(Field::CodeResultChars).trim();
-    let description = form.get(Field::CodeDescription);
-    let custom = form.tools.custom_description && !description.trim().is_empty() && description != CODE_TOOL_DESCRIPTION;
-    // The API's null is the format's default budget: the code tool's 6,000 tokens.
-    let tokens = js_number(form.get(Field::CodeResultTokens)) as i64;
     CodeModeOptions {
+        format: form.tools.format,
         tool_name: form.get(Field::CodeToolName).trim().to_owned(),
-        description: custom.then(|| description.to_owned()),
-        namespaces: form.tools.namespaces,
+        description: description_param(form),
+        namespaces: if runtime { CodeNamespaces::default() } else { form.tools.namespaces },
         timeout_s: js_number(form.get(Field::CodeTimeout)),
-        max_result_tokens: (tokens != CODE_RESULT_TOKENS).then_some(tokens),
+        max_result_tokens: (!tokens.is_empty()).then(|| js_number(tokens) as i64),
         max_result_chars: (!chars.is_empty()).then(|| js_number(chars) as i64),
         memory_limit_mb: js_number(form.get(Field::CodeMemory)) as i64,
-        ..CodeModeOptions::default()
+        connector_hints: if runtime { connector_hints(&form.tools, &form.hints, servers) } else { BTreeMap::new() },
+        server_instructions: !runtime || form.tools.server_instructions,
     }
+}
+
+/// What the server reads to write the runtime's description for the form's picks: the servers and
+/// their hints in the runtime setup, every other setting at its default (so a number being typed
+/// elsewhere in the form does not stand in the way). `None` when tools are off.
+pub fn runtime_preview(form: &Form, servers: &[Server]) -> Option<RunTools> {
+    let mut tools = form.tools.clone();
+    tools.mode = ToolMode::Code;
+    tools.format = CodeFormat::Runtime;
+    let code = CodeModeOptions {
+        format: CodeFormat::Runtime,
+        connector_hints: connector_hints(&tools, &form.hints, servers),
+        ..CodeModeOptions::default()
+    };
+    let defaults = RunTools::default();
+    to_run_tools(&tools, servers, defaults.max_rounds, defaults.tool_timeout_s, defaults.max_result_chars, Some(code))
 }
 
 /// The run's `params.tools` for a valid `form`, the picks of servers in `servers` only.
@@ -391,7 +469,7 @@ pub fn tools_param(form: &Form, servers: &[Server]) -> Option<RunTools> {
         js_number(form.get(Field::MaxRounds)) as i64,
         js_number(form.get(Field::ToolTimeout)),
         js_number(form.get(Field::MaxResultChars)) as i64,
-        (form.tools.mode == ToolMode::Code).then(|| code_options(form)),
+        (form.tools.mode == ToolMode::Code).then(|| code_options(form, servers)),
     )
 }
 
@@ -501,10 +579,15 @@ fn from_run(run: &Run) -> Form {
         if let Some(c) = &t.code {
             f.set(Field::CodeToolName, c.tool_name.clone());
             f.set(Field::CodeTimeout, c.timeout_s.to_string());
-            f.set(Field::CodeResultTokens, c.max_result_tokens.unwrap_or(CODE_RESULT_TOKENS).to_string());
+            // Null stays null: the field is empty, and its placeholder says the setup's default.
+            f.set(Field::CodeResultTokens, c.max_result_tokens.map(|n| n.to_string()).unwrap_or_default());
             f.set(Field::CodeResultChars, c.max_result_chars.map(|n| n.to_string()).unwrap_or_default());
             f.set(Field::CodeMemory, c.memory_limit_mb.to_string());
-            f.set(Field::CodeDescription, c.description.clone().unwrap_or_default());
+            let description = match c.format {
+                CodeFormat::CodeTool => Field::CodeDescription,
+                CodeFormat::Runtime => Field::RuntimeDescription,
+            };
+            f.set(description, c.description.clone().unwrap_or_default());
         }
     }
     f
@@ -560,6 +643,9 @@ pub fn initial_state(
                 Some(servers) => {
                     let (picks, dropped) = from_run_tools(tools, source.tools.as_ref(), servers);
                     form.tools = picks;
+                    if let Some(code) = &tools.code {
+                        form.hints = hints_from_run(code, source.tools.as_ref(), servers);
+                    }
                     tools_note = dropped_note(&dropped);
                 }
                 None => tools_note = Some("Couldn't read the MCP servers, so the run's tools were not copied.".to_owned()),
@@ -570,6 +656,9 @@ pub fn initial_state(
                 || (form.tools.mode == ToolMode::Code
                     && (form.tools.namespaces != Default::default()
                         || form.tools.custom_description
+                        || form.tools.custom_runtime_description
+                        || !form.tools.server_instructions
+                        || !form.hints.is_empty()
                         || Field::ALL.iter().filter(|f| f.in_code_settings()).any(|f| form.get(*f) != d.get(*f))));
         }
     } else {
@@ -694,7 +783,6 @@ pub fn prompt_set_note(set: &PromptSet, same_name: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::types::CodeNamespaces;
     use serde_json::json;
 
     fn endpoint(id: i64, models: &[&str], concurrency: i64, ok: Option<bool>) -> Endpoint {
@@ -830,7 +918,7 @@ mod tests {
         fields.insert("params.temperature".to_owned(), "too hot".to_owned());
         fields.insert("endpoint_id".to_owned(), "gone".to_owned());
         fields.insert("params.nope".to_owned(), "odd".to_owned());
-        let (mapped, other) = server_errors(&fields);
+        let (mapped, other) = server_errors(&fields, CodeFormat::CodeTool);
         assert_eq!(mapped.len(), 2);
         assert!(mapped.contains(&(Field::Temperature, "too hot".to_owned())));
         assert!(mapped.contains(&(Field::Endpoint, "gone".to_owned())));
@@ -1117,14 +1205,14 @@ mod tests {
         f.tools.custom_description = true;
         // The default text, unchanged, is Cloudflare's default.
         f.set(Field::CodeDescription, CODE_TOOL_DESCRIPTION);
-        assert_eq!(code_options(&f).description, None);
+        assert_eq!(code_options(&f, &[]).description, None);
         f.set(Field::CodeDescription, "  ");
-        assert_eq!(code_options(&f).description, None);
+        assert_eq!(code_options(&f, &[]).description, None);
         f.set(Field::CodeDescription, "Mine {{types}}");
-        assert_eq!(code_options(&f).description.as_deref(), Some("Mine {{types}}"));
+        assert_eq!(code_options(&f, &[]).description.as_deref(), Some("Mine {{types}}"));
         // Turned off (Reset to default): the text is ignored.
         f.tools.custom_description = false;
-        assert_eq!(code_options(&f).description, None);
+        assert_eq!(code_options(&f, &[]).description, None);
     }
 
     #[test]
@@ -1166,6 +1254,7 @@ mod tests {
             ("params.tools.code.max_result_chars", Field::CodeResultChars),
             ("params.tools.code.memory_limit_mb", Field::CodeMemory),
             ("params.tools.code.description", Field::CodeDescription),
+            ("params.tools.code.connector_hints", Field::CodeHints),
         ] {
             assert_eq!(Field::from_server(path), Some(field), "{path}");
             assert!(field.in_tool_settings(), "{path} opens the Tool settings group");
@@ -1173,5 +1262,212 @@ mod tests {
         // Anything else under tools is still the group's.
         assert_eq!(Field::from_server("params.tools.servers"), Some(Field::Tools));
         assert_eq!(Field::ALL.len(), Field::COUNT);
+    }
+
+    /// A form in the runtime setup on servers 1 and 2, ready to send.
+    fn runtime_form() -> Form {
+        let mut f = code_form();
+        f.tools.format = CodeFormat::Runtime;
+        f.tools.picks.push(super::super::tools::Pick { server_id: 2, tools: None });
+        f
+    }
+
+    fn two_servers() -> [Server; 2] {
+        [mcp_server(1, "docs", &["search"]), mcp_server(2, "tracker", &["list-issues"])]
+    }
+
+    #[test]
+    fn a_runtime_run_sends_its_setup_hints_and_a_null_result_limit() {
+        let servers = two_servers();
+        let mut f = runtime_form();
+        f.hints.insert(2, " Issues of the project. ".into());
+        // A hint of a server that is not picked stays in the form and is not sent.
+        f.hints.insert(7, "Not picked.".into());
+        // The other setup's choices do not reach a runtime run.
+        f.tools.namespaces = CodeNamespaces::Codemode;
+        f.tools.custom_description = true;
+        f.set(Field::CodeDescription, "Template {{types}}");
+        assert!(check_all(&f).is_empty());
+        let code = to_body(&f, &servers).unwrap().params.tools.unwrap().code.unwrap();
+        assert_eq!(code.format, CodeFormat::Runtime);
+        assert_eq!(code.connector_hints, [("tracker".to_owned(), "Issues of the project.".to_owned())].into());
+        assert_eq!((code.max_result_tokens, code.max_result_chars), (None, None), "an untouched limit is null, not 6,000");
+        assert_eq!((code.namespaces, code.description.as_deref(), code.server_instructions), (CodeNamespaces::Servers, None, true));
+        // As JSON: the format, the hints, null for the limit.
+        let sent = serde_json::to_value(&code).unwrap();
+        assert_eq!(sent["format"], "runtime");
+        assert_eq!(sent["max_result_tokens"], serde_json::Value::Null);
+        assert_eq!(sent["connector_hints"], json!({"tracker": "Issues of the project."}));
+        // The switch off, and a limit typed.
+        f.tools.server_instructions = false;
+        f.set(Field::CodeResultTokens, " 2000 ");
+        let code = code_options(&f, &servers);
+        assert_eq!((code.server_instructions, code.max_result_tokens), (false, Some(2000)));
+        // The code tool setup never sends the runtime's settings, whatever the form still holds.
+        f.tools.format = CodeFormat::CodeTool;
+        let code = code_options(&f, &servers);
+        assert!(code.connector_hints.is_empty() && code.server_instructions);
+        assert_eq!((code.namespaces, code.description.as_deref()), (CodeNamespaces::Codemode, Some("Template {{types}}")));
+    }
+
+    #[test]
+    fn an_empty_result_limit_is_null_in_both_setups() {
+        let servers = two_servers();
+        // The code tool: nothing typed sends no options at all; 6000 typed is sent as typed.
+        let mut tool = code_form();
+        assert_eq!(tool.get(Field::CodeResultTokens), "");
+        assert_eq!(to_body(&tool, &servers).unwrap().params.tools.unwrap().code, None);
+        tool.set(Field::CodeResultTokens, "6000");
+        assert_eq!(code_options(&tool, &servers).max_result_tokens, Some(6000));
+        tool.set(Field::CodeResultTokens, "0");
+        assert_eq!(code_options(&tool, &servers).max_result_tokens, Some(0));
+        // The runtime: null, which there means no truncation.
+        let runtime = runtime_form();
+        assert_eq!(code_options(&runtime, &servers).max_result_tokens, None);
+        assert_eq!(check(Field::CodeResultTokens, &runtime), None);
+        // Run again of a run that stored null keeps the field empty in both setups.
+        let eps = [endpoint(1, &["m"], 8, Some(true))];
+        let sets = [set(2, "p", 4, "ready")];
+        for format in ["code_tool", "runtime"] {
+            let source = run(1, "m", json!({"tools": {"servers": [{"server_id": 1}], "mode": "code", "code": {"format": format, "max_result_tokens": null}}}));
+            let initial = initial_state(&eps, &sets, None, Some(&source), Some(&servers), Prefill::default());
+            assert_eq!(initial.form.get(Field::CodeResultTokens), "", "{format}");
+            assert_eq!(code_options(&initial.form, &servers).max_result_tokens, None, "{format}");
+        }
+    }
+
+    #[test]
+    fn run_again_copies_the_runtime_setup() {
+        let servers = two_servers();
+        let eps = [endpoint(1, &["m"], 8, Some(true))];
+        let sets = [set(2, "p", 4, "ready")];
+        let mut f = runtime_form();
+        f.hints.insert(1, "The docs site.".into());
+        f.hints.insert(2, "Issues of the project.".into());
+        f.tools.server_instructions = false;
+        f.tools.custom_runtime_description = true;
+        f.set(Field::RuntimeDescription, "Run JavaScript against docs and tracker.");
+        f.set(Field::CodeResultTokens, "4000");
+        let sent = to_body(&f, &servers).unwrap();
+        let source = run(1, "m", serde_json::to_value(&sent.params).unwrap());
+        let initial = initial_state(&eps, &sets, None, Some(&source), Some(&servers), Prefill::default());
+        let copy = &initial.form;
+        assert_eq!((copy.tools.mode, copy.tools.format), (ToolMode::Code, CodeFormat::Runtime));
+        assert_eq!(copy.hints, f.hints);
+        assert!(!copy.tools.server_instructions);
+        assert!(copy.tools.custom_runtime_description && !copy.tools.custom_description);
+        assert_eq!(copy.get(Field::RuntimeDescription), "Run JavaScript against docs and tracker.");
+        assert_eq!(copy.get(Field::CodeDescription), "");
+        assert_eq!(copy.get(Field::CodeResultTokens), "4000");
+        assert!(initial.tools_open, "the settings group opens for a setup's own settings");
+        assert_eq!(to_body(copy, &servers).unwrap().params.tools, sent.params.tools);
+        // A runtime run with every default keeps the group closed, and is still a runtime run.
+        let plain = run(1, "m", json!({"tools": {"servers": [{"server_id": 1}], "mode": "code", "code": {"format": "runtime"}}}));
+        let initial = initial_state(&eps, &sets, None, Some(&plain), Some(&servers), Prefill::default());
+        assert_eq!(initial.form.tools.format, CodeFormat::Runtime);
+        assert!(!initial.tools_open);
+        assert_eq!(to_body(&initial.form, &servers).unwrap().params.tools.unwrap().code.unwrap().format, CodeFormat::Runtime);
+        // The hints alone open it.
+        let hinted = run(1, "m", json!({"tools": {"servers": [{"server_id": 1}], "mode": "code", "code": {"format": "runtime", "connector_hints": {"docs": "The docs."}}}}));
+        assert!(initial_state(&eps, &sets, None, Some(&hinted), Some(&servers), Prefill::default()).tools_open);
+    }
+
+    #[test]
+    fn each_setup_keeps_its_own_description() {
+        let mut f = runtime_form();
+        // The code tool's template and the runtime's whole description are separate texts.
+        f.tools.custom_description = true;
+        f.set(Field::CodeDescription, "Template {{types}}");
+        assert_eq!(code_options(&f, &[]).description, None, "the runtime has not been customized");
+        f.tools.custom_runtime_description = true;
+        f.tools.runtime_default = Some("Execute JavaScript…".into());
+        f.set(Field::RuntimeDescription, "Execute JavaScript…");
+        // Still the text the server wrote: null, so the run gets the description of its own servers.
+        assert_eq!(code_options(&f, &[]).description, None);
+        f.set(Field::RuntimeDescription, "Execute JavaScript, briefly.");
+        assert_eq!(code_options(&f, &[]).description.as_deref(), Some("Execute JavaScript, briefly."));
+        f.set(Field::RuntimeDescription, "  ");
+        assert_eq!(code_options(&f, &[]).description, None);
+        // A copied run's description has no default to compare with: it is sent as it is.
+        f.tools.runtime_default = None;
+        f.set(Field::RuntimeDescription, "Copied.");
+        assert_eq!(code_options(&f, &[]).description.as_deref(), Some("Copied."));
+        // Back in the code tool setup the template is the description again.
+        f.tools.format = CodeFormat::CodeTool;
+        assert_eq!(code_options(&f, &[]).description.as_deref(), Some("Template {{types}}"));
+        // Each is checked in its own setup only.
+        let long = "x".repeat(100_001);
+        f.set(Field::RuntimeDescription, long.clone());
+        assert_eq!(check(Field::RuntimeDescription, &f), None);
+        f.tools.format = CodeFormat::Runtime;
+        assert_eq!(check(Field::RuntimeDescription, &f).as_deref(), Some("At most 100,000 characters."));
+        f.set(Field::CodeDescription, long);
+        assert_eq!(check(Field::CodeDescription, &f), None);
+    }
+
+    #[test]
+    fn hints_are_one_line_of_at_most_2000_characters() {
+        let mut f = runtime_form();
+        f.hints.insert(1, "x".repeat(2000));
+        assert_eq!(check(Field::CodeHints, &f), None);
+        f.hints.insert(1, "x".repeat(2001));
+        assert_eq!(check(Field::CodeHints, &f).as_deref(), Some("A hint is one line of at most 2,000 characters."));
+        f.hints.insert(1, "two\nlines".into());
+        assert!(check(Field::CodeHints, &f).is_some());
+        // Not picked, not the runtime, not code mode: not checked, as it is not sent.
+        f.hints.insert(1, String::new());
+        f.hints.insert(9, "x".repeat(3000));
+        assert_eq!(check(Field::CodeHints, &f), None);
+        f.hints.insert(1, "x".repeat(3000));
+        f.tools.format = CodeFormat::CodeTool;
+        assert_eq!(check(Field::CodeHints, &f), None);
+        f.tools.format = CodeFormat::Runtime;
+        f.tools.mode = ToolMode::Direct;
+        assert_eq!(check(Field::CodeHints, &f), None);
+    }
+
+    #[test]
+    fn the_servers_description_message_lands_on_the_setups_field() {
+        let mut fields = BTreeMap::new();
+        fields.insert("params.tools.code.description".to_owned(), "At most 100,000 characters.".to_owned());
+        fields.insert("params.tools.code.connector_hints".to_owned(), "A hint is one line of at most 2,000 characters.".to_owned());
+        fields.insert("params.tools".to_owned(), "The server \"codemode\" can't be a connector in the runtime format.".to_owned());
+        let (mapped, other) = server_errors(&fields, CodeFormat::Runtime);
+        assert!(other.is_empty());
+        assert!(mapped.contains(&(Field::RuntimeDescription, "At most 100,000 characters.".to_owned())));
+        assert!(mapped.contains(&(Field::CodeHints, "A hint is one line of at most 2,000 characters.".to_owned())));
+        // A refused server name is the Tools group's message, which shows under the servers.
+        assert!(mapped.iter().any(|(f, m)| *f == Field::Tools && m.contains("codemode")));
+        let (mapped, _) = server_errors(&fields, CodeFormat::CodeTool);
+        assert!(mapped.iter().any(|(f, _)| *f == Field::CodeDescription));
+        for field in [Field::CodeHints, Field::RuntimeDescription] {
+            assert!(field.in_tool_settings() && field.in_code_settings(), "{field:?} opens the Tool settings group");
+            assert_eq!(field.of_format(), Some(CodeFormat::Runtime));
+        }
+        assert_eq!(Field::CodeDescription.of_format(), Some(CodeFormat::CodeTool));
+        assert_eq!(Field::CodeTimeout.of_format(), None);
+    }
+
+    #[test]
+    fn the_runtime_description_is_asked_for_the_picks_and_hints_alone() {
+        let servers = two_servers();
+        // A code tool form with a number half typed: the request is still the runtime's, valid.
+        let mut f = code_form();
+        f.tools.picks.push(super::super::tools::Pick { server_id: 2, tools: Some(vec!["list-issues".into()]) });
+        f.hints.insert(2, "Issues.".into());
+        f.set(Field::MaxRounds, "");
+        f.set(Field::CodeToolName, "run code");
+        f.tools.custom_runtime_description = true;
+        f.set(Field::RuntimeDescription, "Mine.");
+        let asked = runtime_preview(&f, &servers).unwrap();
+        assert_eq!(asked.mode, ToolMode::Code);
+        assert_eq!(asked.servers.len(), 2);
+        assert_eq!((asked.max_rounds, asked.tool_timeout_s, asked.max_result_chars), (8, 60.0, 20_000));
+        let code = asked.code.unwrap();
+        assert_eq!((code.format, code.tool_name.as_str(), code.description), (CodeFormat::Runtime, "codemode", None));
+        assert_eq!(code.connector_hints, [("tracker".to_owned(), "Issues.".to_owned())].into());
+        // Tools off: nothing to ask.
+        f.tools.on = false;
+        assert_eq!(runtime_preview(&f, &servers), None);
     }
 }

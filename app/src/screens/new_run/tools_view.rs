@@ -7,12 +7,17 @@
 //!   one not checked yet has Check now. Under the servers, "5 tools from 2 servers", and a line for
 //!   each tool name two picked servers share: it is sent as `server__tool`.
 //! - Under "Use tools", Direct tools | Code mode with one line on what code mode does. Picking
-//!   servers and tools works the same in both.
+//!   servers and tools works the same in both. In code mode, Setup under it: which of Cloudflare's
+//!   setups the run reproduces, as radio rows (Code tool, Durable runtime) with a line each on what
+//!   the model does there. A third setup is one more row.
 //! - Tool settings (a group that opens): max rounds (a stepper), the tool timeout, the most
-//!   characters of a result, and Auto | Required. Code mode adds the code tool's name, where the
-//!   code finds the tools (one namespace per server, or all under `codemode`), its timeout, result
-//!   limit and memory limit, and the tool's description (Cloudflare's default, or your own text
-//!   that starts as the default).
+//!   characters of a result, and Auto | Required. Code mode adds the code tool's name, its timeout,
+//!   result limit (empty: the setup's own, which the placeholder says) and memory limit, and the
+//!   tool's description. The code tool setup has where the code finds the tools (one namespace per
+//!   server, or all under `codemode`) and a description template (Cloudflare's, or your own text
+//!   that starts as it). The runtime setup has a hint per picked server, a switch for the servers'
+//!   instructions, and a description that replaces the runtime's whole text: Customize… reads the
+//!   text the runtime writes for the picked servers from the server and starts from it.
 //! - The footnote: the endpoint must support tool calling, with a link to docs/tools.md.
 
 use std::rc::Rc;
@@ -20,19 +25,23 @@ use std::rc::Rc;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
-use super::logic::Field;
+use super::logic::{Field, runtime_preview};
 use super::state::{Data, State};
-use super::tools::{clash_lines, clashes, offered, settings_summary, summary, unpickable};
-use crate::api::types::{CODE_TOOL_DESCRIPTION, CodeNamespaces, McpStatus, ToolChoice, ToolMode};
+use super::tools::{CodeSummary, clash_lines, clashes, hint_is_invalid, offered, picked_servers, settings_summary, summary, unpickable};
+use crate::api::first_tool_description;
+use crate::api::types::{CODE_TOOL_DESCRIPTION, CodeFormat, CodeNamespaces, McpStatus, ToolChoice, ToolMode};
 use crate::data::{Load, call};
 use crate::theme::text::{body, label, meta, mono};
 use crate::theme::{muted_ink, token};
 use crate::ui::blocks::error_block;
 use crate::ui::button::{Button, Size, Variant, button, external_link, text_link};
-use crate::ui::choice::{checkbox_content, segmented_with_get, switch_with};
+use crate::ui::choice::{Choice, ChoiceLayout, checkbox_content, choice_rows, segmented_with_get, switch_with};
+use crate::ui::code_trace::setup_name;
 use crate::ui::field::{TextField, form_disclosure, form_group, form_item, form_row, text_area, text_field};
 use crate::ui::icon::{self, icon};
+use crate::ui::info_tip::info_tip;
 use crate::ui::overlay::toast_error;
+use crate::ui::page::is_phone;
 use crate::ui::stepper::number_stepper;
 use crate::ui::trace::code_spans;
 
@@ -129,7 +138,7 @@ fn group(state: State, data: Data, submit: Rc<dyn Fn()>) -> impl IntoElement {
         .gap(px(8.0))
         .child(form_group(vec![use_row.into_element()]).title("Tools").dynamic_rows(rows).footnote(footnote))
         .child(dropped_note(state))
-        .child(when(move || on.get(), move || settings(state, submit.clone())))
+        .child(when(move || on.get(), move || settings(state, data, submit.clone())))
 }
 
 /// A server: its switch, its name, what it offers or why it cannot run, and the chevron that lists
@@ -302,7 +311,13 @@ fn totals_row(state: State, data: Data) -> impl IntoElement {
         let error = state.error(Field::Tools).get();
         let found = clashes(&form, &servers);
         let head: AnyElement = match error {
-            Some(e) => body(text(e)).text_color(token("negative-ink")).role(AccessibilityRole::Alert).into_element(),
+            // The server's messages about names set them between backticks.
+            Some(e) => code_spans(&e, 13.0)
+                .text_size(px(13.0))
+                .line_height(px(18.0))
+                .text_color(token("negative-ink"))
+                .role(AccessibilityRole::Alert)
+                .into_element(),
             None => body(text(summary(&form, &servers))).text_color(muted_ink).tabular_nums().into_element(),
         };
         let lines: Vec<AnyElement> = clash_lines(&found)
@@ -335,15 +350,17 @@ fn number_field(state: State, field: Field, submit: &Rc<dyn Fn()>) -> TextField 
 }
 
 /// The Tool settings group: max rounds, the timeout, a result's length, the tool choice; in code
-/// mode also the code tool's name, namespaces, limits and description.
-fn settings(state: State, submit: Rc<dyn Fn()>) -> impl IntoElement {
-    // What decides the rows' structure: the rows are made again only when the mode changes, not
-    // while a pick or a number changes.
-    let code = computed(move || state.tools.with(|t| t.mode == ToolMode::Code));
+/// mode also the code tool's name, its limits and description, and what the chosen setup has of its
+/// own (namespaces; or hints and the instructions switch).
+fn settings(state: State, data: Data, submit: Rc<dyn Fn()>) -> impl IntoElement {
+    // What decides the rows' structure: the mode and, in code mode, the setup. The rows are made
+    // again only when these change, not while a pick or a number changes.
+    let setup = computed(move || state.tools.with(|t| (t.mode == ToolMode::Code).then_some(t.format)));
     let rows_submit = submit.clone();
     let rows = move || {
         let submit = rows_submit.clone();
-        let in_code = code.get();
+        let setup = setup.get();
+        let in_code = setup.is_some();
         let s2 = submit.clone();
         let mut rows = vec![
             form_row(
@@ -357,7 +374,11 @@ fn settings(state: State, submit: Rc<dyn Fn()>) -> impl IntoElement {
                     .element(&state.element(Field::MaxRounds)),
             )
             .align_end()
-            .hint(if in_code { "Rounds of code per sample, 1–32." } else { "Rounds of tool calls per sample, 1–32." })
+            .hint(match setup {
+                None => "Rounds of tool calls per sample, 1–32.",
+                Some(CodeFormat::CodeTool) => "Rounds of code per sample, 1–32.",
+                Some(CodeFormat::Runtime) => "Rounds of code per sample, 1–32. Search, describe and call take three.",
+            })
             .error(state.error(Field::MaxRounds))
             .into_element(),
             form_row("Tool timeout (s)", number_field(state, Field::ToolTimeout, &submit))
@@ -400,22 +421,21 @@ fn settings(state: State, submit: Rc<dyn Fn()>) -> impl IntoElement {
             })
             .into_element(),
         ];
-        if in_code {
-            rows.extend(code_rows(state, &submit));
+        if let Some(format) = setup {
+            rows.extend(code_rows(state, data, &submit, format));
         }
         rows
     };
     form_disclosure(
         "Tool settings",
         move || {
-            let in_code = code.get();
-            let (timeout, tokens) = (state.get(Field::CodeTimeout), state.get(Field::CodeResultTokens));
+            let (timeout, tokens, chars) = (state.get(Field::CodeTimeout), state.get(Field::CodeResultTokens), state.get(Field::CodeResultChars));
             settings_summary(
                 &state.get(Field::MaxRounds),
                 &state.get(Field::ToolTimeout),
                 &state.get(Field::MaxResultChars),
                 state.tools.with(|t| t.choice),
-                in_code.then_some((timeout.as_str(), tokens.as_str())),
+                setup.get().map(|format| CodeSummary { format, timeout: &timeout, tokens: &tokens, chars: &chars }),
             )
         },
         state.tools_open,
@@ -424,11 +444,13 @@ fn settings(state: State, submit: Rc<dyn Fn()>) -> impl IntoElement {
     )
 }
 
-/// Code mode's rows in the Tool settings: the tool's name, where the code finds the tools, its
-/// limits, and the description.
-fn code_rows(state: State, submit: &Rc<dyn Fn()>) -> Vec<AnyElement> {
+/// Code mode's rows in the Tool settings, for the setup `format`: the tool's name, what the setup
+/// has of its own (where the code finds the tools; or the connectors' hints and the servers'
+/// instructions), the limits, and the description.
+fn code_rows(state: State, data: Data, submit: &Rc<dyn Fn()>, format: CodeFormat) -> Vec<AnyElement> {
+    let runtime = format == CodeFormat::Runtime;
     let name_submit = submit.clone();
-    vec![
+    let mut rows = vec![
         // Where code mode's own settings start.
         form_item(body(text("Code mode")).font_weight(FontWeight::SEMIBOLD).text_color(muted_ink).role(AccessibilityRole::Header)).into_element(),
         form_row(
@@ -446,39 +468,30 @@ fn code_rows(state: State, submit: &Rc<dyn Fn()>) -> Vec<AnyElement> {
         .hint("What the model calls it. Cloudflare names it codemode.")
         .error(state.error(Field::CodeToolName))
         .into_element(),
-        form_row(
-            "Namespaces",
-            segmented_with_get(
-                vec![(CodeNamespaces::Servers, "One per server"), (CodeNamespaces::Codemode, "All in codemode")],
-                move || state.tools.with(|t| t.namespaces),
-                move |v| state.tools.update(|t| t.namespaces = v),
-                "Namespaces",
-                false,
-            ),
-        )
-        .align_end()
-        .hint_element(move || {
-            let words = match state.tools.with(|t| t.namespaces) {
-                CodeNamespaces::Servers => "Each server is a global named after it: `github.list_issues()`.",
-                CodeNamespaces::Codemode => "Every tool is under `codemode`: `codemode.list_issues()`.",
-            };
-            Some(hint_with_code(words))
-        })
-        .into_element(),
+    ];
+    if runtime {
+        rows.push(hints_row(state, data));
+        rows.push(instructions_row(state));
+    } else {
+        rows.push(namespaces_row(state));
+    }
+    rows.extend([
         form_row("Code timeout (s)", number_field(state, Field::CodeTimeout, submit))
             .align_end()
             .hint("One run of code, its tool calls included.")
             .error(state.error(Field::CodeTimeout))
             .into_element(),
-        form_row("Result limit (tokens)", number_field(state, Field::CodeResultTokens, submit))
+        // Empty is the setup's own limit, which the placeholder says; the run then stores null.
+        form_row("Result limit (tokens)", number_field(state, Field::CodeResultTokens, submit).placeholder(result_limit_placeholder(format)))
             .align_end()
-            .hint("What the model sees of a run's result and console output. 0 does not cut.")
+            .optional()
+            .hint(result_limit_hint(format))
             .error(state.error(Field::CodeResultTokens))
             .into_element(),
         form_row("Result limit (characters)", number_field(state, Field::CodeResultChars, submit).placeholder("Tokens × 4"))
             .align_end()
             .optional()
-            .hint("Replaces the tokens × 4 when set.")
+            .hint(if runtime { "Replaces the tokens × 4 when set. Set alone, it turns the limit on." } else { "Replaces the tokens × 4 when set." })
             .error(state.error(Field::CodeResultChars))
             .into_element(),
         form_row("Memory limit (MB)", number_field(state, Field::CodeMemory, submit))
@@ -486,17 +499,138 @@ fn code_rows(state: State, submit: &Rc<dyn Fn()>) -> Vec<AnyElement> {
             .hint("What one run of code may use.")
             .error(state.error(Field::CodeMemory))
             .into_element(),
-        description_row(state),
-    ]
+        if runtime { runtime_description_row(state, data) } else { description_row(state) },
+    ]);
+    rows
+}
+
+/// What the result limit's field shows while it is empty: the setup's own limit.
+pub fn result_limit_placeholder(format: CodeFormat) -> &'static str {
+    match format {
+        CodeFormat::CodeTool => "6000",
+        CodeFormat::Runtime => "No limit",
+    }
+}
+
+/// The line under the result limit: what it cuts and what an empty field means in the setup.
+pub fn result_limit_hint(format: CodeFormat) -> &'static str {
+    match format {
+        CodeFormat::CodeTool => "What the model sees of a run’s result and console output. Empty: 6,000. 0 does not cut.",
+        CodeFormat::Runtime => "What the model sees of a run’s result. Empty or 0: not cut, as Cloudflare’s runtime. Console output is always cut at 6,000.",
+    }
+}
+
+/// The code tool setup: where the code finds the tools.
+fn namespaces_row(state: State) -> AnyElement {
+    form_row(
+        "Namespaces",
+        segmented_with_get(
+            vec![(CodeNamespaces::Servers, "One per server"), (CodeNamespaces::Codemode, "All in codemode")],
+            move || state.tools.with(|t| t.namespaces),
+            move |v| state.tools.update(|t| t.namespaces = v),
+            "Namespaces",
+            false,
+        ),
+    )
+    .align_end()
+    .hint_element(move || {
+        let words = match state.tools.with(|t| t.namespaces) {
+            CodeNamespaces::Servers => "Each server is a global named after it: `github.list_issues()`.",
+            CodeNamespaces::Codemode => "Every tool is under `codemode`: `codemode.list_issues()`.",
+        };
+        Some(hint_with_code_end(words))
+    })
+    .into_element()
+}
+
+/// The runtime setup: a hint per picked server, one line each (the server's name in mono, its
+/// field). The lines come and go with the picks. What is typed is kept by server id in
+/// `State::hints`, so a server picked again has its hint back; each field has a signal of its own,
+/// made with its line.
+fn hints_row(state: State, data: Data) -> AnyElement {
+    // The picked servers: the lines are made again only when these change, not while a hint is typed.
+    let picked = computed(move || {
+        let servers = data.server_list();
+        state.tools.with(|t| picked_servers(t, &servers).iter().map(|s| (s.id, s.name.clone())).collect::<Vec<_>>())
+    });
+    let lines = dynamic(move || -> AnyElement {
+        let list = picked.get();
+        if list.is_empty() {
+            return view().min_h(px(32.0)).justify_center().child(body(text("No servers picked yet.")).text_color(muted_ink)).into_element();
+        }
+        let stacked = is_phone();
+        let lines: Vec<AnyElement> = list
+            .into_iter()
+            .map(|(id, name)| {
+                let value = signal(state.hints.with_untracked(|h| h.get(&id).cloned().unwrap_or_default()));
+                let field = text_field(value)
+                    .placeholder("What this server is for")
+                    .accessibility_label(format!("Hint for {name}"))
+                    .invalid(move || state.has_error(Field::CodeHints) && value.with(|v| hint_is_invalid(v)))
+                    .on_change(move |text| {
+                        state.hints.update(|h| {
+                            h.insert(id, text.to_owned());
+                        });
+                        state.error(Field::CodeHints).set(None);
+                    });
+                let name = mono(text(name)).text_color(move || theme().foreground).number_of_lines(1);
+                if stacked {
+                    view().gap(px(4.0)).child(name).child(field).into_element()
+                } else {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(view().w(px(144.0)).flex_none().child(name))
+                        .child(view().flex_1().min_w(px(0.0)).child(field))
+                        .into_element()
+                }
+            })
+            .collect();
+        view().gap(px(8.0)).children(lines).into_element()
+    });
+    form_row("Connector hints", view().element_ref(&state.element(Field::CodeHints)).child(lines))
+        .stacked()
+        .optional()
+        .hint("One line per server, shown after its connector’s name in the tool’s description.")
+        .error(state.error(Field::CodeHints))
+        .into_element()
+}
+
+/// The runtime setup: whether a connector's description starts with its server's instructions.
+fn instructions_row(state: State) -> AnyElement {
+    form_row(
+        "Server instructions",
+        view().h(px(32.0)).flex_row().items_center().child(switch_with(
+            "",
+            move || state.tools.with(|t| t.server_instructions),
+            move |next| state.tools.update(|t| t.server_instructions = next),
+            || false,
+            "Server instructions",
+        )),
+    )
+    .align_end()
+    .hint_element(|| Some(hint_with_code_end("`codemode.describe` of a connector starts with the instructions its MCP server sent.")))
+    .into_element()
 }
 
 /// A hint line with `backticked` parts in mono.
 fn hint_with_code(words: &str) -> AnyElement {
-    code_spans(words, 12.0).text_size(px(12.0)).line_height(px(16.0)).text_color(muted_ink).into_element()
+    hint_text(words).into_element()
 }
 
-/// The tool's description: Cloudflare's default (with a button to write your own), or a text area
-/// prefilled with that default and a button to go back to it.
+/// [`hint_with_code`] under a control at its column's end (`align_end`): from 768 px its lines end
+/// at the control's edge, as a plain hint's do there.
+fn hint_with_code_end(words: &str) -> AnyElement {
+    if is_phone() { hint_text(words).into_element() } else { hint_text(words).text_right().into_element() }
+}
+
+fn hint_text(words: &str) -> Text {
+    code_spans(words, 12.0).text_size(px(12.0)).line_height(px(16.0)).text_color(muted_ink)
+}
+
+/// The code tool setup's description: Cloudflare's default (with a button to write your own), or a
+/// text area prefilled with that default and a button to go back to it.
 fn description_row(state: State) -> AnyElement {
     let custom = computed(move || state.tools.with(|t| t.custom_description));
     let control = dynamic(move || -> AnyElement {
@@ -561,22 +695,121 @@ fn description_row(state: State) -> AnyElement {
         .into_element()
 }
 
+/// The runtime setup's description. Until Customize… the runtime writes it (null is sent).
+/// Customize… reads the text the runtime writes for the picked servers and their hints from the
+/// server (it is Cloudflare's own code that writes it, so the app holds no copy), and the text area
+/// starts as that text; what is sent then replaces the whole description. Reset to default goes
+/// back to sending null.
+fn runtime_description_row(state: State, data: Data) -> AnyElement {
+    let custom = computed(move || state.tools.with(|t| t.custom_runtime_description));
+    let control = dynamic(move || -> AnyElement {
+        if !custom.get() {
+            return view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(body(text("Cloudflare’s default")).text_color(muted_ink))
+                .child(
+                    button("Customize…")
+                        .variant(Variant::Secondary)
+                        .on_card()
+                        .size(Size::Sm)
+                        .busy(move || state.describing.get(), "Reading…")
+                        .on_press(move || read_runtime_description(state, data)),
+                )
+                .into_element();
+        }
+        view()
+            .gap(px(8.0))
+            .child(
+                text_area(state.value(Field::RuntimeDescription))
+                    .mono()
+                    .height(224.0)
+                    .placeholder("Empty: the runtime writes the description.")
+                    .invalid(move || state.has_error(Field::RuntimeDescription))
+                    .on_change(move |_| state.error(Field::RuntimeDescription).set(None))
+                    .element(&state.element(Field::RuntimeDescription)),
+            )
+            .child(
+                view().flex_row().child(
+                    button("Reset to default")
+                        .variant(Variant::Secondary)
+                        .on_card()
+                        .size(Size::Sm)
+                        .on_press(move || {
+                            state.value(Field::RuntimeDescription).set(String::new());
+                            state.error(Field::RuntimeDescription).set(None);
+                            state.tools.update(|t| {
+                                t.custom_runtime_description = false;
+                                t.runtime_default = None;
+                            });
+                        }),
+                ),
+            )
+            .into_element()
+    });
+    form_row("Tool description", control)
+        .stacked()
+        .hint_element(move || {
+            Some(hint_with_code(if custom.get() {
+                "Sent as the whole description. It names the connectors and hints picked when it was read, and does not follow later picks."
+            } else {
+                "Names the connectors and tells the model to find tools with `codemode.search` and `codemode.describe`. It holds no types."
+            }))
+        })
+        .error(state.error(Field::RuntimeDescription))
+        .into_element()
+}
+
+/// Customize… in the runtime setup: asks the server what a run with the picked servers and their
+/// hints would send, and starts the text area from that description. The answer is kept as the
+/// default, so a text left as it is still sends null.
+fn read_runtime_description(state: State, data: Data) {
+    if state.describing.get_untracked() {
+        return;
+    }
+    let servers = data.servers.with_untracked(|l| l.loaded().cloned().unwrap_or_default());
+    let Some(tools) = runtime_preview(&state.snapshot(), &servers) else { return };
+    state.error(Field::RuntimeDescription).set(None);
+    state.describing.set(true);
+    call(move |api| async move { api.tool_snapshot(&tools).await }, move |result| {
+        state.describing.set(false);
+        let read = result.map_err(|e| e.message).and_then(|snapshot| {
+            first_tool_description(&snapshot).map(str::to_owned).ok_or_else(|| "The server sent no description.".to_owned())
+        });
+        match read {
+            Ok(description) => {
+                state.value(Field::RuntimeDescription).set(description.clone());
+                state.tools.update(|t| {
+                    t.runtime_default = Some(description);
+                    t.custom_runtime_description = true;
+                });
+            }
+            Err(why) => state.error(Field::RuntimeDescription).set(Some(format!("Couldn’t read the runtime’s description. {why}"))),
+        }
+    });
+}
+
 /// The mode row: its label and Direct tools | Code mode on one line, and under them, across the
-/// row, one line on what the mode does (the control's own column is too narrow for it).
+/// row, one line on what the mode does (the control's own column is too narrow for it). In code
+/// mode the setup's choice follows in the same row, under a hairline.
 fn mode_row(state: State) -> AnyElement {
     let control = segmented_with_get(
         vec![(ToolMode::Direct, "Direct tools"), (ToolMode::Code, "Code mode")],
         move || state.tools.with(|t| t.mode),
         move |v| {
-            state.tools.update(|t| t.mode = v);
             // What a field of the other mode said no longer applies.
             for f in Field::ALL.iter().filter(|f| f.in_code_settings()) {
                 state.error(*f).set(None);
             }
+            state.tools.update(|t| t.mode = v);
         },
         "Tool mode",
         false,
     );
+    let code = computed(move || state.tools.with(|t| t.mode == ToolMode::Code));
     form_item(
         view()
             .gap(px(6.0))
@@ -591,7 +824,8 @@ fn mode_row(state: State) -> AnyElement {
                     .child(body(text("Mode")))
                     .child(control),
             )
-            .child(dynamic(move || meta(text(mode_hint(state.tools.with(|t| t.mode)))).text_color(muted_ink))),
+            .child(dynamic(move || meta(text(mode_hint(state.tools.with(|t| t.mode)))).text_color(muted_ink)))
+            .child(when(move || code.get(), move || setup_choice(state))),
     )
     .into_element()
 }
@@ -602,4 +836,73 @@ pub fn mode_hint(mode: ToolMode) -> &'static str {
         ToolMode::Direct => "The model calls each tool and gets every result back.",
         ToolMode::Code => "The model writes JavaScript that calls the tools, and only the result goes back.",
     }
+}
+
+/// Code mode's setups, in the order they are offered: the name a person who knows Cloudflare's
+/// docs looks for, then Cloudflare's function and what the model does differently. A setup added
+/// later is one more entry.
+pub const SETUPS: [Choice<CodeFormat>; 2] = [
+    Choice {
+        value: CodeFormat::CodeTool,
+        label: setup_name(CodeFormat::CodeTool),
+        hint: Some("`createCodeTool`. Every tool’s types are in the tool’s description. Usually one run of code per answer."),
+    },
+    Choice {
+        value: CodeFormat::Runtime,
+        label: setup_name(CodeFormat::Runtime),
+        hint: Some(
+            "`createCodemodeRuntime`. The model finds tools with `codemode.search` and `codemode.describe`, so the prompt stays the same size as tools grow.",
+        ),
+    },
+];
+
+/// What the (i) after "Setup" says.
+const SETUP_INFO: &str = "Cloudflare’s Code Mode has two setups, and a run reproduces one of them. A model trained on one does not know the other: the tool’s description, how tools are found and the shape of results all differ.";
+
+/// Which setup the run reproduces: "Setup" with its (i), then a radio row per setup, under a
+/// hairline that sets it off from the mode.
+fn setup_choice(state: State) -> impl IntoElement {
+    view()
+        .mt(px(2.0))
+        .pt(px(8.0))
+        .gap(px(2.0))
+        .child(view().absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)).h(px(1.0)).bg(move || theme().border))
+        .child(view().flex_row().items_center().gap(px(4.0)).child(body(text("Setup"))).child(info_tip("Setup", SETUP_INFO)))
+        .child(choice_rows(
+            "Code mode setup",
+            SETUPS.to_vec(),
+            |_| None,
+            move || state.tools.with(|t| t.format),
+            move |format| {
+                // What a field of the other setup said no longer applies.
+                for f in Field::ALL.iter().filter(|f| f.of_format().is_some()) {
+                    state.error(*f).set(None);
+                }
+                state.tools.update(|t| t.format = format);
+            },
+            ChoiceLayout::Inline,
+        ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_setup_is_offered_once_with_cloudflares_name_for_it() {
+        assert_eq!(SETUPS.map(|c| c.value), [CodeFormat::CodeTool, CodeFormat::Runtime]);
+        assert_eq!(SETUPS.map(|c| c.label), ["Code tool", "Durable runtime"]);
+        assert!(SETUPS[0].hint.unwrap().starts_with("`createCodeTool`."));
+        assert!(SETUPS[1].hint.unwrap().starts_with("`createCodemodeRuntime`."));
+        assert!(SETUPS[1].hint.unwrap().contains("`codemode.search`") && SETUPS[1].hint.unwrap().contains("`codemode.describe`"));
+    }
+
+    #[test]
+    fn an_empty_result_limit_says_the_setups_own() {
+        assert_eq!(result_limit_placeholder(CodeFormat::CodeTool), "6000");
+        assert_eq!(result_limit_placeholder(CodeFormat::Runtime), "No limit");
+        assert!(result_limit_hint(CodeFormat::CodeTool).contains("Empty: 6,000."));
+        assert!(result_limit_hint(CodeFormat::Runtime).contains("Empty or 0: not cut"));
+    }
+
 }

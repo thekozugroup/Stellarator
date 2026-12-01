@@ -44,7 +44,7 @@ pub mod run;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nsh_base::{checkbox as base_checkbox, radio, radio_group as base_radio_group, theme};
+use nsh_base::{checkbox as base_checkbox, theme};
 use nsh_core::prelude::*;
 use serde_json::Value;
 
@@ -58,7 +58,8 @@ use crate::theme::text::{body, mono, title};
 use crate::theme::{muted_ink, radius, token};
 use crate::ui::blocks::{bar, error_block};
 use crate::ui::button::{Variant, button};
-use crate::ui::choice::segmented_with_get;
+pub use crate::ui::choice::Choice;
+use crate::ui::choice::{ChoiceLayout, choice_rows, segmented_with_get};
 use crate::ui::field::{form_group, form_row, text_field};
 use crate::ui::icon::{self, icon};
 use crate::ui::material::dialog_muted;
@@ -431,16 +432,8 @@ pub fn option_group(legend: &'static str, rows: Vec<AnyElement>) -> AnyElement {
         .into_element()
 }
 
-/// One radio choice: its value, its label, and an optional one-line hint. Text between backticks is
-/// set in mono.
-#[derive(Debug, Clone, Copy)]
-pub struct Choice<T> {
-    pub value: T,
-    pub label: &'static str,
-    pub hint: Option<&'static str>,
-}
-
-/// Radio rows under a title: each row a label at 500 and its hint; the whole row takes the press.
+/// Radio rows under a title ([`choice_rows`] in a box): each row a label at 500 and its hint; the
+/// whole row takes the press.
 pub fn choice_group<T: Copy + PartialEq + 'static>(
     legend: &'static str,
     choices: Vec<Choice<T>>,
@@ -460,67 +453,21 @@ pub fn choice_group_gated<T: Copy + PartialEq + 'static>(
     get: impl Fn() -> T + Clone + 'static,
     set: impl Fn(T) + Clone + 'static,
 ) -> AnyElement {
-    let rows: Vec<AnyElement> = choices
-        .into_iter()
-        .enumerate()
-        .map(|(i, c)| {
-            let why = off(c.value);
-            let checked = {
-                let get = get.clone();
-                move || get() == c.value
-            };
-            let c1 = checked.clone();
-            let c2 = checked.clone();
-            let set = set.clone();
-            let indicator = view()
-                .mt(px(1.0))
-                .w(px(16.0))
-                .h(px(16.0))
-                .flex_none()
-                .rounded(px(8.0))
-                .items_center()
-                .justify_center()
-                .border_1()
-                .border_color(move || if c1() { theme().primary } else { theme().input })
-                .bg(move || if c2() { theme().primary } else { theme().background })
-                .child(view().w(px(8.0)).h(px(8.0)).rounded(px(4.0)).bg(move || theme().primary_foreground));
-            let row = radio()
-                .checked(checked)
-                .disabled(why.is_some())
-                .on_change(move |_: &bool| set(c.value))
-                .flex_row()
-                .items_start()
-                .gap(px(12.0))
-                .min_h(px(40.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .opacity(if why.is_some() { 0.5_f32 } else { 1.0 })
-                .cursor(if why.is_some() { Cursor::Default } else { Cursor::Pointer })
-                .focus_visible(|s| s.ring(px(2.0)).ring_color(token("ring")))
-                .child(indicator)
-                .child(option_words(c.label, why.or(c.hint), true));
-            view().child(row).child(row_separator(i)).into_element()
-        })
-        .collect();
     view()
         .gap(px(6.0))
         .min_w(px(0.0))
         .child(group_title(legend))
-        .child(group_box().child(base_radio_group().accessibility_label(legend).children(rows)))
+        .child(group_box().child(choice_rows(legend, choices, off, get, set, ChoiceLayout::Boxed)))
         .into_element()
 }
 
-/// A row's label (`strong`: at 500) and its hint under it.
-fn option_words(label: &'static str, hint: Option<&'static str>, strong: bool) -> impl IntoElement {
-    let mut l = rich(label, 13.0).text_size(px(13.0)).line_height(px(18.0)).text_color(move || theme().foreground);
-    if strong {
-        l = l.font_weight(FontWeight::MEDIUM);
-    }
+/// A checkbox row's label and its hint under it.
+fn option_words(label: &'static str, hint: Option<&'static str>) -> impl IntoElement {
     view()
         .flex_1()
         .min_w(px(0.0))
         .gap(px(2.0))
-        .child(l)
+        .child(rich(label, 13.0).text_size(px(13.0)).line_height(px(18.0)).text_color(move || theme().foreground))
         .child(hint.map(|h| rich(h, 12.0).text_size(px(12.0)).line_height(px(16.0)).text_color(muted_ink)))
 }
 
@@ -556,7 +503,7 @@ pub fn check_option(
                 .checked(|s| s.bg(move || theme().primary).border_color(move || theme().primary))
         })
         .indicator(view().opacity(move || if shown() { 1.0_f32 } else { 0.0 }).child(icon(icon::CHECK, 14.0, move || theme().primary_foreground)))
-        .child(option_words(label, hint, false))
+        .child(option_words(label, hint))
         .into_element()
 }
 

@@ -12,7 +12,7 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 
 use super::{Choice, ExportSpec, check_option, choice_group, choice_group_gated, export_dialog, file_type_group, option_group, options_note, placement_label};
-use crate::api::types::{ExportOptions, FileType, ReasoningPlacement, SftFormat};
+use crate::api::types::{CodeFormat, ExportOptions, FileType, ReasoningPlacement, SftFormat};
 
 const FORMATS: [Choice<SftFormat>; 5] = [
     Choice { value: SftFormat::Messages, label: "Chat messages", hint: Some("For TRL, Axolotl, Unsloth.") },
@@ -65,23 +65,28 @@ pub fn off_with_tools(format: SftFormat) -> Option<&'static str> {
 }
 
 /// The note above a run's options: what a record holds when the run used tools, `None` without
-/// tools. In code mode (`code`) the tool is the code tool, and its call and result are what the
-/// model wrote and saw: the tool calls the code made are not records of their own (Raw keeps them).
-pub fn tools_note(with_tools: bool, code: bool) -> Option<&'static str> {
+/// tools. In code mode (`code` is the run's setup) the tool is the code tool, and its call and
+/// result are what the model wrote and saw: the tool calls the code made are not records of their
+/// own (Raw keeps them). In the durable runtime's setup the executions that look tools up are
+/// records too, and each result has the runtime's status and execution id around it.
+pub fn tools_note(with_tools: bool, code: Option<CodeFormat>) -> Option<&'static str> {
     match (with_tools, code) {
         (false, _) => None,
-        (true, false) => Some("This run used tools: each record includes the tool definitions, the calls and their results."),
-        (true, true) => Some(
+        (true, None) => Some("This run used tools: each record includes the tool definitions, the calls and their results."),
+        (true, Some(CodeFormat::CodeTool)) => Some(
             "This run used code mode: each record includes the code tool, the code the model wrote and its results, as the model saw them. The tool calls the code made are not records of their own; Raw keeps them with the trace.",
+        ),
+        (true, Some(CodeFormat::Runtime)) => Some(
+            "This run used code mode in the durable runtime’s setup: each record includes the code tool, the code of every execution (the ones that search for tools and describe them too) and its result as the model saw it, with the runtime’s status and execution id. The tool calls the code made are not records of their own; Raw keeps them with the trace.",
         ),
     }
 }
 
 /// The export dialog of run `run_id`, shown while `open` holds. A run that takes one sample per
 /// prompt (`single_sample`) has no others to leave out, so that option is not offered. A run with
-/// tools (`with_tools`) offers the conversational formats only; in code mode (`code`) the note says
-/// what its records hold.
-pub fn run_export_dialog(open: Signal<bool>, run_id: i64, single_sample: bool, with_tools: bool, code: bool) -> impl IntoElement {
+/// tools (`with_tools`) offers the conversational formats only; in code mode (`code`, the run's
+/// setup) the note says what its records hold.
+pub fn run_export_dialog(open: Signal<bool>, run_id: i64, single_sample: bool, with_tools: bool, code: Option<CodeFormat>) -> impl IntoElement {
     let options = signal(default_options());
     let spec = ExportSpec {
         title: "Export dataset",
@@ -143,10 +148,15 @@ mod tests {
 
     #[test]
     fn the_note_says_what_a_records_tool_calls_are() {
-        assert_eq!(tools_note(false, false), None);
-        assert!(tools_note(true, false).unwrap().contains("the tool definitions, the calls and their results"));
-        let code = tools_note(true, true).unwrap();
+        assert_eq!(tools_note(false, None), None);
+        assert_eq!(tools_note(false, Some(CodeFormat::Runtime)), None);
+        assert!(tools_note(true, None).unwrap().contains("the tool definitions, the calls and their results"));
+        let code = tools_note(true, Some(CodeFormat::CodeTool)).unwrap();
         assert!(code.contains("code tool") && code.contains("as the model saw them"));
+        // The runtime's records also hold the lookups, and results with the runtime's envelope.
+        let runtime = tools_note(true, Some(CodeFormat::Runtime)).unwrap();
+        assert!(runtime.contains("durable runtime") && runtime.contains("search for tools and describe them"));
+        assert!(runtime.contains("status and execution id") && runtime.contains("Raw keeps them with the trace"));
     }
 
     #[test]

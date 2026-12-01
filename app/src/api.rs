@@ -654,6 +654,19 @@ impl Api {
     pub async fn check_mcp_server(&self, id: i64) -> Result<types::McpServerOut, ApiError> {
         self.post(&format!("/api/mcp-servers/{id}/check"), &serde_json::json!({})).await
     }
+
+    /// `POST /api/runs/tool-snapshot`: what a run with `tools` would send (`RunOut.tools`), without
+    /// creating one. The servers are checked as a run's are, and the errors name fields as
+    /// `POST /api/runs` does (`params.tools...`).
+    pub async fn tool_snapshot(&self, tools: &types::RunTools) -> Result<types::ToolSnapshot, ApiError> {
+        self.post("/api/runs/tool-snapshot", &serde_json::json!({"params": {"tools": tools}})).await
+    }
+}
+
+/// The description of the first tool a snapshot sends: in code mode, the one code tool's, exactly
+/// as the model gets it.
+pub fn first_tool_description(snapshot: &types::ToolSnapshot) -> Option<&str> {
+    snapshot.definitions.first()?.pointer("/function/description")?.as_str()
 }
 
 /// `GET /api/endpoint-presets`: one starting point of Add endpoint (the server's `EndpointPreset`,

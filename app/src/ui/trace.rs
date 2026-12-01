@@ -263,10 +263,16 @@ pub(super) fn mono_well(content: String, error: bool) -> View {
 
 /// A result's content in its well: the start of a long one with "Show all N lines".
 fn result_well(result: TraceTool) -> impl IntoElement {
-    let full = signal(false);
     let error = result.is_error;
+    shown_well(Rc::new(move || result_text(&result.content, text_mode())), error)
+}
+
+/// A well of the text `shown` gives (read again when what it reads changes, as the Rendered | Raw
+/// switch): the start of a long text with "Show all N lines", "(empty)" for none.
+pub(super) fn shown_well(shown: Rc<dyn Fn() -> String>, error: bool) -> impl IntoElement {
+    let full = signal(false);
     dynamic(move || {
-        let shown = result_text(&result.content, text_mode());
+        let shown = shown();
         if shown.trim().is_empty() {
             return mono_well("(empty)".to_owned(), error).into_element();
         }
@@ -379,7 +385,12 @@ pub(super) fn result_block(r: TraceTool) -> impl IntoElement {
 
 /// [`result_block`] under another title (the code card's "Result the model saw").
 pub(super) fn result_block_with_title(r: TraceTool, title: &'static str) -> impl IntoElement {
-    let content = r.content.clone();
+    titled_well(title, r.is_error, r.truncated, r.content.clone(), result_well(r))
+}
+
+/// The row over a result's well and the well: `title` at 600 (in the negative ink for an error),
+/// the TRUNCATED tag, and the copy button, which copies `copy`.
+pub(super) fn titled_well(title: &'static str, error: bool, truncated: bool, copy: String, well: impl IntoElement) -> impl IntoElement {
     view()
         .gap(px(4.0))
         .child(
@@ -391,13 +402,13 @@ pub(super) fn result_block_with_title(r: TraceTool, title: &'static str) -> impl
                 .pl(px(8.0))
                 .pr(px(2.0))
                 .child(body(text(title)).font_weight(FontWeight::SEMIBOLD).text_color(move || {
-                    if r.is_error { token("negative-ink")() } else { theme().foreground }
+                    if error { token("negative-ink")() } else { theme().foreground }
                 }))
-                .child(r.truncated.then(|| data_tag("TRUNCATED", "coral-tint", "coral-ink")))
+                .child(truncated.then(|| data_tag("TRUNCATED", "coral-tint", "coral-ink")))
                 .child(view().flex_1())
-                .child(copy_button(content, "Copy result")),
+                .child(copy_button(copy, "Copy result")),
         )
-        .child(result_well(r))
+        .child(well)
 }
 
 /// A preference card's tool calls, folded to one line in a ground well ("3 tool calls · lookup,

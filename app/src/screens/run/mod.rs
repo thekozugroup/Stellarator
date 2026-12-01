@@ -348,10 +348,16 @@ fn loaded(id: i64, live: Signal<Live>, run: Memo<Option<RunOut>>, seqs_shown: Si
         run.with(|r| {
             r.as_ref()
                 .map(|r| {
-                    let code = r.tools.as_ref().is_some_and(|t| t.mode == crate::api::types::ToolMode::Code);
+                    // Code mode's setup, for the export's note: a snapshot without its code tool
+                    // (none is made that way) reads as the code tool's.
+                    let code = r
+                        .tools
+                        .as_ref()
+                        .filter(|t| t.mode == crate::api::types::ToolMode::Code)
+                        .map(|t| t.code.as_ref().map(|c| c.kind).unwrap_or_default());
                     (r.params.samples_per_prompt == 1, r.tools.is_some(), code)
                 })
-                .unwrap_or((true, false, false))
+                .unwrap_or((true, false, None))
         })
     });
     let export = dynamic(move || {

@@ -8,6 +8,8 @@
 //!   the current one ink at 500 with a 2 px ink underline; counts muted after the label.
 //! - [`toggle`]: one on/off button: no fill until on (`accent`).
 //! - [`checkbox`] (16 px, 5 px corners), [`radio_group`] (16 px circles) and [`switch`].
+//! - [`choice_rows`]: radio rows with a label and a one-line hint each, for a choice whose options
+//!   need a sentence (an export's format, New run's code mode setup).
 
 use std::rc::Rc;
 
@@ -16,6 +18,7 @@ use nsh_core::Checked;
 use nsh_core::prelude::*;
 
 use super::icon::{self, icon};
+use super::trace::code_spans;
 use crate::theme::fonts::ROBOTO_MONO;
 use crate::theme::text::body;
 use crate::theme::{muted_ink, radius, token};
@@ -347,6 +350,98 @@ pub fn radio_group<V: Clone + PartialEq + 'static>(options: Vec<(V, &'static str
             .into_element()
     });
     base_radio_group().gap(px(8.0)).children(items.collect::<Vec<_>>())
+}
+
+/// One radio choice of [`choice_rows`]: its value, its label, and an optional one-line hint. Text
+/// between backticks is set in mono.
+#[derive(Debug, Clone, Copy)]
+pub struct Choice<T> {
+    pub value: T,
+    pub label: &'static str,
+    pub hint: Option<&'static str>,
+}
+
+/// Where [`choice_rows`] sit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChoiceLayout {
+    /// The rows of a box of their own (an export dialog's group): 12 px sides, 40 px tall at least,
+    /// an inset hairline above every row but the first.
+    Boxed,
+    /// Under a label inside a form row, which has the padding: no sides, no hairlines.
+    Inline,
+}
+
+/// Radio rows for a choice whose options need a sentence each: the 16 px circle, the label at 500
+/// and its hint under it in 12 px muted; the whole row takes the press. `off` gives the reason a
+/// choice cannot be taken: that row shows at half strength, takes no press, and says why in place
+/// of its hint. `legend` names the set for screen readers.
+pub fn choice_rows<T: Copy + PartialEq + 'static>(
+    legend: &'static str,
+    choices: Vec<Choice<T>>,
+    off: impl Fn(T) -> Option<&'static str>,
+    get: impl Fn() -> T + Clone + 'static,
+    set: impl Fn(T) + Clone + 'static,
+    layout: ChoiceLayout,
+) -> impl IntoElement {
+    let boxed = layout == ChoiceLayout::Boxed;
+    let rows: Vec<AnyElement> = choices
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let why = off(c.value);
+            let checked = {
+                let get = get.clone();
+                move || get() == c.value
+            };
+            let c1 = checked.clone();
+            let c2 = checked.clone();
+            let set = set.clone();
+            let indicator = view()
+                .mt(px(1.0))
+                .w(px(16.0))
+                .h(px(16.0))
+                .flex_none()
+                .rounded(px(8.0))
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(move || if c1() { theme().primary } else { theme().input })
+                .bg(move || if c2() { theme().primary } else { theme().background })
+                .child(view().w(px(8.0)).h(px(8.0)).rounded(px(4.0)).bg(move || theme().primary_foreground));
+            let words = view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(
+                    code_spans(c.label, 13.0)
+                        .text_size(px(13.0))
+                        .line_height(px(18.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || theme().foreground),
+                )
+                .child(why.or(c.hint).map(|h| code_spans(h, 12.0).text_size(px(12.0)).line_height(px(16.0)).text_color(muted_ink)));
+            let row = radio()
+                .checked(checked)
+                .disabled(why.is_some())
+                .on_change(move |_: &bool| set(c.value))
+                .flex_row()
+                .items_start()
+                .gap(px(12.0))
+                .min_h(px(if boxed { 40.0 } else { 0.0 }))
+                .px(px(if boxed { 12.0 } else { 0.0 }))
+                .py(px(if boxed { 10.0 } else { 6.0 }))
+                .rounded(px(radius::XS))
+                .opacity(if why.is_some() { 0.5_f32 } else { 1.0 })
+                .cursor(if why.is_some() { Cursor::Default } else { Cursor::Pointer })
+                .focus_visible(|s| s.ring(px(2.0)).ring_color(token("ring")))
+                .child(indicator)
+                .child(words);
+            let hairline = (boxed && i > 0)
+                .then(|| view().absolute().top(px(0.0)).left(px(12.0)).right(px(12.0)).h(px(1.0)).bg(move || theme().border));
+            view().child(row).child(hairline).into_element()
+        })
+        .collect();
+    base_radio_group().accessibility_label(legend).children(rows)
 }
 
 /// A switch and its label: a 32 × 18 track, the ink fill when on.

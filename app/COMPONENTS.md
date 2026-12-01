@@ -52,7 +52,7 @@ It was removed in 0.4.0; it is in the repository at tag `v0.3.1`.
 | Line tabs | `line_tabs(vec![(value, "Samples", Some(count_fn))], signal)` | `ui/tabs.tsx` variant line |
 | Toggle | `toggle(label, signal)` | `ui/toggle.tsx` |
 | Checkbox | `checkbox(label, signal)`, `checkbox_with(label, get, set)`; a label of any element (a name over its description), the box on its first line: `checkbox_content(get, set, content, accessibility)` | `ui/checkbox.tsx` |
-| Radio | `radio_group(options, signal)` | `ui/radio-group.tsx` |
+| Radio | `radio_group(options, signal)`; rows with a label at 500 and a one-line hint each, for a choice whose options need a sentence: `choice_rows(legend, vec![Choice { value, label, hint }], off, get, set, ChoiceLayout::Inline)` (`Inline` under a label inside a form row, as New run's code mode Setup; `Boxed` as the rows of a box, as an export dialog's Format; `off` gives the reason a choice cannot be taken) | `ui/radio-group.tsx` |
 | Switch | `switch(label, signal)`; read with `get`, dimmed and inert while `disabled` holds: `switch_with(label, get, set, disabled, accessibility)` | (none) |
 | Tooltip | `view().tooltip(tooltip_bubble("…"))` | `ui/tooltip.tsx` |
 | Key | `kbd(shortcuts::label("mod+["))` | `ui/kbd.tsx` |
@@ -72,8 +72,8 @@ It was removed in 0.4.0; it is in the repository at tag `v0.3.1`.
 | Action bar | `page(..).bottom_bar(\|\| action_bar(vec![..]).into_element())`; in a state's tint: `action_bar_tinted(vec![..], "review-bar-tint")` | `shared/action-bar.ts` |
 | Model text | `model_text(\|\| text, None)`, `text_mode_toggle()`; sized or muted: `model_text_with(\|\| text, None, ModelTextStyle::small().muted_when(f))` (13 px on 18 px, a card's `text-sm`) | `shared/model-text.tsx`, `shared/markdown.tsx` |
 | Tool trace | `trace_rounds(&trace)` (a sample's trace in requests, each call with its result), `split_final(rounds)`, `all_calls(&rounds)`; `tool_call_card(block, open)` (the sample viewer's card: name, server, latency, arguments and result); `compact_calls(calls, muted_fn)` (a preference card's folded "3 tool calls"); `data_tag("TRUNCATED", "coral-tint", "coral-ink")`; `code_spans(words, size)` (mono between backticks) (`ui/trace.rs`; DESIGN.md, "Tool traces") | (new) |
-| Code trace | `code_card(block, open)` (the sample viewer's card for a call of the code tool: the code highlighted as JavaScript, the tool calls it made as rows that open to arguments and result, its console output, and the result the model saw); `call_card(block, open)` (`ui/trace.rs`) picks it or `tool_call_card`; `compact_code_runs(blocks, muted_fn)` (a preference card's folded "2 code runs · 5 tool calls"); pure: `status_tag`, `status_word`, `group_inner_calls`, `method_names`, `counts`, `fold_summary`, `js_markdown` (`ui/code_trace.rs`; DESIGN.md, "Code mode traces") | (new) |
-| Run tools chip | `tools_chip(snapshot)` (`screens/run/tools_chip.rs`): "5 tools" or "Code mode · 5 tools"; its popover lists the servers, or in code mode the namespaces and methods with a Types button | (new) |
+| Code trace | `code_card(block, open)` (the sample viewer's card for a call of the code tool: the code highlighted as JavaScript, the tool calls it made as rows that open to arguments and result, its console output, and the result the model saw); `call_card(block, open)` (`ui/trace.rs`) picks it or `tool_call_card`; `compact_code_runs(blocks, muted_fn)` (a preference card's folded "2 code runs · 5 tool calls"); pure: `status_tag`, `status_word`, `group_inner_calls`, `method_names`, `counts`, `fold_summary`, `js_markdown` (`ui/code_trace.rs`; DESIGN.md, "Code mode traces"). Both of code mode's formats use the card. The durable runtime's tool message (`{"status", "executionId", "result", "logs", "error"}`) is taken apart by `runtime_message`: the card shows its `result` (or `error`) as the result the model saw, laid out by `readable_json` in Rendered, and the exact message in a closed row "Tool message as sent" with a copy button. An execution that made no tool call but calls `codemode.search` or `codemode.describe` says "search" or "describe" in its header (`runtime_lookups`, `header_words`); `seen_text` is what a folded card shows; `setup_name(format)` is "Code tool" or "Durable runtime" | (new) |
+| Run tools chip | `tools_chip(snapshot)` (`screens/run/tools_chip.rs`): "5 tools", or in code mode with the setup, "Code mode · Durable runtime · 5 tools"; its popover lists the servers, or in code mode has three views under a small segmented control: Methods (Connectors for the runtime, each with its hint and the start of its server's instructions), Types (for the runtime a block per connector, cut by `types_by_namespace`) and Description (the tool's description as the model was given it, `api::first_tool_description`) | (new) |
 | Materials | `material_bar(view())`, `material_bar_tinted(view(), token)`, `material_thick(..)`, `material_float(..)`, `dialog_muted`; `dialog_well` (a well in a card inside a dialog or sheet: `--muted` in light, where that card is the ground; the ground in dark) | index.css `material-*` |
 | Type | `theme::text::{body, label, meta, title, mono, display}` | Tailwind text classes |
 
@@ -137,6 +137,9 @@ reload();
   `EndpointPreset` and `Settings` have.
 - `ApiError` has the server's `detail` as `message`, the HTTP `status`, and per-field messages in
   `fields` (show them under their fields).
+- Text that Cloudflare's code writes (the runtime format's tool description) is never kept in the
+  app: New run reads it with `api.tool_snapshot(&tools)` (`POST /api/runs/tool-snapshot`), which
+  answers with what a run with those tools would send.
 - `call` runs the request in a task owned by the open screen: a request started from a menu item
   or a dialog is not cancelled when the popup closes. Do not use a bare `spawn` from a handler: it
   stops when the popup goes, or at once when the handler's own write made its region again (below).

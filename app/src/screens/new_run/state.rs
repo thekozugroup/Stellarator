@@ -1,6 +1,8 @@
 //! The form's live state: one signal per value and per error, the element of each field (to focus
 //! the first one with an error), the open groups and the notes under the form.
 
+use std::collections::BTreeMap;
+
 use nsh_core::prelude::*;
 
 use super::logic::{Field, Form, Initial, check};
@@ -65,6 +67,10 @@ pub struct State {
     pub expanded: Signal<Vec<i64>>,
     /// The servers being checked from the group.
     pub checking: Signal<Vec<i64>>,
+    /// Code mode, the runtime setup: the hint typed for each server, by server id (`Form::hints`).
+    pub hints: Signal<BTreeMap<i64, String>>,
+    /// The runtime's description is being read from the server (Customize… in the runtime setup).
+    pub describing: Signal<bool>,
     pub token_field: Signal<MaxTokensField>,
     pub prompt_open: Signal<bool>,
     pub advanced_open: Signal<bool>,
@@ -90,6 +96,8 @@ impl State {
             tools_note: signal(None),
             expanded: signal(Vec::new()),
             checking: signal(Vec::new()),
+            hints: signal(BTreeMap::new()),
+            describing: signal(false),
             token_field: signal(MaxTokensField::MaxTokens),
             prompt_open: signal(false),
             advanced_open: signal(false),
@@ -112,6 +120,7 @@ impl State {
         self.prompt_open.set(initial.prompt_open);
         self.advanced_open.set(initial.advanced_open);
         self.tools.set(initial.form.tools.clone());
+        self.hints.set(initial.form.hints.clone());
         self.tools_open.set(initial.tools_open);
         self.tools_note.set(initial.tools_note.clone());
         self.form_error.set(None);
@@ -173,6 +182,7 @@ impl State {
         form.stream = self.stream.get_untracked();
         form.max_tokens_field = self.token_field.get_untracked();
         form.tools = self.tools.get_untracked();
+        form.hints = self.hints.get_untracked();
         form
     }
 

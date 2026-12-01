@@ -10,7 +10,7 @@ use crate::ui::action_bar::{action_bar, action_bar_tinted};
 use crate::ui::blocks::{bar, empty_block, empty_text, error_block};
 use crate::ui::button::{Button, Size, Variant, button, external_link};
 use crate::ui::chip::{chip, chip_row};
-use crate::ui::choice::{checkbox, checkbox_content, line_tabs, radio_group, segmented, switch, switch_with, toggle};
+use crate::ui::choice::{Choice, ChoiceLayout, checkbox, checkbox_content, choice_rows, line_tabs, radio_group, segmented, switch, switch_with, toggle};
 use crate::ui::field::{field, form_disclosure, form_group, form_row, text_area, text_field};
 use crate::ui::icon;
 use crate::ui::info_tip::info_tip;
@@ -90,6 +90,62 @@ fn example_code_run(id: &str, status: CodeStatus, failing_call: bool) -> CallBlo
             is_error: status != CodeStatus::Ok,
             truncated: false,
             latency_ms: 612,
+            code: Some(execution),
+        }),
+    }
+}
+
+/// An execution of the durable runtime's tool, for the code card: a lookup (`codemode.describe`,
+/// which makes no tool call), or with `failed` a call of a method the connector does not have.
+fn example_runtime_run(id: &str, failed: bool) -> CallBlock {
+    let code = if failed {
+        "async () => {\n  console.log(\"asking the tracker\");\n  return tracker.missing({ limit: 3 });\n}"
+    } else {
+        "async () => codemode.describe(\"tracker.list_issues\")"
+    };
+    let execution_id = "exec_0001795548997012_8c49e70f-07e5-45cb-8fee-73ad74aaa31d";
+    let content = if failed {
+        serde_json::json!({"status": "error", "executionId": execution_id,
+            "error": "Code execution failed: Tool \"missing\" not found on tracker\n\nConsole output:\nasking the tracker"})
+    } else {
+        serde_json::json!({"status": "completed", "executionId": execution_id, "result": {
+            "path": "tracker.list_issues", "description": "List issues, newest first.",
+            "types": "type ListIssuesInput = {\n    /** At most this many (default 20). */\n    limit?: number;\n}\ntype ListIssuesOutput = {\n    total: number;\n}",
+            "kind": "method"}})
+    };
+    let calls = if failed {
+        vec![InnerToolCall {
+            method: "tracker.missing".into(),
+            server: String::new(),
+            tool: String::new(),
+            arguments: serde_json::json!({"limit": 3}),
+            result: "Tool \"missing\" not found on tracker".into(),
+            is_error: true,
+            truncated: false,
+            latency_ms: 2,
+        }]
+    } else {
+        Vec::new()
+    };
+    let execution = CodeExecution {
+        code: code.into(),
+        status: if failed { CodeStatus::Error } else { CodeStatus::Ok },
+        calls,
+        logs: if failed { vec!["asking the tracker".into()] } else { Vec::new() },
+        result: (!failed).then(|| content["result"].to_string()),
+        error: failed.then(|| "Code execution failed: Tool \"missing\" not found on tracker".to_owned()),
+        latency_ms: 41,
+    };
+    CallBlock {
+        call: ToolCall { id: id.into(), name: "codemode".into(), arguments: serde_json::json!({"code": code}).to_string() },
+        result: Some(TraceTool {
+            tool_call_id: id.into(),
+            name: "codemode".into(),
+            server: String::new(),
+            content: content.to_string(),
+            is_error: failed,
+            truncated: false,
+            latency_ms: 41,
             code: Some(execution),
         }),
     }
@@ -287,7 +343,19 @@ pub fn screen() -> impl IntoElement {
                     "lookup",
                 )),
         )
-        .child(radio_group(vec![(0_u8, "Local"), (1, "Cloud")], radio));
+        .child(radio_group(vec![(0_u8, "Local"), (1, "Cloud")], radio))
+        // Radio rows for a choice whose options need a sentence each.
+        .child(choice_rows(
+            "Where it runs",
+            vec![
+                Choice { value: 0_u8, label: "Local", hint: Some("On this machine, at `localhost`.") },
+                Choice { value: 1, label: "Cloud", hint: Some("At a provider. Needs a key.") },
+            ],
+            |_| None,
+            move || radio.get(),
+            move |v| radio.set(v),
+            ChoiceLayout::Inline,
+        ));
 
     let states = view()
         .gap(px(12.0))
@@ -461,7 +529,11 @@ pub fn screen() -> impl IntoElement {
                         .child(compact_code_runs(
                             vec![example_code_run("k1", CodeStatus::Ok, false), example_code_run("k2", CodeStatus::Error, true)],
                             std::rc::Rc::new(|| false),
-                        )),
+                        ))
+                        // The durable runtime's format: a lookup, and an execution that failed.
+                        .child(code_card(example_runtime_run("r1", false), true))
+                        .child(code_card(example_runtime_run("r2", true), true))
+                        .child(compact_code_runs(vec![example_runtime_run("r1", false), example_runtime_run("r2", true)], std::rc::Rc::new(|| false))),
                 ))
                 .child(panel_tight(Some("Tight card".into()), Some("Body padding of 8 px".into()), None, model_text_with(|| SAMPLE.to_owned(), None, ModelTextStyle::small())))
                 .child(view().h(px(1.0)).rounded(px(radius::XS))),
