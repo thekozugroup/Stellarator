@@ -138,7 +138,7 @@ MESSAGE = Obj({"role": OneOf("system", "user", "assistant"), "content": str})
 
 MCP_TRANSPORT = OneOf("stdio", "http")
 
-CODE_FORMAT = OneOf("code_tool", "runtime")
+CODE_FORMAT = OneOf("code_tool", "runtime", "repl")
 
 CODE_MODE_OPTIONS = Obj(
     {
@@ -152,8 +152,17 @@ CODE_MODE_OPTIONS = Obj(
         "max_result_chars": Opt(int),
         "memory_limit_mb": int,
     },
-    # Left out at their defaults: no hints, the servers' instructions on.
-    optional={"connector_hints": MapOf(str), "server_instructions": bool},
+    # Left out at their defaults: no hints, the servers' instructions on; and the repl format's
+    # settings (the shell on, no network, no template, every file helper, Claude Code's tool names).
+    optional={
+        "connector_hints": MapOf(str),
+        "server_instructions": bool,
+        "shell": bool,
+        "network": bool,
+        "workspace_template": str,
+        "helpers": Obj({"read": bool, "write": bool, "edit": bool}),
+        "tool_pattern": str,
+    },
 )
 
 RUN_TOOLS = Obj(
@@ -241,6 +250,11 @@ TRACE_ASSISTANT = Obj(
     }
 )
 
+SHELL_CALL = Obj(
+    {"exit_code": Opt(int), "stdout": str, "stderr": str, "timed_out": bool},
+    optional={"limit": OneOf("workspace_size", "memory", "processes")},
+)
+
 INNER_TOOL_CALL = Obj(
     {
         "method": str,
@@ -251,7 +265,9 @@ INNER_TOOL_CALL = Obj(
         "is_error": bool,
         "truncated": bool,
         "latency_ms": int,
-    }
+    },
+    # The repl format: what the call was (left out for an MCP tool), and a command's exit and output.
+    optional={"kind": OneOf("shell", "edit", "read", "write"), "shell": SHELL_CALL},
 )
 
 CODE_EXECUTION = Obj(
@@ -263,7 +279,9 @@ CODE_EXECUTION = Obj(
         "result": Opt(str),
         "error": Opt(str),
         "latency_ms": int,
-    }
+    },
+    # The repl format: what the script wrote, before anything was cut for the model.
+    optional={"stdout": str, "stderr": str},
 )
 
 TRACE_TOOL = Obj(
@@ -576,7 +594,20 @@ SETTINGS = Obj(
         "data_dir": str,
         "version": str,
     },
-    optional={"mode": OneOf("docker", "desktop", "native"), "stdio_mcp_allowed": bool},
+    optional={
+        "mode": OneOf("docker", "desktop", "native"),
+        "stdio_mcp_allowed": bool,
+        # Whether runs in the repl format can use the shell here.
+        "shell": Obj(
+            {
+                "available": bool,
+                "mechanism": OneOf("landlock", "seatbelt", "none"),
+                "reason": Opt(str),
+                "notes": ListOf(str),
+                "allowed": bool,
+            }
+        ),
+    },
 )
 
 SECRET_HINT = Obj({"name": str, "hint": Opt(str)})
