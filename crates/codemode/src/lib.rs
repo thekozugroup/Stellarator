@@ -8,6 +8,10 @@
 //! `createCodemodeRuntime(...).tool()` with one `McpConnector` per server (discovery with
 //! `codemode.search` and `codemode.describe` in the sandbox, `{status, executionId, ...}` back).
 //!
+//! A third format, `repl`, is Stellarator's own, after Claude Code's Code Mode: a `REPL` tool
+//! whose script runs shell commands, edits files and calls the MCP tools, in a context kept for
+//! the whole sample ([`repl_tool`], [`ReplSession`]; see src/repl.rs).
+//!
 //! - [`code_tool`]: the code tool's definition and the namespaces' methods mapped to MCP tools
 //! - [`execute`]: one execution in a fresh QuickJS context, running the module Cloudflare's
 //!   executor generates, rendered as the AI SDK sends it to the model
@@ -21,6 +25,7 @@
 //! outputs, and the reference harness that runs it on workerd.
 
 mod mcp;
+mod repl;
 mod sandbox;
 mod url;
 mod util;
@@ -34,6 +39,10 @@ use stellarator_api::{
 };
 
 pub use mcp::unwrap_mcp_result;
+pub use repl::{
+    cut_middle, repl_description, repl_parameters, repl_setup, repl_tool, repl_unknown_tool_message, FileOp, HostError, ReplHost,
+    ReplLimits, ReplSession, ReplSetup, ShellResult,
+};
 pub use sandbox::{execute, execution_id, CallAnswer, Execution, Host, Limits, Setup, LATE_CALL_MESSAGE, MAX_CALLS};
 pub use util::{invalid_input, json_parse_error, normalize_code, resend_arguments, sanitize_tool_name, truncate_result};
 
@@ -134,6 +143,7 @@ pub fn code_tool(servers: &[SelectedServer], options: &CodeModeOptions) -> Resul
     match options.format {
         CodeFormat::CodeTool => code_tool_format(servers, options),
         CodeFormat::Runtime => runtime_format(servers, options),
+        CodeFormat::Repl => repl::repl_tool(servers, options),
     }
 }
 

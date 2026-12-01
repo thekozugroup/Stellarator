@@ -491,6 +491,9 @@ pub struct RunToolServer {
 /// The tools section of a run's parameters (`params.tools`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RunTools {
+    /// The MCP servers whose tools the model gets. At least one, except in the `repl` format of
+    /// code mode, which can run with the shell or the file helpers alone.
+    #[serde(default)]
     pub servers: Vec<RunToolServer>,
     /// How many rounds of tool calls one sample may make (1 to 32). A round runs every call of one
     /// answer, then sends the results back; the model gets at most `max_rounds + 1` requests. An
@@ -509,9 +512,10 @@ pub struct RunTools {
     pub max_result_chars: i64,
     #[serde(default)]
     pub tool_choice: ToolChoice,
-    /// How the model gets the tools: `direct` (one function per MCP tool) or `code` (Cloudflare's
-    /// Code Mode: one tool that runs JavaScript calling the MCP tools). Missing in runs made
-    /// before code mode existed, which are direct.
+    /// How the model gets the tools: `direct` (one function per MCP tool) or `code` (one tool
+    /// that runs JavaScript: Cloudflare's Code Mode in the `code_tool` and `runtime` formats,
+    /// Stellarator's REPL in the `repl` format). Missing in runs made before code mode existed,
+    /// which are direct.
     #[serde(default)]
     pub mode: ToolMode,
     /// Code mode settings; null (or absent) means Cloudflare's defaults in the `code_tool` format.
@@ -533,15 +537,17 @@ pub enum ToolMode {
     /// One function tool per MCP tool; the model calls them and gets each result back.
     #[default]
     Direct,
-    /// Code Mode as Cloudflare's `@cloudflare/codemode` defines it: the model gets one tool whose
-    /// input is `{"code": string}`, a JavaScript async arrow function. The code calls the MCP tools
-    /// through generated typed namespaces in a sandbox, and only its result (and console output)
-    /// goes back to the model.
+    /// One tool whose input is `{"code": string}`: the model writes JavaScript, Stellarator runs
+    /// it in a sandbox, and only its result and output go back to the model. In the `code_tool`
+    /// and `runtime` formats this is Code Mode as Cloudflare's `@cloudflare/codemode` defines it
+    /// (an async arrow function that calls the MCP tools through namespaces); in the `repl`
+    /// format it is Stellarator's REPL (a script that also runs shell commands and edits files).
     Code,
 }
 
-/// Which of Cloudflare's two Code Mode setups a run reproduces (`params.tools.code.format`). They
-/// differ in what the model reads, what its code can call and what it gets back.
+/// The code mode format of a run (`params.tools.code.format`): one of Cloudflare's two Code Mode
+/// setups, or Stellarator's REPL. They differ in what the model reads, what its code can call and
+/// what it gets back.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CodeFormat {
@@ -560,6 +566,22 @@ pub enum CodeFormat {
     /// `{"status": "error", "executionId": ..., "error": ...}`. Approvals, saved snippets and
     /// rollback are not configured: no call pauses, `codemode.run` finds no snippet.
     Runtime,
+    /// Stellarator's REPL, after Claude Code's experimental Code Mode
+    /// (code.claude.com/docs/en/code-mode). One tool, `REPL`, whose input is `{"code": string}`:
+    /// a JavaScript script with top-level `await`. It runs shell commands in a sandboxed
+    /// workspace of the sample with a `$` template (`crates/shell`), edits files there with
+    /// `edit`, `read` and `write`, and calls the run's MCP tools as `tools.<name>(args)`. The
+    /// value of its last expression statement is the result. One JavaScript context per sample
+    /// is kept across the sample's calls. The result is JSON with `result`, `stdout`, `stderr`,
+    /// `toolsUsed` and, for a script that failed, `error`.
+    ///
+    /// Documented by Claude Code and followed: the tool's name and input, top-level `await`, `$`
+    /// with `.text()` and `.nothrow()`, `edit(path, old, new)`, the last expression as the
+    /// result with promises in it resolved, the result's field names, `Bash` in `toolsUsed` for
+    /// `$`. Not published by Claude Code, so Stellarator's own: the tool's description, the
+    /// result's text, how code calls MCP tools, `read` and `write`, and that variables persist.
+    /// A dataset in this format is not in Claude Code's format.
+    Repl,
 }
 
 /// Where code mode puts the MCP tools (`params.tools.code.namespaces`).
@@ -600,8 +622,65 @@ pub const CODE_MODE_FORMAT: &str = "@cloudflare/codemode 0.5.6";
 /// means in the `code_tool` format, and the budget of the console output in the `runtime` format.
 pub const CODE_RESULT_TOKENS: i64 = 6000;
 
-fn d_code_tool_name() -> String {
-    CODE_TOOL_NAME.into()
+/// The `repl` format's default tool name, the name Claude Code gives its Code Mode tool.
+pub const REPL_TOOL_NAME: &str = "REPL";
+
+/// The `repl` format's default naming of MCP tools as methods of `tools`: Claude Code's public
+/// naming of MCP tools, `mcp__<server>__<tool>`. `{server}` and `{tool}` stand for the names.
+pub const REPL_TOOL_PATTERN: &str = "mcp__{server}__{tool}";
+
+/// What a `repl` snapshot's `format` holds: the format's name and version.
+pub const REPL_FORMAT: &str = "Stellarator REPL 1";
+
+/// The name to show for the `repl` format wherever a dataset is described (the dataset card, the
+/// docs): the format is Stellarator's, modeled on the documented parts of Claude Code's.
+pub const REPL_FORMAT_LABEL: &str = "REPL (Stellarator's, after Claude Code's Code Mode)";
+
+impl CodeFormat {
+    /// The code tool's name when the run names none: `codemode` for Cloudflare's formats, `REPL`
+    /// for the `repl` format.
+    pub fn default_tool_name(self) -> &'static str {
+        match self {
+            CodeFormat::CodeTool | CodeFormat::Runtime => CODE_TOOL_NAME,
+            CodeFormat::Repl => REPL_TOOL_NAME,
+        }
+    }
+}
+
+/// Which file helpers a `repl` script has (`params.tools.code.helpers`). All on by default.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplHelpers {
+    /// `read(path)`: the text of a file of the workspace.
+    #[serde(default = "d_true")]
+    pub read: bool,
+    /// `write(path, text)`: creates or replaces a file of the workspace.
+    #[serde(default = "d_true")]
+    pub write: bool,
+    /// `edit(path, oldText, newText)`: replaces one exact text in a file of the workspace.
+    #[serde(default = "d_true")]
+    pub edit: bool,
+}
+
+impl Default for ReplHelpers {
+    fn default() -> Self {
+        Self { read: true, write: true, edit: true }
+    }
+}
+
+impl ReplHelpers {
+    /// True when every helper is on (the default, left out of stored settings).
+    pub fn all_on(&self) -> bool {
+        self.read && self.write && self.edit
+    }
+
+    /// True when at least one helper is on.
+    pub fn any(&self) -> bool {
+        self.read || self.write || self.edit
+    }
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 fn d_code_timeout() -> f64 {
     60.0
@@ -610,29 +689,36 @@ fn d_code_memory_mb() -> i64 {
     128
 }
 
-/// Code mode settings (`params.tools.code`). Every default is Cloudflare's, except the memory
-/// limit, which Cloudflare leaves to the Workers runtime (128 MB per isolate), and the result
-/// budget of the `code_tool` format (see `max_result_tokens`).
+/// Code mode settings (`params.tools.code`). In Cloudflare's formats every default is
+/// Cloudflare's, except the memory limit, which Cloudflare leaves to the Workers runtime (128 MB
+/// per isolate), and the result budget of the `code_tool` format (see `max_result_tokens`). The
+/// `repl` format's settings and defaults are Stellarator's.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(remote = "Self")]
 pub struct CodeModeOptions {
-    /// Which Cloudflare setup to reproduce: `code_tool` (the default) or `runtime`.
+    /// The format: `code_tool` (the default) or `runtime` (Cloudflare's two setups), or `repl`
+    /// (Stellarator's REPL).
     #[serde(default)]
     pub format: CodeFormat,
-    /// The code tool's name (1 to 64 letters, digits, `_` or `-`). Cloudflare's docs register both
-    /// setups' tools as `codemode`.
-    #[serde(default = "d_code_tool_name")]
+    /// The code tool's name (1 to 64 letters, digits, `_` or `-`). Left out or empty: the
+    /// format's default, `codemode` for Cloudflare's formats (its docs register both setups'
+    /// tools as `codemode`) and `REPL` for the `repl` format.
+    #[serde(default)]
     pub tool_name: String,
     /// `code_tool`: the tool's description template, where `{{types}}` stands for the generated
     /// declarations; null: Cloudflare's default, [`CODE_TOOL_DESCRIPTION`]. `runtime`: the whole
     /// description, in place of the one the runtime writes (the `description` option of
-    /// `runtime.tool()`); null: the runtime's own, which lists the connectors.
+    /// `runtime.tool()`); null: the runtime's own, which lists the connectors. `repl`: the
+    /// description template, where `{{tools}}` stands for the declarations of the MCP tools;
+    /// null: Stellarator's text, which states what the run's scripts have.
     #[serde(default)]
     pub description: Option<String>,
     /// `code_tool` only; the `runtime` format always has one connector per server (`servers`).
     #[serde(default)]
     pub namespaces: CodeNamespaces,
     /// Seconds one execution may take, its tool calls included (1 to 3600; Cloudflare: 60). Each
-    /// tool call is also limited by `tool_timeout_s`.
+    /// tool call is also limited by `tool_timeout_s`. `repl`: seconds one script may take, its
+    /// commands included; a command still running then is killed.
     #[serde(default = "d_code_timeout")]
     pub timeout_s: f64,
     /// The budget of the result the model sees, in tokens of 4 characters; a larger result is
@@ -644,6 +730,9 @@ pub struct CodeModeOptions {
     /// - `runtime`: null means no truncation, as the runtime without `transformResult`; a number
     ///   is `transformResult: (r) => truncateResult(r, {maxTokens})`. The console output is always
     ///   bounded by `truncateResult`'s default (6000 tokens), as the runtime's tool does it.
+    /// - `repl`: null means 6000. The budget applies to each of `result`, `stdout` and `stderr`:
+    ///   a longer text keeps its beginning and its end around a line that says how many
+    ///   characters were left out.
     #[serde(default)]
     pub max_result_tokens: Option<i64>,
     /// The same budget in characters; overrides `max_result_tokens * 4` when set (1,000 to
@@ -651,7 +740,8 @@ pub struct CodeModeOptions {
     /// alone turns truncation on (`truncateResult(r, {maxChars})`).
     #[serde(default)]
     pub max_result_chars: Option<i64>,
-    /// Memory one execution may use, in MB (8 to 1024).
+    /// Memory one execution may use, in MB (8 to 1024). `repl`: the memory of the sample's
+    /// JavaScript context, which keeps what its scripts declared.
     #[serde(default = "d_code_memory_mb")]
     pub memory_limit_mb: i64,
     /// `runtime` only: a short hint per connector, shown next to its name in the tool's
@@ -665,6 +755,49 @@ pub struct CodeModeOptions {
     /// includes them whenever the MCP connection has them, which the Agents SDK's connections do.
     #[serde(default = "d_true", skip_serializing_if = "is_true")]
     pub server_instructions: bool,
+    /// `repl` only: scripts have `$`, which runs shell commands with bash in the sample's
+    /// workspace, inside the operating system's sandbox (`crates/shell`). True by default. A run
+    /// with the shell is refused where commands cannot run (Windows, Linux before 6.2) and, in
+    /// server mode, without STELLARATOR_ALLOW_SHELL=1.
+    #[serde(default = "d_true", skip_serializing_if = "is_true")]
+    pub shell: bool,
+    /// `repl` only: shell commands may use the network (IPv4 and IPv6). False by default: a
+    /// command has no network at all.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub network: bool,
+    /// `repl` only: a folder on the computer that runs Stellarator, copied into every sample's
+    /// workspace before its first script. Null: the workspace starts empty. In server mode a
+    /// template needs STELLARATOR_ALLOW_SHELL=1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_template: Option<String>,
+    /// `repl` only: the file helpers scripts have. All three by default.
+    #[serde(default, skip_serializing_if = "ReplHelpers::all_on")]
+    pub helpers: ReplHelpers,
+    /// `repl` only: how an MCP tool is named as a method of `tools`. `{server}` and `{tool}`
+    /// stand for the server's and the tool's names; the name then becomes a JavaScript
+    /// identifier by the rules of the other formats (`sanitizeToolName`). Null:
+    /// [`REPL_TOOL_PATTERN`], `mcp__{server}__{tool}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_pattern: Option<String>,
+}
+
+// The derive above writes `CodeModeOptions::serialize` and `::deserialize` as plain functions
+// (`remote = "Self"`), so that reading can fill in the tool name's default, which follows the
+// format.
+impl Serialize for CodeModeOptions {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        CodeModeOptions::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for CodeModeOptions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut options = CodeModeOptions::deserialize(deserializer)?;
+        if options.tool_name.is_empty() {
+            options.tool_name = options.format.default_tool_name().to_string();
+        }
+        Ok(options)
+    }
 }
 
 fn is_true(v: &bool) -> bool {
@@ -676,7 +809,7 @@ impl CodeModeOptions {
     pub fn result_budget(&self) -> Option<(i64, i64)> {
         let tokens = match (self.max_result_tokens, self.format) {
             (Some(t), _) => t,
-            (None, CodeFormat::CodeTool) => CODE_RESULT_TOKENS,
+            (None, CodeFormat::CodeTool | CodeFormat::Repl) => CODE_RESULT_TOKENS,
             (None, CodeFormat::Runtime) if self.max_result_chars.is_some() => CODE_RESULT_TOKENS,
             (None, CodeFormat::Runtime) => 0,
         };
@@ -686,7 +819,7 @@ impl CodeModeOptions {
     /// `truncateResult`'s budget for the console output, as (characters, tokens).
     pub fn logs_budget(&self) -> Option<(i64, i64)> {
         match self.format {
-            CodeFormat::CodeTool => self.result_budget(),
+            CodeFormat::CodeTool | CodeFormat::Repl => self.result_budget(),
             CodeFormat::Runtime => Some((CODE_RESULT_TOKENS * 4, CODE_RESULT_TOKENS)),
         }
     }
@@ -742,14 +875,17 @@ pub struct CodeToolSnapshot {
     /// The generated TypeScript declarations, one block per namespace (input and output types,
     /// then `declare const <namespace>: {...}`). `code_tool`: what replaced `{{types}}` in the
     /// description. `runtime`: what `codemode.describe("<connector>")` returns for each connector,
-    /// joined by blank lines; the description does not hold them.
+    /// joined by blank lines; the description does not hold them. `repl`: the declarations of
+    /// `tools`, what replaced `{{tools}}` in the description; empty for a run without MCP tools.
     pub types: String,
-    /// The namespaces the code sees, in the order they are declared.
+    /// The namespaces the code sees, in the order they are declared. `repl`: one, `tools`, with
+    /// a method per MCP tool; none for a run without MCP tools.
     pub namespaces: Vec<CodeNamespace>,
-    /// The Cloudflare release whose formats were followed, [`CODE_MODE_FORMAT`].
+    /// The Cloudflare release whose formats were followed, [`CODE_MODE_FORMAT`]; for the `repl`
+    /// format, [`REPL_FORMAT`].
     pub format: String,
-    /// Which setup the run reproduces (`params.tools.code.format`). Absent in snapshots made
-    /// before the `runtime` format: `code_tool`.
+    /// The run's format (`params.tools.code.format`). Absent in snapshots made before the
+    /// `runtime` format: `code_tool`.
     #[serde(default)]
     pub kind: CodeFormat,
     /// `runtime`: the connectors as the runtime describes them, in order; what
@@ -897,8 +1033,8 @@ pub struct RunOut {
     /// (executions).
     #[serde(default)]
     pub tool_calls: i64,
-    /// Code mode: the MCP tool calls the executions made, over all finished samples. 0 in direct
-    /// mode.
+    /// Code mode: the calls the executions made, over all finished samples: MCP tool calls and,
+    /// in the `repl` format, shell commands and file helper calls. 0 in direct mode.
     #[serde(default)]
     pub inner_tool_calls: i64,
 }
@@ -947,9 +1083,12 @@ pub struct LiveSequence {
 /// when the model called the code tool more than once in one answer).
 #[derive(Serialize, Debug, Clone, Deserialize, PartialEq, Default)]
 pub struct LiveCode {
-    /// Tool calls the code started so far, finished or not.
+    /// Tool calls the code started so far, finished or not. `repl`: shell commands and file
+    /// helper calls count too.
     pub calls: i64,
     /// The tool calls in progress, as the code called them (`github.list_issues`), oldest first.
+    /// `repl`: `tools.<method>` for an MCP tool, `$ <command>` for a shell command (its first
+    /// 80 characters), `edit <path>`, `read <path>` or `write <path>` for a file helper.
     pub running: Vec<String>,
 }
 
@@ -1040,7 +1179,8 @@ pub struct SampleOut {
     /// Tool calls run for this sample. In code mode: the code tool's calls (executions).
     #[serde(default)]
     pub tool_calls: i64,
-    /// Code mode: the MCP tool calls this sample's code made. 0 in direct mode.
+    /// Code mode: the calls this sample's code made: MCP tool calls and, in the `repl` format,
+    /// shell commands and file helper calls. 0 in direct mode.
     #[serde(default)]
     pub inner_tool_calls: i64,
 }
@@ -1082,7 +1222,9 @@ pub struct TraceTool {
     /// it through the AI SDK. `code_tool` format: `{"result": ..., "logs": [...]}` as JSON, or
     /// `Error: Code execution failed: ...` (with the console output). `runtime` format:
     /// `{"status": "completed", "executionId": ..., "result": ..., "logs": [...]}`, or
-    /// `{"status": "error", "executionId": ..., "error": ...}`.
+    /// `{"status": "error", "executionId": ..., "error": ...}`. `repl` format:
+    /// `{"result": ..., "stdout": ..., "stderr": ..., "toolsUsed": [...]}`, with `error` and no
+    /// `result` for a script that failed.
     pub content: String,
     /// The tool reported an error, the arguments were not valid JSON, the tool is unknown, or the
     /// call timed out. The error text is still sent to the model. Code mode: the execution failed
@@ -1119,43 +1261,113 @@ pub enum CodeStatus {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct CodeExecution {
     /// The code as it ran: the model's `code` after Cloudflare's `normalizeCode` (fences stripped,
-    /// wrapped in an async arrow function when it was not one).
+    /// wrapped in an async arrow function when it was not one). `repl`: the script as the model
+    /// wrote it (the result's `code` field in Claude Code, which is kept here and not sent back).
     pub code: String,
     pub status: CodeStatus,
-    /// The MCP tool calls the code made, in the order it made them.
+    /// The calls the code made, in the order it made them: MCP tool calls and, in the `repl`
+    /// format, shell commands and file helper calls (`InnerToolCall.kind` tells them apart).
     pub calls: Vec<InnerToolCall>,
     /// The console output, in full: `console.log` lines as is, `console.warn` with `[warn] `,
-    /// `console.error` with `[error] ` (as Cloudflare's executor captures them).
+    /// `console.error` with `[error] ` (as Cloudflare's executor captures them). Empty in the
+    /// `repl` format, which has `stdout` and `stderr`.
     pub logs: Vec<String>,
     /// The value the code returned, as JSON text, before any truncation; null when it returned
     /// undefined or failed.
     pub result: Option<String>,
     /// Why it failed; null when it returned. In the `code_tool` format, the error's message (the
-    /// text after `Code execution failed: ` in what the model saw); in the `runtime` format, the
-    /// result's `error` as the model saw it.
+    /// text after `Code execution failed: ` in what the model saw); in the `runtime` and `repl`
+    /// formats, the result's `error` as the model saw it.
     pub error: Option<String>,
     pub latency_ms: i64,
+    /// `repl`: everything the script wrote to its standard output before any truncation
+    /// (`console.log`, `console.info`, `console.debug`, and the output of commands that was not
+    /// captured). Absent in the other formats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdout: Option<String>,
+    /// `repl`: the same for the standard error (`console.warn`, `console.error`, commands).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
 }
 
-/// A tool call the model's code made inside an execution.
+/// What a call made by code was (`InnerToolCall.kind`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum InnerCallKind {
+    /// A call of an MCP tool. The only kind in Cloudflare's formats, and left out of the JSON.
+    #[default]
+    Mcp,
+    /// `repl`: a shell command (`$`). `InnerToolCall.shell` has its exit code and output.
+    Shell,
+    /// `repl`: `edit(path, oldText, newText)`.
+    Edit,
+    /// `repl`: `read(path)`.
+    Read,
+    /// `repl`: `write(path, text)`.
+    Write,
+}
+
+impl InnerCallKind {
+    pub fn is_mcp(&self) -> bool {
+        *self == InnerCallKind::Mcp
+    }
+}
+
+/// A shell command a `repl` script ran (`InnerToolCall.shell`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct ShellCall {
+    /// The shell's exit code as the script got it: 128 plus the signal's number when a signal
+    /// ended the shell (137 after a kill); null when the command did not start.
+    pub exit_code: Option<i32>,
+    /// What the command wrote to its standard output, as the script got it: capped by the
+    /// sandbox (the beginning and the end kept), the computer's host name replaced. Stored cut
+    /// to the run's `max_result_chars` (`InnerToolCall.truncated`).
+    pub stdout: String,
+    /// The same for the standard error.
+    pub stderr: String,
+    /// The script's time ran out while the command ran, and the command was killed.
+    pub timed_out: bool,
+    /// The limit that stopped the command: `workspace_size`, `memory` or `processes`; null when
+    /// none did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
+}
+
+/// A call the model's code made inside an execution: of an MCP tool or, in the `repl` format, a
+/// shell command or a file helper.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct InnerToolCall {
-    /// As the code called it: `<namespace>.<method>`.
+    /// What the call was. Left out for an MCP tool call, so traces of Cloudflare's formats read as
+    /// they did.
+    #[serde(default, skip_serializing_if = "InnerCallKind::is_mcp")]
+    pub kind: InnerCallKind,
+    /// As the code called it: `<namespace>.<method>`. `repl`: `tools.<method>`, `$`, `edit`,
+    /// `read` or `write`.
     pub method: String,
     /// The MCP server and the tool's name there; both "" when the namespace has no such method.
+    /// `repl`: for a shell command or a file helper the server is "" and the tool is the name
+    /// the result's `toolsUsed` lists: `Bash`, `Edit`, `Read` or `Write`.
     pub server: String,
     pub tool: String,
     /// The first argument the code passed (the tool's arguments), as JSON; null when none.
+    /// `repl`: `{"command": ...}` for a shell command, as bash got it; `{"path": ...}` for
+    /// `read`; `{"path", "old_text", "new_text"}` for `edit`; `{"path", "text"}` for `write`
+    /// (long texts cut to the run's `max_result_chars`).
     pub arguments: Value,
     /// What the code got back: a string as is, any other value as JSON text. For an error, the
-    /// message of the exception the call threw in the code.
+    /// message of the exception the call threw in the code. `repl`: a command's standard output;
+    /// the text `read` returned; a sentence saying what `edit` or `write` changed.
     pub result: String,
     /// The call threw in the code: the tool reported an error, failed or timed out, the method does
-    /// not exist, or the execution ended before the call finished.
+    /// not exist, or the execution ended before the call finished. `repl`: also a command that
+    /// exited with another code than 0, whether or not the script let it throw.
     pub is_error: bool,
     /// `result` is stored cut to the run's `max_result_chars` (the code got all of it).
     pub truncated: bool,
     pub latency_ms: i64,
+    /// `repl`: a shell command's exit code and output. Absent for every other call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<ShellCall>,
 }
 
 /// A message of a sample's trace, tagged by `role`: `{"role": "assistant", ...TraceAssistant}` or
@@ -1613,6 +1825,26 @@ pub struct SettingsOut {
     /// Stdio MCP servers can be added and run: always in the desktop app; in server mode only with
     /// STELLARATOR_ALLOW_STDIO_MCP=1.
     pub stdio_mcp_allowed: bool,
+    /// Whether runs in the `repl` format can use the shell here.
+    pub shell: ShellSupportOut,
+}
+
+/// Whether `repl` runs can run shell commands on this computer (`SettingsOut.shell`). A run with
+/// `shell: true` is created only when both `available` and `allowed` are true.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ShellSupportOut {
+    /// This computer has a sandbox for commands, and it passed its self-test: macOS, or Linux
+    /// 6.2 or later with Landlock. False on Windows.
+    pub available: bool,
+    /// The sandbox: `landlock` (Linux: Landlock and seccomp), `seatbelt` (macOS) or `none`.
+    pub mechanism: String,
+    /// Why commands cannot run here, in a sentence for the user; null when they can.
+    pub reason: Option<String>,
+    /// Limits of the sandbox on this computer that a user should know.
+    pub notes: Vec<String>,
+    /// Runs may use the shell and a workspace template: always in the desktop app; in server
+    /// mode only with STELLARATOR_ALLOW_SHELL=1.
+    pub allowed: bool,
 }
 
 #[derive(Deserialize, Debug, Clone, Default, Serialize, PartialEq)]
@@ -1668,5 +1900,64 @@ mod tests {
         assert_eq!((o.timeout_s, o.max_result_tokens, o.max_result_chars, o.memory_limit_mb), (60.0, None, None, 128));
         let t: RunTools = serde_json::from_value(serde_json::json!({"servers": [], "mode": "code"})).unwrap();
         assert_eq!((t.mode, t.code), (ToolMode::Code, None));
+    }
+
+    #[test]
+    fn repl_options_have_their_own_defaults() {
+        let r: CodeModeOptions = serde_json::from_value(serde_json::json!({"format": "repl"})).unwrap();
+        assert_eq!((r.format, r.tool_name.as_str()), (CodeFormat::Repl, "REPL"));
+        assert_eq!((r.shell, r.network, r.workspace_template.as_deref(), r.tool_pattern.as_deref()), (true, false, None, None));
+        assert!(r.helpers.all_on());
+        assert_eq!((r.timeout_s, r.memory_limit_mb, r.result_budget()), (60.0, 128, Some((24000, 6000))));
+        // The name follows the format unless the run gives one; an empty name is the default too.
+        let named: CodeModeOptions = serde_json::from_value(serde_json::json!({"format": "repl", "tool_name": "js"})).unwrap();
+        assert_eq!(named.tool_name, "js");
+        let empty: CodeModeOptions = serde_json::from_value(serde_json::json!({"tool_name": ""})).unwrap();
+        assert_eq!(empty.tool_name, "codemode");
+        // Stored settings: the resolved name, and the repl settings only where they differ.
+        let saved = serde_json::to_value(&r).unwrap();
+        assert_eq!((saved["format"].clone(), saved["tool_name"].clone()), (serde_json::json!("repl"), serde_json::json!("REPL")));
+        for key in ["shell", "network", "workspace_template", "helpers", "tool_pattern"] {
+            assert!(saved.get(key).is_none(), "{key}");
+        }
+        assert!(serde_json::to_value(CodeModeOptions::default()).unwrap().get("shell").is_none());
+        let off: CodeModeOptions = serde_json::from_value(serde_json::json!({
+            "format": "repl", "shell": false, "network": true, "helpers": {"write": false}, "workspace_template": "/srv/project",
+            "tool_pattern": "{tool}"})).unwrap();
+        assert_eq!((off.shell, off.network, off.helpers), (false, true, ReplHelpers { read: true, write: false, edit: true }));
+        let saved = serde_json::to_value(&off).unwrap();
+        assert_eq!(saved["helpers"], serde_json::json!({"read": true, "write": false, "edit": true}));
+        assert_eq!((saved["shell"].clone(), saved["tool_pattern"].clone()), (serde_json::json!(false), serde_json::json!("{tool}")));
+        assert_eq!(serde_json::from_value::<CodeModeOptions>(saved).unwrap(), off);
+        // A repl run needs no MCP server.
+        let t: RunTools = serde_json::from_value(serde_json::json!({"mode": "code", "code": {"format": "repl"}})).unwrap();
+        assert!(t.servers.is_empty());
+    }
+
+    #[test]
+    fn traces_of_the_cloudflare_formats_read_and_write_as_before() {
+        let text = r#"{"method":"docs.add","server":"docs","tool":"add","arguments":{"a":2},"result":"4","is_error":false,"truncated":false,"latency_ms":3}"#;
+        let call: InnerToolCall = serde_json::from_str(text).unwrap();
+        assert_eq!((call.kind, call.shell.as_ref()), (InnerCallKind::Mcp, None));
+        assert_eq!(serde_json::to_string(&call).unwrap(), text);
+        let text = r#"{"code":"async () => 1","status":"ok","calls":[],"logs":[],"result":"1","error":null,"latency_ms":2}"#;
+        let execution: CodeExecution = serde_json::from_str(text).unwrap();
+        assert_eq!((execution.stdout.as_ref(), execution.stderr.as_ref()), (None, None));
+        assert_eq!(serde_json::to_string(&execution).unwrap(), text);
+        let shell = InnerToolCall {
+            kind: InnerCallKind::Shell,
+            method: "$".into(),
+            server: String::new(),
+            tool: "Bash".into(),
+            arguments: serde_json::json!({"command": "ls"}),
+            result: "a.txt\n".into(),
+            is_error: false,
+            truncated: false,
+            latency_ms: 4,
+            shell: Some(ShellCall { exit_code: Some(0), stdout: "a.txt\n".into(), ..ShellCall::default() }),
+        };
+        let saved = serde_json::to_value(&shell).unwrap();
+        assert_eq!(saved["kind"], "shell");
+        assert_eq!(saved["shell"], serde_json::json!({"exit_code": 0, "stdout": "a.txt\n", "stderr": "", "timed_out": false}));
     }
 }

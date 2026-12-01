@@ -26,7 +26,7 @@ use rquickjs::promise::PromiseState;
 use rquickjs::{Context, Ctx, Function, Module, Object, Promise, Runtime, Value as JsValue};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use stellarator_api::{CodeExecution, CodeFormat, CodeStatus, InnerToolCall, LiveCode};
+use stellarator_api::{CodeExecution, CodeFormat, CodeStatus, InnerCallKind, InnerToolCall, LiveCode};
 
 use crate::mcp::unwrap_mcp_result;
 use crate::util::{self, describe};
@@ -202,6 +202,10 @@ pub async fn execute(
     host: &dyn Host,
     progress: &(dyn Fn(&LiveCode) + Sync),
 ) -> Result<Execution, String> {
+    if setup.format == CodeFormat::Repl {
+        // The repl format has a context per sample, not per execution: `ReplSession::run`.
+        return Err("The repl format's scripts run in the sample's REPL session.".into());
+    }
     let started = Instant::now();
     let limits = &setup.limits;
     let runtime = setup.format == CodeFormat::Runtime;
@@ -257,7 +261,7 @@ pub async fn execute(
                 let first: Value = serde_json::from_str(&args).unwrap_or(Value::Null);
                 let (server, tool) = host.route(&namespace, &name).unwrap_or_default();
                 calls.push((
-                    InnerToolCall { method: method.clone(), server, tool, arguments: first.clone(), result: String::new(), is_error: false, truncated: false, latency_ms: 0 },
+                    InnerToolCall { kind: InnerCallKind::Mcp, method: method.clone(), server, tool, arguments: first.clone(), result: String::new(), is_error: false, truncated: false, latency_ms: 0, shell: None },
                     Instant::now(),
                     false,
                 ));
@@ -338,7 +342,7 @@ pub async fn execute(
         let first: Value = serde_json::from_str(&args).unwrap_or(Value::Null);
         let (server, tool) = host.route(&namespace, &name).unwrap_or_default();
         calls.push((
-            InnerToolCall { method: format!("{namespace}.{name}"), server, tool, arguments: first, result: String::new(), is_error: false, truncated: false, latency_ms: 0 },
+            InnerToolCall { kind: InnerCallKind::Mcp, method: format!("{namespace}.{name}"), server, tool, arguments: first, result: String::new(), is_error: false, truncated: false, latency_ms: 0, shell: None },
             Instant::now(),
             false,
         ));
@@ -354,6 +358,8 @@ pub async fn execute(
         result: outcome.result,
         error: outcome.error,
         latency_ms: started.elapsed().as_millis() as i64,
+        stdout: None,
+        stderr: None,
     });
     Ok(Execution { content: outcome.content, is_error: outcome.is_error, truncated: outcome.truncated, detail })
 }
@@ -476,7 +482,7 @@ fn run_thread(
     let normalized = util::normalize_code(&code);
     let timeout_ms = limits.timeout.as_millis().min(u128::from(u32::MAX)) as u64;
     let (providers, connectors): (Vec<String>, Vec<String>) = match setup.format {
-        CodeFormat::CodeTool => (setup.namespaces.clone(), Vec::new()),
+        CodeFormat::CodeTool | CodeFormat::Repl => (setup.namespaces.clone(), Vec::new()),
         CodeFormat::Runtime => (vec!["codemode".to_string()], setup.namespaces.clone()),
     };
     let built = util::executor_module(&json!({
@@ -542,7 +548,7 @@ fn run_thread(
         "logsBudget": budget(limits.logs_budget),
     });
     let rendered = match setup.format {
-        CodeFormat::CodeTool => util::render("render", &input)?,
+        CodeFormat::CodeTool | CodeFormat::Repl => util::render("render", &input)?,
         CodeFormat::Runtime => {
             input["executionId"] = json!(execution_id());
             input["connectors"] = json!(setup.namespaces);
@@ -553,7 +559,7 @@ fn run_thread(
     };
     let failed_record = rendered["error"].as_str().map(str::to_string);
     let error_text = match setup.format {
-        CodeFormat::CodeTool => error.or_else(|| answer.threw.as_ref().map(|t| format!("{}: {}", t.name, t.message))),
+        CodeFormat::CodeTool | CodeFormat::Repl => error.or_else(|| answer.threw.as_ref().map(|t| format!("{}: {}", t.name, t.message))),
         CodeFormat::Runtime => failed_record,
     };
     let status = match (&answer.threw, error_text.as_deref()) {

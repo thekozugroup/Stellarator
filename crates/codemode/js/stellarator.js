@@ -128,6 +128,45 @@ const __stellarator = {
     return sanitizeToolName(name);
   },
 
+  /**
+   * A script of the repl format, made ready for the sample's context: `{code, expression}`, or
+   * `{error}` with the parser's message when it is not JavaScript.
+   *
+   * The script runs as global code with top-level await (QuickJS's async evaluation), so what it
+   * declares at the top level stays for the sample's next script. Two kinds of declaration are
+   * rewritten first, because as written they would break a REPL: a `let`, `const` or `class` of
+   * an earlier script cannot be declared again (a SyntaxError that stops the whole script), and
+   * one that a failed script did not reach stays uninitialized for good (reading it, assigning
+   * to it and declaring it again all throw). At the top level, and only there:
+   * - `let` and `const` become `var` (`const` keeps its width, so columns stay);
+   * - `let x;` becomes `var x = undefined;`, so that it resets `x` as `let` does;
+   * - `class A {}` becomes `var A = class A {};`.
+   * `expression` says whether the last statement is an expression, whose value is then the
+   * script's result.
+   */
+  replScript(code) {
+    let ast;
+    try {
+      ast = acorn.parse(code, { ecmaVersion: "latest", sourceType: "script", allowAwaitOutsideFunction: true });
+    } catch (error) {
+      return JSON.stringify({ error: String(error && error.message) });
+    }
+    const edits = [];
+    for (const node of ast.body) {
+      if (node.type === "VariableDeclaration" && (node.kind === "let" || node.kind === "const")) {
+        edits.push([node.start, node.start + node.kind.length, node.kind === "let" ? "var" : "var  "]);
+        if (node.kind === "let") for (const d of node.declarations) if (d.init === null) edits.push([d.end, d.end, " = undefined"]);
+      } else if (node.type === "ClassDeclaration" && node.id) {
+        edits.push([node.start, node.start, `var ${node.id.name} = `]);
+        edits.push([node.end, node.end, ";"]);
+      }
+    }
+    let out = code;
+    for (const [start, end, text] of edits.sort((a, b) => b[0] - a[0])) out = out.slice(0, start) + text + out.slice(end);
+    const last = ast.body[ast.body.length - 1];
+    return JSON.stringify({ code: out, expression: Boolean(last) && last.type === "ExpressionStatement" });
+  },
+
   normalize(code) {
     return normalizeCode(code);
   },

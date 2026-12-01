@@ -8,6 +8,10 @@
 // This file is the body of a function: `host` is Stellarator's side (see sandbox.js), and
 // `__v8JsonParseError` comes from v8-json.js. Functions the model's code could replace later
 // (JSON.stringify, Array.prototype.map) are captured first where this code depends on them.
+//
+// The `repl` format's context loads this file too (see repl.js), with `host.config.repl` set: it
+// is not a Worker, so the parts that exist only because Workers has them are left out there
+// (`fetch` that refuses, `eval` and `Function` that refuse, `navigator`, `process`, `scheduler`).
 
 const G = globalThis;
 const define = (target, name, value) => Object.defineProperty(target, name, { value, writable: true, configurable: true, enumerable: false });
@@ -117,10 +121,12 @@ define(G, "global", G);
     } else if (proto === URIError.prototype) v8 = "URI malformed";
     if (v8 !== null) define(error, "message", v8);
   };
+  // The file the model's code is in: Cloudflare's module, or a script of the repl format.
+  const USER_FILE = host.config.repl ? "repl" : "executor.js";
   const frame = (site) => {
     const file = site.getFileName();
     let name = site.getFunctionName() || "";
-    const user = file === "executor.js";
+    const user = file === USER_FILE;
     if (user && name === "evaluate") name = "CodeExecutor.evaluate";
     // Everything outside the module stands where V8's own functions do.
     if (!user) return name ? `    at ${name} (<anonymous>)` : null;
@@ -155,7 +161,7 @@ define(G, "global", G);
       if (!made) rewrite(error, sites);
       let lines = sites.map(frame);
       // A constructed error starts in the code that made it, not in the wrapped constructor.
-      if (made) lines = lines.slice(sites.findIndex((site) => site.getFileName() === "executor.js"));
+      if (made) lines = lines.slice(sites.findIndex((site) => site.getFileName() === USER_FILE));
       return lines.filter((line) => line !== null).join("\n");
     } catch (failure) {
       return "";
@@ -798,11 +804,11 @@ function fetch(...args) {
   if (host.url("parse", target, null, null) == null) return Promise.reject(new TypeError(`Invalid URL: ${target}`));
   return Promise.reject(new Error(NO_INTERNET));
 }
-define(G, "fetch", fetch);
+if (!host.config.repl) define(G, "fetch", fetch);
 
 // ------------------------------------------------------------------ eval, Function
 // Workers refuses to make code from strings.
-{
+if (!host.config.repl) {
   const refuse = () => {
     throw new EvalError("Code generation from strings disallowed for this context");
   };
@@ -862,7 +868,7 @@ define(G, "fetch", fetch);
       return "Navigator";
     }
   }
-  define(G, "navigator", new Navigator());
+  if (!host.config.repl) define(G, "navigator", new Navigator());
 
   // nodejs_compat's `process`, as far as a Worker has one: no cwd, argv or versions.
   const process = {
@@ -896,7 +902,7 @@ define(G, "fetch", fetch);
       tls_ocsp: true, tls_sni: true, typescript: false, uv: true,
     },
   };
-  define(G, "process", process);
+  if (!host.config.repl) define(G, "process", process);
 
   class Scheduler {
     wait(...args) {
@@ -907,7 +913,7 @@ define(G, "fetch", fetch);
       return "Scheduler";
     }
   }
-  define(G, "scheduler", new Scheduler());
+  if (!host.config.repl) define(G, "scheduler", new Scheduler());
   // A Worker's performance.now() counts from timeOrigin, which is 0: it reads as the clock does.
   const clock = G.Date.now;
   class Performance {

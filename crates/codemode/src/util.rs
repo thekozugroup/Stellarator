@@ -157,6 +157,7 @@ fn format_name(format: CodeFormat) -> &'static str {
     match format {
         CodeFormat::CodeTool => "code_tool",
         CodeFormat::Runtime => "runtime",
+        CodeFormat::Repl => "repl",
     }
 }
 
@@ -233,6 +234,12 @@ pub fn truncate_result(json: &str, max_chars: Option<i64>, max_tokens: i64) -> S
     options.insert("maxTokens".into(), max_tokens.into());
     let options = serde_json::Value::Object(options).to_string();
     call_helper("truncate", vec![json.to_string(), options]).ok().flatten().unwrap_or_default()
+}
+
+/// `__stellarator.replScript(code)`: a script of the `repl` format ready to evaluate, as JSON
+/// text: `{code, expression}`, or `{error}` when it does not parse.
+pub(crate) fn repl_script(code: &str) -> Result<String, String> {
+    call_helper("replScript", vec![code.to_string()]).and_then(|v| v.ok_or_else(|| "no script".to_string()))
 }
 
 /// `__stellarator.codeTool(spec)`: the description and the namespaces' methods, as JSON text.

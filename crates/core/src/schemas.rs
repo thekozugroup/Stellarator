@@ -172,7 +172,9 @@ pub fn check_run_params(params: &mut RunParams, prefix: &str, e: &mut FieldError
 /// checked when the run is created (it needs the database).
 pub fn check_run_tools(tools: &mut RunTools, prefix: &str, e: &mut FieldErrors) {
     let f = |name: &str| format!("{prefix}{name}");
-    if tools.servers.is_empty() {
+    // The repl format can run with its shell or its file helpers alone.
+    let repl = tools.mode == ToolMode::Code && tools.code.as_ref().is_some_and(|c| c.format == CodeFormat::Repl);
+    if tools.servers.is_empty() && !repl {
         e.add(&f("servers"), "Pick at least one MCP server, or turn tools off.");
     }
     let mut seen = std::collections::HashSet::new();
@@ -200,6 +202,13 @@ pub fn check_run_tools(tools: &mut RunTools, prefix: &str, e: &mut FieldErrors) 
     if tools.mode == ToolMode::Code {
         if let Some(code) = &mut tools.code {
             check_code_options(code, &f("code."), e);
+            if code.format == CodeFormat::Repl && tools.servers.is_empty() && !code.shell && !code.helpers.any() {
+                e.add(
+                    &f("code"),
+                    "This run would give the model nothing to use: the shell and the file helpers are off and no MCP \
+                     server is picked. Turn one of them on, or pick a server.",
+                );
+            }
         }
     }
 }
@@ -213,7 +222,7 @@ pub fn check_code_options(code: &mut CodeModeOptions, prefix: &str, e: &mut Fiel
     if !name_ok {
         e.add(&f("tool_name"), "Use 1 to 64 letters, digits, _ or -.");
     }
-    // An empty description means Cloudflare's default.
+    // An empty description means the format's default.
     if code.description.as_deref().is_some_and(|d| d.trim().is_empty()) {
         code.description = None;
     }
@@ -230,7 +239,53 @@ pub fn check_code_options(code: &mut CodeModeOptions, prefix: &str, e: &mut Fiel
         check_range_i(e, &f("max_result_chars"), chars, 1000, 4_000_000);
     }
     check_range_i(e, &f("memory_limit_mb"), code.memory_limit_mb, 8, 1024);
+    code.workspace_template = code.workspace_template.take().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    code.tool_pattern = code.tool_pattern.take().map(|p| p.trim().to_string()).filter(|p| !p.is_empty() && p != REPL_TOOL_PATTERN);
+    if code.format != CodeFormat::Repl {
+        // The repl format's settings mean nothing here: refuse them instead of dropping them.
+        let only_repl = "belongs to the repl format. Set format to \"repl\", or leave it out.";
+        if !code.shell {
+            e.add(&f("shell"), format!("The shell setting {only_repl}"));
+        }
+        if code.network {
+            e.add(&f("network"), format!("The network setting {only_repl}"));
+        }
+        if code.workspace_template.is_some() {
+            e.add(&f("workspace_template"), format!("A workspace template {only_repl}"));
+        }
+        if !code.helpers.all_on() {
+            e.add(&f("helpers"), format!("The helpers setting {only_repl}"));
+        }
+        if code.tool_pattern.is_some() {
+            e.add(&f("tool_pattern"), format!("The tool naming pattern {only_repl}"));
+        }
+    }
     match code.format {
+        CodeFormat::Repl => {
+            if !code.connector_hints.is_empty() {
+                e.add(&f("connector_hints"), "Connector hints belong to the runtime format. Set format to \"runtime\", or leave them out.");
+            }
+            if code.namespaces == CodeNamespaces::Codemode {
+                e.add(&f("namespaces"), "The repl format puts every MCP tool under `tools`. Leave namespaces out.");
+            }
+            if code.network && !code.shell {
+                e.add(&f("network"), "The network setting is for shell commands. Turn the shell on, or leave it out.");
+            }
+            if let Some(template) = &code.workspace_template {
+                if template.chars().count() > 4096 {
+                    e.add(&f("workspace_template"), "At most 4,096 characters.");
+                } else if !std::path::Path::new(template).is_absolute() {
+                    e.add(&f("workspace_template"), "Give the folder's full path, for example /srv/projects/demo.");
+                }
+            }
+            if let Some(pattern) = &code.tool_pattern {
+                if pattern.chars().count() > 200 {
+                    e.add(&f("tool_pattern"), "At most 200 characters.");
+                } else if !pattern.contains("{tool}") {
+                    e.add(&f("tool_pattern"), "The pattern must contain {tool}, for example mcp__{server}__{tool}.");
+                }
+            }
+        }
         CodeFormat::CodeTool => {
             // The runtime's settings mean nothing here: refuse them instead of dropping them.
             if !code.connector_hints.is_empty() {

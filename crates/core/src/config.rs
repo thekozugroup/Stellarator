@@ -27,7 +27,21 @@ pub struct Config {
     /// app; in server mode (Docker, `stellarator-server`), which has no sign-in and listens on the
     /// network, only when the operator sets STELLARATOR_ALLOW_STDIO_MCP=1.
     pub allow_stdio_mcp: bool,
+    /// Runs in the `repl` format may run shell commands (in the sandbox of `crates/shell`) and
+    /// copy a workspace template from this computer. Always in the desktop app; in server mode
+    /// only when the operator sets STELLARATOR_ALLOW_SHELL=1.
+    pub allow_shell: bool,
 }
+
+/// Why a `repl` run cannot use the shell in server mode.
+pub const SHELL_BLOCKED: &str = "Shell commands run on this machine, so the shell is off in server mode, which has no \
+     sign-in. The operator can allow it by starting Stellarator with STELLARATOR_ALLOW_SHELL=1. \
+     Without it, turn the shell off: the file helpers and MCP tools still work.";
+
+/// Why a `repl` run cannot take a workspace template in server mode.
+pub const TEMPLATE_BLOCKED: &str = "A workspace template is a folder of this machine, so templates are off in server \
+     mode, which has no sign-in. The operator can allow them by starting Stellarator with \
+     STELLARATOR_ALLOW_SHELL=1. Without it, leave the template out: the workspace starts empty.";
 
 /// Why a stdio MCP server cannot be used in server mode.
 pub const STDIO_MCP_BLOCKED: &str = "Stdio MCP servers run commands on this machine, so they are off in server mode, which has no \
@@ -63,6 +77,7 @@ impl Config {
             version: env!("CARGO_PKG_VERSION"),
             allow_stdio_mcp: mode == Mode::Desktop
                 || std::env::var("STELLARATOR_ALLOW_STDIO_MCP").is_ok_and(|v| v.trim() == "1"),
+            allow_shell: mode == Mode::Desktop || std::env::var("STELLARATOR_ALLOW_SHELL").is_ok_and(|v| v.trim() == "1"),
         }
     }
 
