@@ -279,7 +279,9 @@ description, the way tools are found and the result shape all differ.
 
 ### Turn it on
 
-In **New run** turn on **Tools**, pick servers, and choose code mode. In the API, set
+In **New run** turn on **Tools**, pick servers, and choose code mode. **Setup**, under the mode,
+picks the format: **Code tool** (`code_tool`) or **Durable runtime** (`runtime`). The settings
+below are in **Tool settings**; a result limit left empty is sent as null. In the API, set
 `params.tools.mode` to `"code"`. The other tool settings keep their meaning: `max_rounds` counts
 rounds of code tool calls, `tool_timeout_s` limits each MCP call the code makes, `tool_choice`
 applies to the code tool, and `max_result_chars` only caps the copy of each MCP result stored in
@@ -740,6 +742,7 @@ searches and describes in one execution; `code:catch`, `code:throw`, `code:step`
 | `PATCH /api/mcp-servers/{id}` | `McpServerPatch` (`env` and `headers`: a value replaces, `null` keeps, a name left out is removed) | `McpServerOut` |
 | `DELETE /api/mcp-servers/{id}` | | 204; 409 while a running run uses it |
 | `POST /api/mcp-servers/{id}/check` | | `McpServerOut` with `status` `ok` or `error` |
+| `POST /api/runs/tool-snapshot` | `{"params": {"tools": RunTools}}`, as in `POST /api/runs` | `ToolSnapshot`: what a run created now with these tools would send (`RunOut.tools`). No run is created. The servers are checked as for a run, and errors name the same fields (`params.tools...`) |
 
 A run's tools are `params.tools` in `POST /api/runs` (`mode` and `code` for code mode, `code.format`
 for its two formats); `RunOut.tools` holds the definitions sent, and in code mode

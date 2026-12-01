@@ -378,46 +378,88 @@ to the code: it is always highlighted.
   well, as the code printed them (`[warn] ` and `[error] ` prefixes kept). Open when it has at
   most 6 lines and 800 characters, else folded.
 - **Result the model saw**: the Result row and well of a tool call card, titled "Result the model
-  saw" ("Error the model saw" in the negative ink and tint when the execution failed). It is
-  exactly the tool message: `{"result": ..., "logs": [...]}` pretty-printed in Rendered, and the
-  text Cloudflare sends for a failure (`Error: Code execution failed: ...`). The TRUNCATED tag
-  says the budget cut it. What the code returned before that cut is not shown: the model never
-  saw it.
+  saw" ("Error the model saw" in the negative ink and tint when the execution failed). For the
+  code tool's format it is exactly the tool message: `{"result": ..., "logs": [...]}`
+  pretty-printed in Rendered, and the text Cloudflare sends for a failure
+  (`Error: Code execution failed: ...`). The TRUNCATED tag says the budget cut it. What the code
+  returned before that cut is not shown: the model never saw it.
+- **The durable runtime's format**: its tool message is
+  `{"status", "executionId", "result", "logs", "error"}`, and the card keeps the same parts.
+  "Result the model saw" shows the message's `result` alone: in Rendered pretty-printed, with a
+  string that holds line breaks (the declarations `codemode.describe` returns) written on lines
+  of its own; in Raw as JSON. A failed execution shows the message's `error` under "Error the
+  model saw". When the code returned nothing the well says "(nothing returned)". Under it, a
+  closed 28 px row "Tool message as sent" (13 px muted, with the 12 px hint "The exact text the
+  model received, with the runtime's status and execution id.") opens the whole message in a
+  well, the same in Rendered and Raw, and has the copy button at its end: that text is what a
+  dataset holds. When the console output the model saw was shortened, a 12 px muted line under
+  the console says so.
+- **Lookups**: an execution of the runtime that made no tool call says in the header, in place
+  of "no tool calls", which of the runtime's own functions its code calls: "search", "describe",
+  "search, describe". It has no "Tool calls" part.
 - **Preference card**: the folded line says "2 code runs · 5 tool calls" (13 px muted, with "· 1
   other call" when the model also called another tool), and an ERROR tag (ERRORS for several)
   when a run failed or a tool call threw. Open, a row per run divided by hairlines: a 12 px muted
   line "Run 1 · 3 tool calls" with the status tag and the latency at its end, the code's first 6
   lines in 12 px mono, a line per tool call under it (`lookup.search(query: "rate limits")`, the server and latency at its end, negative ink
-  for a call that threw), and the first four lines of what the model saw in 12 px muted mono. A
-  rejected card's rows turn muted.
-- **The run**: the chip says "Code mode · 5 tools". Its popover (400 px wide) names the tool and
-  has a Types button at the end of that line. Closed to Types, it lists each namespace (Roboto Mono
-  at 500 with "2 methods") and its methods as the code calls them (`lookup.search`), each followed
-  in muted by the tool's own name when it differs (`list_issues`, from `list-issues`) and, when the
-  namespace holds tools of several servers (all under `codemode`), by the server. Types swaps the
-  list for the generated TypeScript declarations in a mono well with a copy button and the release
-  they follow, and the button then says Methods. The tiles show "Code runs" (executions) and "Tool
-  calls" (the calls the code made), each with "1.3 per sample"; the samples table's Tools column
-  counts the calls the code made.
+  for a call that threw), and the first four lines of what the model saw in 12 px muted mono
+  (for the runtime's format, of its result or error, without the status and execution id; a run
+  that only looks tools up says "Run 1 · search"). A rejected card's rows turn muted.
+- **The run**: the chip names the setup: "Code mode · Code tool · 5 tools" or "Code mode ·
+  Durable runtime · 5 tools". Its popover (400 px wide) names the tool in Roboto Mono at 500 with
+  the setup after it in 12 px muted, and under them a small segmented control over three views.
+  Methods (Connectors for the runtime) lists each namespace (Roboto Mono at 500 with "2 methods")
+  and its methods as the code calls them (`lookup.search`), each followed in muted by the tool's
+  own name when it differs (`list_issues`, from `list-issues`) and, when the namespace holds
+  tools of several servers (all under `codemode`), by the server; a connector of the runtime
+  also shows its hint and the first four lines of its server's instructions, each under its name
+  in 12 px muted. Types shows the generated TypeScript declarations in a mono well with a copy
+  button and the release they follow: for the code tool the ones the model was given, for the
+  runtime a well per connector, as `codemode.describe` returns them. Description shows the
+  tool's description as the model was given it, in a mono well with a copy button. The tiles
+  show "Code runs" (executions) and "Tool calls" (the calls the code made), each with "1.3 per
+  sample"; the samples table's Tools column counts the calls the code made.
 - **In flight**: the state word is `code` in ink and the line under the row says "running code ·
   lookup.search…" (the calls in progress, two names and "+N" after them), then the calls made so
   far ("3 calls") and the round, in mono: "running code · lookup.search… · 3 calls · round 2".
 - **Export**: a run's export says, above its options, that each record includes the code tool, the
   code the model wrote and its results as the model saw them, and that the tool calls the code made
-  are not records of their own (Raw keeps them with the trace).
+  are not records of their own (Raw keeps them with the trace). For the runtime's format it also
+  says that the executions that search for tools and describe them are in each record, and that
+  results carry the runtime's status and execution id.
 
 #### Choosing code mode (New run)
 
 "Use tools" shows a row "Mode" with Direct tools | Code mode and one line under it: for code mode
 "The model writes JavaScript that calls the tools, and only the result goes back." Picking servers
-and tools is the same in both. The Tool settings group adds, under a "Code mode" heading in the
-group, the tool's name (mono field), the namespaces (One per server | All in codemode, with an
-example under it), the code timeout, the result limit in tokens (0 does not cut) and optionally in
-characters, the memory limit and the tool's description. The description is Cloudflare's text
-until "Customize…" is pressed: the text area then starts as that text, and "Reset to default"
-goes back to sending null. A description that is empty or still Cloudflare's text is sent as null.
-Each field shows the server's message under it when it is rejected; the group opens to show it.
-Run again copies the mode and every code setting.
+and tools is the same in both.
+
+In code mode the same row continues under a hairline with "Setup": which of Cloudflare's setups
+the run reproduces. An (i) after the word says that a model trained on one setup does not know
+the other. Under it, a radio row per setup: the 16 px circle, the name at 500 ("Code tool",
+"Durable runtime") and one 12 px muted line that starts with Cloudflare's function in mono
+(`createCodeTool`, `createCodemodeRuntime`) and says what the model does there. The whole row
+takes the press. A setup added later is one more row.
+
+The Tool settings group adds, under a "Code mode" heading in the group, the tool's name (mono
+field), the code timeout, the result limit in tokens and optionally in characters, the memory
+limit and the tool's description. The result limit in tokens is empty by default; its placeholder
+is the setup's own limit ("6000" for the code tool, "No limit" for the runtime), and an empty
+field is sent as null (0 does not cut).
+
+- **Code tool**: the namespaces (One per server | All in codemode, with an example under it). The
+  description is Cloudflare's template until "Customize…" is pressed: the text area then starts
+  as that text, where `{{types}}` stands for the declarations.
+- **Durable runtime**: in place of the namespaces, "Connector hints" (a line per picked server:
+  its name in mono and a field) and a "Server instructions" switch. "Customize…" reads the
+  description the runtime writes for the picked servers and their hints from the server (the
+  button says "Reading…" meanwhile; the app keeps no copy of Cloudflare's text), and the text
+  area starts as that text. What is sent then replaces the whole description.
+
+Each setup keeps its own description text. "Reset to default" goes back to sending null, and a
+description that is empty or still the default's text is sent as null. Each field shows the
+server's message under it when it is rejected; the group opens to show it. Run again copies the
+mode, the setup and every code setting.
 
 ## Data visualization
 

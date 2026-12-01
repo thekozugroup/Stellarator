@@ -83,6 +83,23 @@ Each version's section is copied into its GitHub release under "What's new".
   calls tiles. The sample viewer shows each execution as a card: the code as the model wrote it
   (with the normalized code that ran below it), the calls it made, its console output, and the
   result the model saw.
+- The app works with both formats. In New run, Setup under the Mode picks Code tool or Durable
+  runtime, with one line on what the model does in each. The runtime setup has a hint per picked
+  server and a switch for the servers' instructions, and no namespaces setting. Its Customize…
+  starts from the description the runtime writes for the picked servers, which the app reads from
+  the server. The result limit is empty by default and shows the setup's own limit (6,000 tokens,
+  or none); an empty limit is stored as null. Run again copies the setup, the hints and the switch.
+- A code mode run's chip names its setup ("Code mode · Durable runtime · 5 tools"). Its popover
+  shows the methods, the types and the description the model was given; for the runtime, each
+  connector with its hint and its server's instructions, and the types a connector at a time, as
+  `codemode.describe` returns them.
+- The sample viewer shows a runtime execution in the same parts as a code tool one: the result or
+  the error the model saw, the console output, and the calls it made. The exact tool message, with
+  the runtime's status and execution id, is in a row that opens and has a copy button. An
+  execution that only looks tools up says "search" or "describe" where another says how many tool
+  calls it made. Preference cards and the export's note follow the setup.
+- `POST /api/runs/tool-snapshot` answers with the tool definitions a run with the given
+  `params.tools` would send, without creating the run.
 - MCP tool lists keep each tool's output schema, which code mode turns into the method's result type.
 - The mock tool model writes JavaScript when it is given a Code Mode tool (`code:loop`,
   `code:catch`, `code:fence` and more in the prompt pick the shape). Given the runtime format's
