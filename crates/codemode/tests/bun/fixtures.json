@@ -221,7 +221,7 @@
   },
   {
    "id": "output/unicode",
-   "code": "async ($, v) => await $`printf 'h\\u00E9llo w\\u00F6rld \\u2603 \\u65E5\\u672C\\n'`.text()",
+   "code": "async ($, v) => await $`printf 'h\\303\\251llo w\\303\\266rld \\342\\230\\203 \\346\\227\\245\\346\\234\\254\\n'`.text()",
    "bun": {
     "value": "héllo wörld ☃ 日本\n",
     "stdout": "",
@@ -1769,7 +1769,7 @@
   },
   {
    "id": "buffer/length-of-non-ascii",
-   "code": "async ($, v) => (await $`printf '\\u00E9'`.quiet()).stdout.length",
+   "code": "async ($, v) => (await $`printf '\\303\\251'`.quiet()).stdout.length",
    "bun": {
     "value": 2,
     "stdout": "",

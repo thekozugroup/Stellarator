@@ -15,6 +15,14 @@ import { fileURLToPath } from "node:url";
 import { cases, values } from "./corpus.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+// Bun runs, and `toString()` gives, a case as transpiled: a character that is not ASCII becomes an
+// escape, which in a template's text is part of the command (corpus.mjs says more).
+const corpus = readFileSync(join(here, "corpus.mjs"), "utf8");
+const line = corpus.split("\n").findIndex((l) => /[^\x00-\x7F]/.test(l));
+if (line !== -1) {
+  console.error(`corpus.mjs line ${line + 1} has a character that is not ASCII. Write it as an escape.`);
+  process.exit(1);
+}
 const check = process.argv.includes("--check");
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 const out = [];

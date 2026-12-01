@@ -926,6 +926,12 @@ still running is killed, and a tool call still running is abandoned and recorded
 command line itself runs with `bash -c` (`sh` where there is no bash) in the sample's workspace,
 inside the sandbox, so the shell syntax is bash's, not that of Bun's own shell.
 
+The bash and the programs are the computer's own, so the same script can answer differently on
+two computers. macOS has bash 3.2 and BSD tools; a Linux distribution has bash 5 and GNU tools.
+For example `` $`printf '\u00E9'` `` prints `é` with bash 5 and the six characters `\u00E9` with
+bash 3.2, and `wc -l` pads its number with spaces on macOS. Run a dataset's samples on one kind
+of computer, or in the Docker image.
+
 | Use | Result |
 | --- | --- |
 | `` await $`command` `` | An object with `stdout`, `stderr` (strings) and `exitCode`, and the methods `text()`, `json()`, `bytes()` and `arrayBuffer()`. The command's output is also copied to the script's `stdout` and `stderr` |
@@ -960,7 +966,7 @@ do, per platform.
 | Time | What is left of the script's `timeout_s` |
 | Output a script gets, per stream | 1 MiB: the first and the last half, around `[... N bytes omitted ...]` |
 | File size | 256 MiB: a larger write fails with "File too large" |
-| The sample's folder | 1 GiB: a command that grows it past this is stopped, and its `stderr` ends with `[stopped: the working directory grew past its limit of 1073741824 bytes]` |
+| The sample's folder | 1 GiB, checked twice a second: a command that is still running while the folder is past this and growing is stopped (`exitCode` 137), and its `stderr` ends with `[stopped: the working directory grew past its limit of 1073741824 bytes]`. A command that ends within half a second can leave more; the files stay, and later commands run |
 | Processes, memory per process, processor time, open files | 256, 4 GiB, 240 s, 1024 (the sandbox's defaults) |
 
 ### File helpers
@@ -1121,7 +1127,7 @@ the run starts, pauses the run with the reason.
 | Loops forever | Stopped at `timeout_s`; `error` says so, and `stdout` and `stderr` hold what it wrote before |
 | Waits for something that never comes | The same |
 | Starts background processes and returns | The processes are killed when their command ends; the script's result is returned |
-| Writes a very large file | The write fails at 256 MiB ("File too large"); a folder over 1 GiB stops the command |
+| Writes a very large file | The write fails at 256 MiB ("File too large"); a command still running while the folder is over 1 GiB and growing is stopped |
 | Prints megabytes | A command's output is kept up to 1 MiB per stream; the model gets the budget's share of it, cut in the middle |
 | Reads `/etc/passwd` | Linux: "Permission denied". macOS: the file is readable and holds system accounts only. `read("/etc/passwd")` throws: the path is outside the workspace |
 | Reads the home folder | "Permission denied". `~` in a command is the sample's own empty `home` folder |
@@ -1130,7 +1136,8 @@ the run starts, pauses the run with the reason.
 | Reads through a template's link that points outside | "Permission denied" for a command; `read` throws: the path is outside the workspace |
 | Allocates without end | Stopped at `memory_limit_mb`; the context goes on |
 
-`crates/engine/tests/repl.rs` runs each of these.
+`crates/engine/tests/repl.rs` runs each of these except the folder's limit of 1 GiB, which
+`crates/shell` tests with a smaller limit.
 
 ### The trace and the counts
 
@@ -1201,9 +1208,10 @@ names, and the result fields above.
 
 `crates/codemode/tests/bun` holds a corpus of 165 uses of `$` and what Bun 1.4.5 returns, throws
 and prints for each (`fixtures.json`, written by `generate.mjs`). The cases use commands that Bun's
-own shell and bash run the same way. A test (`crates/engine/tests/repl_bun.rs`) runs the same
-source in a sample's REPL and compares the returned value or the error (its name, message, exit
-code, `stdout` and `stderr`) and what was printed, byte for byte.
+own shell and bash run the same way, on Linux and on macOS. A test
+(`crates/engine/tests/repl_bun.rs`) runs the same source in a sample's REPL and compares the
+returned value or the error (its name, message, exit code, `stdout` and `stderr`) and what was
+printed, byte for byte. CI runs it on Linux (bash 5) and on macOS (bash 3.2).
 
 | | Cases |
 | --- | --- |
@@ -1225,7 +1233,10 @@ the test fails on a difference that is not listed and on a listed case that matc
 
 What the comparison does not cover: Bun's own shell (its built-in commands, its parser, redirection
 to and from JavaScript objects such as `Response` and `Buffer`), which the REPL does not have; and
-Claude Code's `$`, which is not public beyond the page's example.
+Claude Code's `$`, which is not public beyond the page's example. It also does not cover a
+character that is not ASCII written in a command's own text (`` $`echo 'é'` ``): Bun transpiles a
+script and runs it with the character as an escape, so the corpus is ASCII, and
+`crates/engine/tests/repl.rs` checks that such a command reaches bash as written.
 
 ## Tools run for real
 

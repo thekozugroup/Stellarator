@@ -41,8 +41,18 @@ Pinned in `package.json` and `package-lock.json`; `fixtures.json` repeats it und
 
 The commands are ones that Bun's own shell and bash run the same way (`printf`, `sh -c`, `cat`,
 pipes, redirection to a file): in Stellarator the command line goes to `bash -c`, so a case that
-depended on Bun's shell parser would compare the two shells, not the two `$`. A case reads `stdout`
-and `stderr` with `.toString()`, which Bun's Buffers and Stellarator's strings both have.
+depended on Bun's shell parser would compare the two shells, not the two `$`. They are also ones
+that bash 5 with GNU tools (Linux) and bash 3.2 with BSD tools (macOS) run the same way: CI runs
+the test on both. A case reads `stdout` and `stderr` with `.toString()`, which Bun's Buffers and
+Stellarator's strings both have.
+
+`corpus.mjs` is ASCII, and `generate.mjs` refuses it otherwise. Bun transpiles a module before it
+runs it and writes a character that is not ASCII as an escape. In a template's text the escape is
+part of the command: `` $`printf 'é'` `` runs as `` $`printf '\u00E9'` ``, which GNU printf and
+bash 5 print as `é` and bash 3.2 prints as six characters. So a command that needs such bytes
+writes them as octal escapes for `printf` (`'\303\251'`), and a JavaScript string writes its own
+escapes (`"\xE9"`). `fixtures.json` holds each case as Bun ran it (`toString()` of the function).
+A command with such a character in its own text is checked in `crates/engine/tests/repl.rs`.
 
 ## Write the fixtures again
 

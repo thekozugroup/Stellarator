@@ -7,6 +7,12 @@
 // run the same way (`printf`, `sh -c`, `cat`, `true`, `false`, pipes, `&&`, redirection to a
 // file), since in Stellarator the command line goes to bash. A case reads `stdout` and `stderr`
 // with `.toString()`: Bun gives Buffers there and Stellarator strings, and both have it.
+//
+// This file is ASCII, and generate.mjs refuses it otherwise. Bun transpiles a module before it
+// runs it, and writes a character that is not ASCII as an escape: in a template's text the
+// command would then hold `\u00E9`, six characters that GNU printf and bash 5 read as one and the
+// bash 3.2 of macOS prints as they are. So a command that needs such bytes writes them as octal
+// escapes for printf, and a JavaScript string writes its own escapes.
 
 // Values several cases interpolate, given to each case as its second argument.
 export const values = {
@@ -64,7 +70,8 @@ export const cases = {
     return [String(o.stdout), `${o.stdout}`, o.stdout.toString()];
   },
   "output/large": async ($, v) => (await $`sh -c 'i=0; while [ $i -lt 2000 ]; do echo 0123456789; i=$((i+1)); done'`.text()).length,
-  "output/unicode": async ($, v) => await $`printf 'héllo wörld ☃ 日本\n'`.text(),
+  // The UTF-8 bytes of "h(e acute)llo w(o umlaut)rld (snowman) (two kanji)", read as text.
+  "output/unicode": async ($, v) => await $`printf 'h\303\251llo w\303\266rld \342\230\203 \346\227\245\346\234\254\n'`.text(),
   "output/promise-all": async ($, v) => (await Promise.all([$`echo 1`.text(), $`echo 2`.text(), $`echo 3`.text()])).join(""),
   "output/then-chain": async ($, v) => await $`echo chained`.quiet().then((o) => o.stdout.toString().trim().toUpperCase()),
   "output/finally": async ($, v) => {
@@ -286,7 +293,7 @@ echo b`.text(),
   "interp/injection-variable": async ($, v) => await $`FOO=secret sh -c 'printf "%s|" "$@"' sh ${"$FOO"} ${"${FOO}"}`.text(),
   "interp/quotes": async ($, v) => await $`printf '%s|' ${"'"} ${'"'} ${"'\"'"} ${'a"b\'c'}`.text(),
   "interp/backslashes": async ($, v) => await $`printf '%s|' ${"trail\\"} ${"\\"} ${"a\\nb"}`.text(),
-  "interp/unicode": async ($, v) => await $`printf '%s|' ${"héllo wörld ☃"} ${"日本語"} ${"😀"}`.text(),
+  "interp/unicode": async ($, v) => await $`printf '%s|' ${"h\xE9llo w\xF6rld \u2603"} ${"\u65E5\u672C\u8A9E"} ${"\uD83D\uDE00"}`.text(),
   "interp/long": async ($, v) => (await $`printf '%s' ${"x".repeat(50000)}`.text()).length,
   "interp/adjacent-text": async ($, v) => await $`printf '%s|' pre-${v.s}-post`.text(),
   "interp/two-adjacent": async ($, v) => await $`printf '%s|' ${"a b"}${"c d"}`.text(),
@@ -403,7 +410,7 @@ echo b`.text(),
 
   // ---------------------------------------------------------------- $.escape
   "escape/documented": async ($, v) => $.escape('$(foo) `bar` "baz"'),
-  "escape/plain": async ($, v) => [$.escape("plain"), $.escape("path/to/file.txt"), $.escape("a-b_c.d"), $.escape("é"), $.escape("日本")],
+  "escape/plain": async ($, v) => [$.escape("plain"), $.escape("path/to/file.txt"), $.escape("a-b_c.d"), $.escape("\xE9"), $.escape("\u65E5\u672C")],
   "escape/quoted": async ($, v) => [$.escape("a b"), $.escape("it's"), $.escape(""), $.escape("a\nb"), $.escape("*?[x]"), $.escape("~"), $.escape("a;b|c&d"), $.escape("x>y<z"), $.escape("#c"), $.escape("{a,b}"), $.escape("a=b"), $.escape("a,b"), $.escape("(a)")],
   "escape/escaped": async ($, v) => [$.escape('a"b'), $.escape("a$b"), $.escape("a\\b"), $.escape("a`b"), $.escape("\\"), $.escape("a'b\"c")],
   "escape/digits": async ($, v) => [$.escape("abc1"), $.escape("42"), $.escape("v1.2.3")],
@@ -427,7 +434,8 @@ echo b`.text(),
   // ---------------------------------------------------------------- where Bun's values are Buffers
   "buffer/typeof-stdout": async ($, v) => typeof (await $`echo x`.quiet()).stdout,
   "buffer/json-of-output": async ($, v) => JSON.stringify(await $`echo x`.quiet()),
-  "buffer/length-of-non-ascii": async ($, v) => (await $`printf 'é'`.quiet()).stdout.length,
+  // One character in two bytes (e acute).
+  "buffer/length-of-non-ascii": async ($, v) => (await $`printf '\303\251'`.quiet()).stdout.length,
   "buffer/text-with-encoding": async ($, v) => (await $`echo hi`.quiet()).text("base64"),
   "buffer/bytes-that-are-not-text": async ($, v) => Array.from((await $`printf '\377\376ok'`.quiet()).bytes()),
 

@@ -431,6 +431,8 @@ async fn commands_stay_in_the_sandbox_and_the_host_name_stays_out_of_the_data() 
         format!("const r = await $`echo x > {}/written.txt`.nothrow().quiet();\nlet helper;\ntry {{ await write('../escape.txt', 'x') }} catch (e) {{ helper = e.message }}\n({{ exitCode: r.exitCode, helper }})", outside.path().display()),
         // 7: what a command sees of itself.
         "(await $`pwd; echo $HOME; whoami 2>&1; echo $USER`.nothrow().text()).trim().split('\\n')".to_string(),
+        // 8: text that is not ASCII, in the command line, in a value, in a file and in the output.
+        "const word = 'wörld ☃';\nconst out = await $`echo 'héllo' ${word} 日本 | tee u.txt`.text();\n({ out, file: await read('u.txt'), listed: (await $`cat u.txt`.quiet()).stdout })".to_string(),
     ];
     let refs: Vec<&str> = scripts.iter().map(String::as_str).collect();
     let all = run_scripts(&e, json!({"format": "repl", "workspace_template": path_text(template.path())}), &refs).await;
@@ -504,6 +506,11 @@ async fn commands_stay_in_the_sandbox_and_the_host_name_stays_out_of_the_data() 
     let lines: Vec<&str> = r.as_array().unwrap().iter().map(|l| s(l)).collect();
     assert!(lines[0].ends_with("/workspace") && lines[1].ends_with("/home") && lines[0].contains("stellarator"), "{lines:?}");
     assert_eq!(lines.last().copied(), Some("user"));
+
+    // Text that is not ASCII reaches bash and comes back as it was written.
+    let text = "héllo wörld ☃ 日本\n";
+    assert_eq!(result(8), json!({"out": text, "file": text, "listed": text}));
+    assert_eq!(all[8]["trace"][1]["code"]["calls"][0]["arguments"]["command"], "echo 'héllo' \"wörld ☃\" 日本 | tee u.txt");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

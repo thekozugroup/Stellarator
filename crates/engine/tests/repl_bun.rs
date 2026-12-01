@@ -98,6 +98,12 @@ async fn the_dollar_of_the_repl_answers_as_buns_does() {
     }
     let cases: Vec<&Value> =
         fixtures["cases"].as_array().unwrap().iter().filter(|c| only.as_deref().is_none_or(|o| c["id"].as_str().unwrap().contains(o))).collect();
+    // A case's source is ASCII (corpus.mjs says why): what it runs is what it reads as.
+    for case in &cases {
+        if !case["code"].as_str().unwrap().is_ascii() {
+            failures.push(format!("{}: its code has a character that is not ASCII; write it as an escape in corpus.mjs", case["id"]));
+        }
+    }
     let (run, values) = (&run, &fixtures["values"]);
     let results: Vec<(String, Value, Value)> = futures::stream::iter(cases.iter().map(|case| async move {
         let ours = run_case(run, case["code"].as_str().unwrap(), values).await;
