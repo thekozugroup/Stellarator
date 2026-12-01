@@ -430,10 +430,20 @@ async fn commands_stay_in_the_sandbox_and_the_host_name_stays_out_of_the_data() 
         assert!(!leaked, "the host name {short} is in the stored trace: {stored}");
     }
 
-    // /etc/passwd and the home folder are not readable; the file helper refuses the path.
+    // The home folder is not readable, and the file helper refuses a path outside the workspace.
     let r = result(1);
-    assert!(r["passwd"].as_i64().unwrap() != 0 && r["passwdOut"] == "" && r["home"].as_i64().unwrap() != 0 && r["homeOut"] == "", "{r}");
+    assert!(r["home"].as_i64().unwrap() != 0 && r["homeOut"] == "", "{r}");
     assert_eq!(r["helper"], "/etc/passwd is outside the workspace");
+    if cfg!(target_os = "macos") {
+        // macOS keeps system accounts only in /etc/passwd, and its sandbox lets a command read
+        // the file: the user who runs Stellarator is not in it.
+        let user = std::env::var("USER").unwrap_or_default();
+        let listed = s(&r["passwdOut"]).lines().any(|line| !user.is_empty() && line.starts_with(&format!("{user}:")));
+        assert!(!listed, "{r}");
+    } else {
+        // Linux: /etc/passwd holds the user's name and is not readable.
+        assert!(r["passwd"].as_i64().unwrap() != 0 && r["passwdOut"] == "", "{r}");
+    }
 
     // The link is copied as a link; neither a command nor a helper reads through it.
     let r = result(2);

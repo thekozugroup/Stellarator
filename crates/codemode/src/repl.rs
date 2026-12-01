@@ -103,20 +103,37 @@ fn seconds(s: f64) -> String {
     }
 }
 
+/// A count as a model reads it: `24,000`.
+fn grouped(n: i64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// The default description of the `REPL` tool for a run: Stellarator's text. It states only what
 /// the run's scripts have: a part that is off is not mentioned. `{{tools}}` stands for the
 /// declarations of the MCP tools.
 pub fn repl_description(options: &CodeModeOptions, has_tools: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
-    parts.push(
+    let cut = match options.result_budget() {
+        Some((chars, _)) => format!(" A `result`, `stdout` or `stderr` longer than {} characters is cut in the middle.", grouped(chars)),
+        None => String::new(),
+    };
+    parts.push(format!(
         "Run JavaScript in a REPL.\n\n\
          `code` is a script. It may use `await` at the top level. When its last statement is an expression, the value of \
          that expression is the result, and promises in it are awaited. Do not use `return` at the top level. Variables, \
          functions and classes declared at the top level stay defined for the next script of this conversation.\n\n\
          The answer is JSON: `result` (left out when the script has none), `stdout` and `stderr` (what the script wrote with \
-         `console.log` and `console.error`), `toolsUsed`, and `error` when the script failed or was stopped."
-            .to_string(),
-    );
+         `console.log` and `console.error`), `toolsUsed`, and, when the script failed or was stopped, `error` in place of \
+         `result`.{cut}"
+    ));
     if options.shell {
         let network = if options.network { "Commands can use the network." } else { "Commands have no network." };
         parts.push(format!(
@@ -1232,7 +1249,7 @@ mod tests {
     fn the_description_states_what_the_run_has() {
         let all: CodeModeOptions = serde_json::from_value(json!({"format": "repl"})).unwrap();
         let text = repl_description(&all, true);
-        for part in ["Shell: $`command`", "`await read(path)`", "`await write(path, text)`", "`await edit(path, oldText, newText)`", "{{tools}}", "Commands have no network.", "It starts empty.", "stopped after 60 seconds"] {
+        for part in ["Shell: $`command`", "`await read(path)`", "`await write(path, text)`", "`await edit(path, oldText, newText)`", "{{tools}}", "Commands have no network.", "It starts empty.", "stopped after 60 seconds", "`error` in place of `result`. A `result`, `stdout` or `stderr` longer than 24,000 characters is cut in the middle."] {
             assert!(text.contains(part), "{part}: {text}");
         }
         let bare: CodeModeOptions = serde_json::from_value(json!({
@@ -1243,8 +1260,12 @@ mod tests {
         }
         assert!(text.contains("`await read(path)`") && text.contains("The file helpers cannot leave it.") && text.contains("after 2.5 seconds"));
         let net: CodeModeOptions = serde_json::from_value(json!({
-            "format": "repl", "network": true, "workspace_template": "/srv/demo", "helpers": {"read": false, "write": false, "edit": false}})).unwrap();
+            "format": "repl", "network": true, "workspace_template": "/srv/demo", "helpers": {"read": false, "write": false, "edit": false},
+            "max_result_tokens": 0})).unwrap();
         let text = repl_description(&net, false);
         assert!(text.contains("Commands can use the network.") && text.contains("It starts as a copy of a project folder.") && !text.contains("Files,"));
+        // No budget: nothing is cut, so nothing says so.
+        assert!(!text.contains("is cut") && text.contains("`error` in place of `result`.\n\n"), "{text}");
+        assert_eq!((grouped(999), grouped(24000), grouped(1234567)), ("999".to_string(), "24,000".to_string(), "1,234,567".to_string()));
     }
 }

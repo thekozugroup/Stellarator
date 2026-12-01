@@ -17,9 +17,14 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libgtk-4-dev clang llvm curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && rustup target add wasm32-unknown-unknown
+# The nsh release to install. It must satisfy "nsh" in app/nsh.json; without it the script
+# fetches the newest. Keep it equal to NSH_VERSION in .github/workflows/nsh.yml.
+ARG NSH_VERSION=v0.6.1
+# Downloaded first, with retries: `curl | sh` would run an empty script if the download failed.
 RUN --mount=type=secret,id=ca,required=false \
     if [ -f /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca CURL_CA_BUNDLE=/run/secrets/ca; fi; \
-    curl -fsSL https://nsh.dev/install.sh | sh \
+    curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors https://nsh.dev/install.sh -o /tmp/nsh-install.sh \
+ && NSH_VERSION="$NSH_VERSION" sh /tmp/nsh-install.sh \
  && /root/.local/bin/nsh --version
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./

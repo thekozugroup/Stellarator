@@ -276,9 +276,10 @@ if (config.methods.length > 0) {
 }
 
 // ------------------------------------------------------------------ $
-// What a command's promise needs to mark its output as captured (see settle, below).
+// What a command's promise needs to mark its output as captured (see settle, below), and what
+// the REPL knows of a failed command's error: {command, echoed}.
 let captureOutput = () => {};
-let isShellError = () => false;
+let failedCommand = () => undefined;
 if (config.shell) {
   /** A value as bash reads one word: as it is when it has no special character, else in double quotes. */
   const RESERVED = ["if", "then", "else", "elif", "fi", "case", "esac", "for", "select", "while", "until", "do", "done", "in", "function", "time", "coproc"];
@@ -401,8 +402,8 @@ if (config.shell) {
       return this.bytes().buffer;
     }
   }
-  /** Whether a failed command's output reached the script's stdout and stderr. */
-  const echoed = new WeakMap();
+  /** A failed command's error: its command line, and whether its output reached the script's stdout and stderr. */
+  const failures = new WeakMap();
   class ShellError extends Error {
     constructor(output) {
       super(output ? `Failed with exit code ${output.exitCode}` : "");
@@ -426,7 +427,7 @@ if (config.shell) {
       return this.bytes().buffer;
     }
   }
-  isShellError = (error) => error instanceof ShellError && typeof error.stderr === "string" && echoed.get(error) === false;
+  failedCommand = (error) => (error instanceof ShellError ? failures.get(error) : undefined);
 
   const defaults = { throws: true, cwd: undefined, env: undefined };
   const envOf = (vars) => {
@@ -531,7 +532,7 @@ if (config.shell) {
       }
       if (state.throws && output.exitCode !== 0) {
         const error = new ShellError(output);
-        echoed.set(error, !state.quiet);
+        failures.set(error, { command, echoed: !state.quiet });
         state.reject(error);
       } else {
         state.resolve(output);
@@ -613,8 +614,13 @@ const describeThrown = (thrown) => {
   let text = show(thrown);
   const line = lineOf(thrown);
   if (line !== null) text += ` (line ${line})`;
-  // A failed command whose output the script captured: the reason is in its stderr.
-  if (isShellError(thrown) && thrown.stderr.trim() !== "") text += `\n${thrown.stderr.trimEnd()}`;
+  // A failed command: which one, and, when the script captured its output, its stderr (the
+  // reason is there, and nothing else shows it).
+  const failed = failedCommand(thrown);
+  if (failed) {
+    text += `: ${failed.command.length > 200 ? `${failed.command.slice(0, 200)}...` : failed.command}`;
+    if (!failed.echoed && typeof thrown.stderr === "string" && thrown.stderr.trim() !== "") text += `\n${thrown.stderr.trimEnd()}`;
+  }
   return { text, memory: thrown.message === "out of memory" };
 };
 

@@ -6,6 +6,12 @@
 # commands inside the sandbox that try to break each rule. Linux (Landlock and seccomp) runs with
 # the workspace's tests on ubuntu-latest; macOS (Seatbelt) and Windows (no sandbox: commands are
 # refused, the file helpers work) have the job below.
+#
+# Runs in the repl format use that sandbox. Their tests (crates/engine/tests/repl.rs, and
+# repl_bun.rs, which compares the REPL's `$` with Bun's) run on all three systems: with the
+# workspace's tests on Linux, and in the job below on macOS and Windows. A test that runs
+# commands prints `SKIPPED <test>: ...` where the system has no sandbox (Windows) and runs
+# everywhere else. Whether the sandbox works inside the Docker image is docker.yml's.
 
 name: CI
 
@@ -56,12 +62,20 @@ jobs:
         working-directory: tests/contract
         env:
           STELLARATOR_START: rust
-        run: uv run --locked pytest -m "not v1"
+        run: uv run --locked pytest -m "not v1" -rs
+
+      # The same server with the operator's opt-in: runs in the repl format with a shell.
+      - name: Contract tests of the repl format with the shell allowed
+        working-directory: tests/contract
+        env:
+          STELLARATOR_START: rust
+          STELLARATOR_ALLOW_SHELL: "1"
+        run: uv run --locked pytest -m "not v1" -rs test_repl.py
 
   shell-sandbox:
     name: Shell sandbox (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -89,3 +103,12 @@ jobs:
       - name: Shell sandbox report
         if: always()
         run: cargo test -p stellarator-shell --locked ${{ matrix.report }} -- --nocapture
+
+      # Runs in the repl format: scripts in a sample's JavaScript context (no command runs here).
+      - name: REPL sandbox (crates/codemode)
+        run: cargo test -p stellarator-codemode --locked --test repl
+
+      # The same end to end, with real commands where this system has a sandbox. On Windows the
+      # tests that run commands print SKIPPED and why; the others run.
+      - name: REPL runs (crates/engine)
+        run: cargo test -p stellarator-engine --locked --test repl --test repl_bun -- --nocapture

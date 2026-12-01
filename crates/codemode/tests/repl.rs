@@ -324,11 +324,13 @@ async fn shell_commands_follow_buns_api() {
     let (v, e) = run(&s, &host, "let caught; try { await $`fail 3` } catch (e) { caught = e }\n[caught.name, caught.message, caught.exitCode, caught.stdout, caught.stderr, caught instanceof Error, caught instanceof $.ShellError]").await;
     assert_eq!(v["result"], json!(["ShellError", "Failed with exit code 3", 3, "partial\n", "fake: it failed\n", true, true]));
     assert_eq!(e.detail.unwrap().calls[0].is_error, true);
-    // Uncaught: the error. A captured command's stderr follows it, since nothing else shows it.
+    // Uncaught: the error and its command. A captured command's stderr follows, since nothing else shows it.
     let v = run(&s, &host, "await $`fail 2`.text()").await.0;
-    assert_eq!((v["error"].clone(), v["stderr"].clone()), (json!("ShellError: Failed with exit code 2\nfake: it failed"), json!("")));
+    assert_eq!((v["error"].clone(), v["stderr"].clone()), (json!("ShellError: Failed with exit code 2: fail 2\nfake: it failed"), json!("")));
     let v = run(&s, &host, "await $`fail 2`").await.0;
-    assert_eq!((v["error"].clone(), v["stderr"].clone(), v["stdout"].clone()), (json!("ShellError: Failed with exit code 2"), json!("fake: it failed\n"), json!("partial\n")));
+    assert_eq!((v["error"].clone(), v["stderr"].clone(), v["stdout"].clone()), (json!("ShellError: Failed with exit code 2: fail 2"), json!("fake: it failed\n"), json!("partial\n")));
+    // The error a script catches keeps Bun's message.
+    assert_eq!(run(&s, &host, "await $`fail 2`.quiet().catch((e) => e.message)").await.0["result"], "Failed with exit code 2");
     // nothrow, throws, and the defaults on `$`.
     assert_eq!(run(&s, &host, "(await $`fail 4`.nothrow().quiet()).exitCode").await.0["result"], 4);
     assert_eq!(run(&s, &host, "(await $`fail 4`.throws(false).quiet()).exitCode").await.0["result"], 4);
