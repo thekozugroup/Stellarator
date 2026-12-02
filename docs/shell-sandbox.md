@@ -114,7 +114,7 @@ the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens o
 | Stellarator's environment, and other processes' environments and command lines, are not readable | yes: `/proc/<pid>/environ` is never readable; command lines only with `show_processes` | **no**: the kernel answers them for any process of the user, whatever the profile says ([What is not enforced](#what-is-not-enforced)) | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
 | A timeout kills every process of the command | process group and every session the command started | process group, session, and every process under the command's profile, each with its process group ([After a command](#after-a-command)) | |
-| Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`), and the rest at once by the reaper, a helper process started with the first command; where the reaper was killed too, when the next Stellarator opens the base | when the next Stellarator opens the base | |
+| Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`), and the rest at once by the reaper, a helper process started with the first command (not in the AppImage); where there is no reaper or it was killed too, when the next Stellarator opens the base | when the next Stellarator opens the base | |
 | Processor time per process | `RLIMIT_CPU` | `RLIMIT_CPU` | |
 | Memory per process | `RLIMIT_DATA`: the allocation fails. Shared anonymous memory, memfd files and mappings that grow down like a stack, which it does not count, are refused, `/dev/zero` is read-only, and the stack's limit cannot be raised. Memory had another way (part of the stack moved with `mremap`) is checked twice a second: the command is stopped | checked twice a second: the command is stopped | |
 | Number of processes per command | supervisor: starting one more fails. Starts it allowed that the kernel has not made yet count, and a new process stands for one start at most | checked twice a second: the command is stopped | |
@@ -208,7 +208,7 @@ These hold on every platform:
   until its timeout.
 - **Stellarator itself can die** (killed, out of memory, a panic in a release build, a forced
   quit) without killing what a command started. On Linux the reaper kills what is left at once.
-  On macOS, and on Linux where the reaper was killed too, what is left runs until the next
+  On macOS, in the AppImage, and on Linux where the reaper was killed too, what is left runs until the next
   Stellarator opens the same base, or the computer restarts: see
   [If Stellarator dies](#if-stellarator-dies). With `network: true` it keeps its network access
   meanwhile.
@@ -273,6 +273,9 @@ Linux:
   `ps`, started with the first command in its own session. It holds only a socket to Stellarator,
   waits for Stellarator to end, then sweeps the bases its commands ran in and exits. A process of
   a program that links this crate checks, before its `main`, whether it was started as the reaper.
+  The AppImage does not start it: its program is on the AppImage's mount, which goes away when
+  Stellarator ends, so the reaper could not load the code it sweeps with. There the next
+  Stellarator that opens the base sweeps it.
 - **`kernel.yama.ptrace_scope`.** The supervisor reads the path that a `chmod` names from the
   caller's memory, which this setting can forbid. With 2 or 3, `chmod`, `chown` and `touch -d` by
   path fail inside the workspace too. With 1 (Ubuntu's default) they fail only for a process whose
@@ -550,7 +553,7 @@ command's processes are not in a cgroup or a PID namespace that the kernel would
 | | Linux | macOS |
 | --- | --- | --- |
 | At once | The shell (the command's first process) gets SIGKILL: `PR_SET_PDEATHSIG`, set before it starts. The reaper, which the first command started (this program again, in a session of its own, holding only a socket to Stellarator), sees Stellarator end and opens each base its commands ran in as the next Stellarator would (the last row): the processes left are killed and the folders deleted. | Nothing: macOS has no such signal. |
-| Meanwhile (Linux: where the reaper was killed too) | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot: the slot is not given to a sample while one is found (the row below). |
+| Meanwhile (Linux: in the AppImage, or where the reaper was killed too) | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot: the slot is not given to a sample while one is found (the row below). |
 | When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in one of the slot's `.sessions` files during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark, with its process group, until none has been seen for 100 ms: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. When processes are still found after 2 seconds, the slot is skipped and the next free one taken. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
 
 A session in the files is taken as the command's while its first process is still the one noted

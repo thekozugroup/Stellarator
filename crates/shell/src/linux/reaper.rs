@@ -48,6 +48,9 @@ fn watched() -> Option<&'static Mutex<Watched>> {
 fn start() -> Option<OwnedFd> {
     // Kept in the program: the hook below is in this file, which the linker then keeps.
     std::hint::black_box(&HOOK);
+    if in_appimage() {
+        return None;
+    }
     let mut ends = [0; 2];
     // SAFETY: socketpair fills the two-element array. A socket rather than a pipe: a write after
     // the helper ended fails without SIGPIPE (MSG_NOSIGNAL).
@@ -77,6 +80,17 @@ fn start() -> Option<OwnedFd> {
     // Not waited for: it ends after this process.
     command.spawn().ok()?;
     Some(ours)
+}
+
+/// Whether this program runs from an AppImage's mount. The AppImage runtime unmounts it once no
+/// process holds the pipe it gave the program, and the helper does not hold it (it closes what it
+/// inherits): when Stellarator ends, the helper could no longer load the code that sweeps, and
+/// would die of SIGBUS. There the next Stellarator that opens the base sweeps it, as without the
+/// helper.
+fn in_appimage() -> bool {
+    let Some(appdir) = std::env::var_os("APPDIR").map(PathBuf::from) else { return false };
+    // An empty or relative value names no mount (and every path starts with the empty one).
+    appdir.is_absolute() && appdir != Path::new("/") && std::fs::read_link("/proc/self/exe").is_ok_and(|exe| exe.starts_with(&appdir))
 }
 
 /// Has the helper sweep `base` when this process ends. Best effort: without the helper, the next
