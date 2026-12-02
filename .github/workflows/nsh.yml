@@ -20,6 +20,7 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "THIRD-PARTY-NOTICES.md"
       - ".github/workflows/nsh.yml"
   workflow_dispatch:
 
@@ -97,6 +98,10 @@ jobs:
           nsh package --target macos
           echo "nsh package took $(( $(date +%s) - start )) s"
           ls -la .nsh/out
+
+      # Every crate of the runner nsh generated is in THIRD-PARTY-NOTICES.md (tools/notices).
+      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
+        run: python3 tools/notices/notices.py --verify-runner app/.nsh/rust --target x86_64-apple-darwin
 
       - name: Icon post-process, signature and DMG
         env:
@@ -224,6 +229,11 @@ jobs:
           echo "nsh package took $(( $(date +%s) - start )) s"
           ls -la .nsh/out .nsh/out/Stellarator
 
+      # Every crate of the runner nsh generated is in THIRD-PARTY-NOTICES.md (tools/notices).
+      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
+        shell: bash
+        run: python tools/notices/notices.py --verify-runner app/.nsh/rust --target x86_64-pc-windows-msvc
+
       - name: Run (empty data folder, then seeded)
         shell: pwsh
         run: |
@@ -281,6 +291,10 @@ jobs:
           nsh package --target linux
           echo "nsh package took $(( $(date +%s) - start )) s"
           ls -la .nsh/out .nsh/out/Stellarator
+
+      # Every crate of the runner nsh generated is in THIRD-PARTY-NOTICES.md (tools/notices).
+      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
+        run: python3 tools/notices/notices.py --verify-runner app/.nsh/rust --target x86_64-unknown-linux-gnu
 
       - name: Run (empty, seeded light, seeded dark)
         run: |
@@ -356,6 +370,10 @@ jobs:
           for f in .nsh/out/Stellarator/*.wasm; do
             echo "$f: $(wc -c < "$f") bytes, $(gzip -9c "$f" | wc -c) gzipped"
           done
+
+      # Every crate of the runner nsh generated is in THIRD-PARTY-NOTICES.md (tools/notices).
+      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
+        run: python3 tools/notices/notices.py --verify-runner app/.nsh/rust --target wasm32-unknown-unknown
 
       - uses: actions/upload-artifact@v7
         if: always()

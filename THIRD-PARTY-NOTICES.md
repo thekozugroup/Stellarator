@@ -21,8 +21,8 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 
 | Artifact | Binary | Cargo packages it is built from | Target | Third-party Cargo packages |
 | --- | --- | --- | --- | --- |
-| Docker image (amd64) | `stellarator-server`, `stellarator-mock` | `stellarator-server`, `stellarator-mock` | `x86_64-unknown-linux-gnu` | 252 |
-| Docker image (arm64) | `stellarator-server`, `stellarator-mock` | `stellarator-server`, `stellarator-mock` | `aarch64-unknown-linux-gnu` | 251 |
+| Docker image (amd64) | the two binaries in the image | `stellarator-server`, `stellarator-mock` | `x86_64-unknown-linux-gnu` | 252 |
+| Docker image (arm64) | the two binaries in the image | `stellarator-server`, `stellarator-mock` | `aarch64-unknown-linux-gnu` | 251 |
 | macOS app (Apple Silicon) | the app's executable in the `.dmg` | `stellarator-runner` | `aarch64-apple-darwin` | 425 |
 | macOS app (Intel) | the app's executable in the `.dmg` | `stellarator-runner` | `x86_64-apple-darwin` | 426 |
 | Windows app | the app's executable in the `-setup.exe` and the `.msi` | `stellarator-runner` | `x86_64-pc-windows-msvc` | 434 |
@@ -6095,7 +6095,6 @@ Used by: zstd 0.13.5, zstd 0.14.4, zstd-safe 7.4.1, zstd-safe 8.3.0, zstd-sys 2.
 ````text
 BSD 3-Clause License
 
-
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
 
@@ -6169,7 +6168,6 @@ Used by: zstd-sys 2.1.3+zstd.1.5.7, zstd (in the AppImage runtime)
 BSD License
 
 For Zstandard software
-
 
 Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -6677,7 +6675,6 @@ Short version for non-lawyers:
 
 `io-lifetimes` is triple-licensed under Apache 2.0 with the LLVM Exception,
 Apache 2.0, and MIT terms.
-
 
 Longer version:
 
@@ -7845,7 +7842,6 @@ Used by: aho-corasick 1.1.5, async-compression 0.4.52, base64 0.22.1, base64 0.2
 ````text
 The MIT License (MIT)
 
-
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -7914,7 +7910,6 @@ Used by: atoi 2.0.0, atomic\_refcell 0.1.14, axum-core 0.5.6, block2 0.6.2, core
 
 ````text
 MIT License
-
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -8066,7 +8061,6 @@ Used by: fancy-regex 0.16.2, fancy-regex 0.20.2, two-face 0.4.5
 
 ````text
 The MIT License
-
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -8488,7 +8482,6 @@ Used by: rustybuzz 0.20.1, windows 0.62.2, windows-collections 0.3.2, windows-co
 
 ````text
     MIT License
-
 
     Permission is hereby granted, free of charge, to any person obtaining a copy
     of this software and associated documentation files (the "Software"), to deal
@@ -9159,7 +9152,6 @@ license. These licenses are reproduced at the bottom of this file.
 SPDX-License-Identifier: Apache-2.0 OR ISC
 ```
 
-
 ================================================================================
 BoringSSL
 ================================================================================
@@ -9277,7 +9269,6 @@ https://creativecommons.org/public-domain/cc0
 
 Code from sources and by authors listed in comments on top of the respective files.
 
-
 ================================================================================
 Third-Party Libraries (NOT compiled into libcrypto/libssl)
 ================================================================================
@@ -9312,7 +9303,6 @@ See third_party/wycheproof_testvectors/LICENSE.
 ```
 SPDX-License-Identifier: Apache-2.0
 ```
-
 
 ================================================================================
 Full License Texts
@@ -9367,7 +9357,6 @@ END OF TERMS AND CONDITIONS
 APPENDIX: How to apply the Apache License to your work.
 
 To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets "[]" replaced with your own identifying information. (Don't include the brackets!) The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives.
-
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -10090,7 +10079,6 @@ This contains complete copies of the licensing terms for the feature-dependent c
 
 ## Go License
 
-
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
 met:
@@ -10317,7 +10305,6 @@ recommend that a file or class name and description of purpose be included on
 the same “printed page” as the copyright notice for easier identification within
 third-party archives.
 
-
     Licensed under the Apache License, Version 2.0 (the "License");
     you may not use this file except in compliance with the License.
     You may obtain a copy of the License at
@@ -10371,7 +10358,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## fpconv License
 
 The MIT License
-
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -12038,7 +12024,6 @@ UNICODE LICENSE V3
 
 COPYRIGHT AND PERMISSION NOTICE
 
-
 NOTICE TO USER: Carefully read the following legal agreement. BY
 DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
 SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
@@ -12153,7 +12138,6 @@ Used by: unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-properties 
 UNICODE LICENSE V3
 
 COPYRIGHT AND PERMISSION NOTICE
-
 
 NOTICE TO USER: Carefully read the following legal agreement. BY
 DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR

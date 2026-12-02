@@ -1,7 +1,7 @@
 #!/bin/bash
 # The .deb of the nsh app: the packaged app (nsh package --target linux) under /usr/lib/stellarator,
-# `stellarator` on the PATH, the desktop file, the icons and the AppStream metainfo
-# (store/linux/). The dependencies are what the executable links (dpkg-shlibdeps): GTK 4.14 or
+# `stellarator` on the PATH, the desktop file, the icons, the AppStream metainfo (store/linux/), and
+# in /usr/share/doc/stellarator the license (`copyright`) and THIRD-PARTY-NOTICES.md. The dependencies are what the executable links (dpkg-shlibdeps): GTK 4.14 or
 # later, so Ubuntu 24.04 or Debian 13 and newer.
 #
 #   app/packaging/linux/build-deb.sh <app dir (.nsh/out/Stellarator)> <version> <out .deb>
@@ -19,6 +19,9 @@ rm -f "$root/usr/lib/stellarator/$id.desktop" "$root/usr/lib/stellarator/$id.png
 ln -s ../lib/stellarator/Stellarator "$root/usr/bin/stellarator"
 cp "$here/$id.desktop" "$root/usr/share/applications/"
 cp "$repo/store/linux/$id.metainfo.xml" "$root/usr/share/metainfo/"
+mkdir -p "$root/usr/share/doc/stellarator"
+cp "$repo/LICENSE" "$root/usr/share/doc/stellarator/copyright"
+cp "$repo/THIRD-PARTY-NOTICES.md" "$root/usr/share/doc/stellarator/"
 for size in 32 48 64 128 256 512; do
   dir="$root/usr/share/icons/hicolor/${size}x${size}/apps"
   mkdir -p "$dir"

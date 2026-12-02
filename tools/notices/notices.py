@@ -74,7 +74,7 @@ BUILDS = [
 
 ARTIFACT_ORDER = ["Docker image", "macOS app", "Windows app", "Linux app", "web UI"]
 ARTIFACT_FILES = {
-    "Docker image": "`stellarator-server`, `stellarator-mock`",
+    "Docker image": "the two binaries in the image",
     "macOS app": "the app's executable in the `.dmg`",
     "Windows app": "the app's executable in the `-setup.exe` and the `.msi`",
     "Linux app": "the app's executable in the `.deb` and the AppImage",
@@ -259,11 +259,12 @@ def cargo(args: list[str], cwd: Path) -> str:
 
 def tree(workspace: Path, packages: tuple[str, ...], target: str, locked: bool = True) -> set[tuple[str, str]]:
     """The third-party packages compiled into `packages` for `target`: normal dependencies only,
-    without procedural macros (they run in the compiler) and without path packages (Stellarator's)."""
-    args = ["tree", "--edges", "normal,no-proc-macro", "--target", target, "--prefix", "none",
-            "--format", "{p}", "--offline"]
+    without procedural macros (they run in the compiler) and without path packages (Stellarator's).
+    `locked`: the lock file as it is, offline (this repository's); otherwise as cargo finds it
+    (nsh's generated workspace, after `nsh package`)."""
+    args = ["tree", "--edges", "normal,no-proc-macro", "--target", target, "--prefix", "none", "--format", "{p}"]
     if locked:
-        args.append("--locked")
+        args += ["--locked", "--offline"]
     for p in packages:
         args += ["-p", p]
     found = set()
@@ -338,7 +339,13 @@ def is_template_copyright(line: str) -> bool:
 
 def strip_copyright(text: str) -> str:
     """The text without its copyright lines (filled in or template)."""
-    kept = [line for line in text.split("\n") if copyright_line(line) is None and not is_template_copyright(line)]
+    kept: list[str] = []
+    for line in text.split("\n"):
+        if copyright_line(line) is not None or is_template_copyright(line):
+            continue
+        if line == "" and kept and kept[-1] == "":
+            continue  # the blank line before a removed one is enough
+        kept.append(line)
     return clean("\n".join(kept))
 
 

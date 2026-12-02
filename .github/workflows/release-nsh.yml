@@ -1,6 +1,10 @@
 # The installers of the app (app/): macOS (Apple Silicon and Intel), Windows and Linux, with the
 # file names and download table of the releases before 0.4.0.
 #
+# Each installer holds THIRD-PARTY-NOTICES.md beside the app (Contents/Resources on macOS, the install
+# folder on Windows, /usr/share/doc/stellarator on Linux), and each build first checks that the
+# runner nsh built links no crate the file leaves out (tools/notices/notices.py --verify-runner).
+#
 # Every run uploads the installers as workflow artifacts:
 #   macOS    Stellarator_<v>_aarch64.dmg, Stellarator_<v>_x64.dmg
 #   Windows  Stellarator_<v>_x64-setup.exe (Inno Setup, made by `nsh package`), Stellarator_<v>_x64_en-US.msi (WiX)
@@ -36,6 +40,7 @@ on:
       - "store/linux/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "THIRD-PARTY-NOTICES.md"
       - ".github/workflows/release-nsh.yml"
   workflow_dispatch:
     inputs:
@@ -201,10 +206,12 @@ jobs:
         include:
           - name: Apple Silicon
             arch: arm64
+            target: aarch64-apple-darwin
             dmg: aarch64
             update: aarch64
           - name: Intel
             arch: x86_64
+            target: x86_64-apple-darwin
             dmg: x64
             update: x86_64
     env:
@@ -270,6 +277,9 @@ jobs:
           echo "$exe: $(lipo -archs "$app/Contents/MacOS/$exe")"
           echo "LSMinimumSystemVersion $(defaults read "$PWD/$app/Contents/Info" LSMinimumSystemVersion)"
 
+      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
+        run: python3 tools/notices/notices.py --verify-runner app/.nsh/rust --target ${{ matrix.target }}
+
       - name: Sign (Developer ID when the secrets are set, else ad hoc)
         env:
           CAR: ${{ steps.glass.outputs.car }}
@@ -279,6 +289,8 @@ jobs:
         run: |
           app="app/.nsh/out/Stellarator.app"
           if [ -n "$CAR" ]; then cp "$CAR" "$app/Contents/Resources/Assets.car"; fi
+          # nsh has no setting for another file in the app: it goes in before the signature.
+          python3 app/packaging/add-notices.py "$app"
           if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
             keychain="$RUNNER_TEMP/signing.keychain-db"
             password=$(openssl rand -hex 16)
@@ -399,6 +411,33 @@ jobs:
           ls -la .nsh/out
           test -f .nsh/out/Stellarator-setup.exe
 
+      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
+        shell: bash
+        run: python tools/notices/notices.py --verify-runner app/.nsh/rust --target x86_64-pc-windows-msvc
+
+      # nsh has no setting for another file in the app, so THIRD-PARTY-NOTICES.md goes into the app's
+      # folder after `nsh package`, and the setup is compiled again from the script nsh wrote (as
+      # nsh's docs do for a signed executable). The MSI below is made from the same folder.
+      - name: Third-party notices in the app folder, the setup and the update zip
+        shell: bash
+        run: |
+          python app/packaging/add-notices.py app/.nsh/out/Stellarator
+          python app/packaging/add-notices.py app/.nsh/out/Stellarator.zip
+          iss=app/.nsh/out/Stellarator.iss
+          echo "nsh's Inno Setup script, [Files]:"; sed -n '/^\[Files\]/,/^\[/p' "$iss"
+          if ! grep -qi 'recursesubdirs' "$iss"; then
+            # The script names files one by one: name this one too.
+            notices=$(cygpath -w "$PWD/app/.nsh/out/Stellarator/THIRD-PARTY-NOTICES.md")
+            printf '\n[Files]\nSource: "%s"; DestDir: "{app}"; Flags: ignoreversion\n' "$notices" >> "$iss"
+          fi
+          iscc=""
+          for c in "$(command -v iscc 2>/dev/null || true)" "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "$(cygpath -u "$LOCALAPPDATA")/Programs/Inno Setup 6/ISCC.exe"; do
+            if [ -n "$c" ] && [ -f "$c" ]; then iscc=$c; break; fi
+          done
+          if [ -z "$iscc" ]; then echo "::error::ISCC.exe (Inno Setup 6) not found"; exit 1; fi
+          "$iscc" /Q "$(cygpath -w "$iss")"
+          ls -la app/.nsh/out
+
       - name: MSI (WiX)
         shell: bash
         run: |
@@ -425,6 +464,7 @@ jobs:
           if ($msi.Length -gt 2 * $setupSize) { "::warning::the MSI is more than twice the size of setup.exe: something in it is stored uncompressed" }
           $p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v msi-install.log" -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path $app)) { Get-Content msi-install.log -Tail 40; throw "MSI install failed ($($p.ExitCode))" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Stellarator\THIRD-PARTY-NOTICES.md")) { throw "the MSI installed no THIRD-PARTY-NOTICES.md" }
           Get-ChildItem -Recurse $menu -Filter "Stellarator*.lnk" | ForEach-Object { "shortcut: $($_.FullName)" }
           $p = Start-Process msiexec.exe -ArgumentList "/x `"$($msi.FullName)`" /qn" -Wait -PassThru
           if ($p.ExitCode -ne 0 -or (Test-Path $app)) { throw "MSI uninstall failed ($($p.ExitCode))" }
@@ -434,6 +474,7 @@ jobs:
           $installed = Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs" -Filter Stellarator.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($p.ExitCode -ne 0 -or -not $installed) { throw "setup.exe install failed ($($p.ExitCode))" }
           "setup.exe installed $($installed.FullName)"
+          if (-not (Test-Path (Join-Path $installed.DirectoryName "THIRD-PARTY-NOTICES.md"))) { throw "setup.exe installed no THIRD-PARTY-NOTICES.md" }
           Get-ChildItem -Recurse $menu -Filter "Stellarator*.lnk" | ForEach-Object { "shortcut: $($_.FullName)" }
           # The installer may have started the app at its end.
           Start-Sleep -Seconds 3
@@ -523,6 +564,9 @@ jobs:
           echo "nsh package took $(( $(date +%s) - start )) s"
           ls -la .nsh/out .nsh/out/Stellarator
 
+      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
+        run: python3 tools/notices/notices.py --verify-runner app/.nsh/rust --target x86_64-unknown-linux-gnu
+
       - name: .deb and AppImage
         run: |
           mkdir -p out
@@ -551,6 +595,7 @@ jobs:
             test -x /usr/bin/stellarator
             test -f /usr/share/applications/com.thekozugroup.stellarator.desktop
             test -f /usr/share/metainfo/com.thekozugroup.stellarator.metainfo.xml
+            test -f /usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md
             export STELLARATOR_DATA_DIR=/tmp/data GSK_RENDERER=cairo RUST_LOG=info
             # Stopped by its process id: a pattern would also match the shells around it.
             xvfb-run -a -s "-screen 0 1440x900x24" bash -c "stellarator > deb.log 2>&1 & app=\$!; sleep 15; import -window root shots/deb-ubuntu-24.04.png; kill \$app || true"
@@ -581,6 +626,7 @@ jobs:
         run: |
           mkdir -p update
           cp app/.nsh/out/Stellarator.tar.gz "update/Stellarator-${VERSION}-linux-x86_64.tar.gz"
+          python3 app/packaging/add-notices.py "update/Stellarator-${VERSION}-linux-x86_64.tar.gz"
 
       - uses: actions/upload-artifact@v7
         with:

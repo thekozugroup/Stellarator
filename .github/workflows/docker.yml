@@ -1,5 +1,5 @@
-# The Docker image: it builds, the server answers in a container, and the shell sandbox of runs in
-# the repl format works inside it.
+# The Docker image: it builds, the server answers in a container, it holds the third-party notices,
+# and the shell sandbox of runs in the repl format works inside it.
 #
 # `stellarator-server shell-check` asks crates/shell which sandbox it has (Landlock and seccomp on
 # Linux) and runs commands through it in a workspace, as a run does. In a container the answer
@@ -18,6 +18,8 @@ on:
       - Cargo.lock
       - "crates/**"
       - "app/**"
+      - THIRD-PARTY-NOTICES.md
+      - LICENSE
       - .github/workflows/docker.yml
   pull_request:
     paths:
@@ -27,6 +29,8 @@ on:
       - Cargo.lock
       - "crates/**"
       - "app/**"
+      - THIRD-PARTY-NOTICES.md
+      - LICENSE
       - .github/workflows/docker.yml
 
 concurrency:
@@ -71,6 +75,15 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/settings
           echo
           docker rm -f stellarator
+
+      - name: The third-party notices are in the image and in the server
+        run: |
+          docker run --rm stellarator:ci cat /usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md > image-notices.md
+          docker run --rm stellarator:ci stellarator-server notices > server-notices.md
+          cmp image-notices.md THIRD-PARTY-NOTICES.md
+          cmp server-notices.md THIRD-PARTY-NOTICES.md
+          docker run --rm stellarator:ci test -f /usr/share/doc/stellarator/LICENSE
+          echo "THIRD-PARTY-NOTICES.md: $(wc -c < THIRD-PARTY-NOTICES.md) bytes, in the image and printed by stellarator-server notices"
 
       - name: Shell sandbox in the image (stellarator-server shell-check)
         run: docker run --rm stellarator:ci stellarator-server shell-check

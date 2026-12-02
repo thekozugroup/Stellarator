@@ -1,6 +1,7 @@
-# Checks on every push and pull request: the Rust workspace passes its tests, and the API contract
-# tests pass against the Rust server and mock. The app (app/, its own Cargo workspace) is built,
-# tested and packaged by nsh.yml and release-nsh.yml.
+# Checks on every push and pull request: the Rust workspace passes its tests, the API contract
+# tests pass against the Rust server and mock, and THIRD-PARTY-NOTICES.md matches the lock files
+# (the `notices` job). The app (app/, its own Cargo workspace) is built, tested and packaged by
+# nsh.yml and release-nsh.yml.
 #
 # The shell sandbox (crates/shell) is proven on each system it has a mechanism for: its tests run
 # commands inside the sandbox that try to break each rule. Linux (Landlock and seccomp) runs with
@@ -71,6 +72,34 @@ jobs:
           STELLARATOR_START: rust
           STELLARATOR_ALLOW_SHELL: "1"
         run: uv run --locked pytest -m "not v1" -rs test_repl.py
+
+  # THIRD-PARTY-NOTICES.md lists every crate the shipped binaries are built from, read from the lock
+  # files: a dependency change that does not regenerate it fails here. The check reads the crates'
+  # license files, so it downloads them first; then it runs offline (cargo --locked --offline).
+  notices:
+    name: Third-party notices are up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: The generator's own tests
+        run: python3 -m unittest discover -s tools/notices -p "test_*.py" -v
+
+      - name: Download the crates of both workspaces
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path app/Cargo.toml
+
+      - name: THIRD-PARTY-NOTICES.md matches the lock files
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          if ! python3 tools/notices/notices.py --check; then
+            echo "::error file=THIRD-PARTY-NOTICES.md::THIRD-PARTY-NOTICES.md does not match the dependencies. Run python3 tools/notices/notices.py and commit the file."
+            exit 1
+          fi
 
   shell-sandbox:
     name: Shell sandbox (${{ matrix.name }})

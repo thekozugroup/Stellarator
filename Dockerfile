@@ -27,7 +27,9 @@ RUN --mount=type=secret,id=ca,required=false \
  && NSH_VERSION="$NSH_VERSION" sh /tmp/nsh-install.sh \
  && /root/.local/bin/nsh --version
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+# The server's crate puts THIRD-PARTY-NOTICES.md and LICENSE into its binary (crates/server/build.rs),
+# and the app's crate depends on it.
+COPY Cargo.toml Cargo.lock THIRD-PARTY-NOTICES.md LICENSE ./
 COPY crates ./crates
 COPY app ./app
 # The web runtime component downloads on first use, as in CI.
@@ -42,7 +44,7 @@ RUN --mount=type=secret,id=ca,required=false \
 # ---- 2. Build the server (the web UI is embedded in the binary) --------------------------
 FROM rust:1-bookworm AS server
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock THIRD-PARTY-NOTICES.md LICENSE ./
 COPY crates ./crates
 # Where crates/server/src/assets.rs embeds it from.
 COPY --from=web /web ./app/.nsh/web/Stellarator
@@ -61,6 +63,10 @@ RUN apt-get update \
  && useradd --system --uid 10001 --create-home --home-dir /home/stellarator stellarator \
  && mkdir /data && chown stellarator:stellarator /data
 COPY --from=server /out/stellarator-server /out/stellarator-mock /usr/local/bin/
+# The licenses of the third-party code in the two binaries and in the web UI they serve
+# (`stellarator-server notices` prints the same file). The Debian packages above keep theirs in
+# /usr/share/doc/<package>/copyright.
+COPY THIRD-PARTY-NOTICES.md LICENSE /usr/share/doc/stellarator/
 ENV STELLARATOR_DATA_DIR=/data \
     STELLARATOR_BIND=0.0.0.0:8080 \
     STELLARATOR_DOCKER=1 \
