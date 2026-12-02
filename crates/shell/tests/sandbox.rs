@@ -374,6 +374,7 @@ for my $kind (sort keys %kinds) {
 
 /// Interface requests on a socket pair: SIOCGIFNAME (index 1), SIOCGIFINDEX, SIOCGIFHWADDR and
 /// SIOCGIFADDR for "lo", and SIOCGIFCONF.
+#[cfg(target_os = "linux")]
 const INTERFACES: &str = r#"use Socket;
 my ($one, $two);
 socketpair($one, $two, AF_UNIX, SOCK_STREAM, 0) or die "socketpair: $!\n";
@@ -940,6 +941,7 @@ async fn a_reused_session_number_does_not_make_another_process_the_commands() {
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn wait_for_file(path: &std::path::Path) -> String {
     for _ in 0..400 {
         if let Ok(text) = std::fs::read_to_string(path) {

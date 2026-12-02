@@ -92,17 +92,20 @@ where there is no bash. Standard input is empty.
 | Not readable: the user's home, other users' homes, mounted volumes, Stellarator's data folder, other samples | yes | yes | |
 | No network unless the caller sets `network: true` | seccomp refuses every socket; Landlock also refuses TCP (Linux 6.7) | Seatbelt | |
 | With the network on: IPv4 and IPv6 only | seccomp | Seatbelt | |
-| No Unix sockets (D-Bus, Docker, SSH agent), network on or off | seccomp; socket pairs work | Seatbelt; socket pairs work | |
+| No Unix sockets (D-Bus, Docker, SSH agent, the system log), network on or off | seccomp; socket pairs of the two connected kinds (stream, seqpacket) work, datagram pairs are refused | Seatbelt; socket pairs work | |
+| With the network off: the network interfaces' names, addresses and hardware addresses are not readable | seccomp refuses the interface requests (`SIOCGIF*`, `SIOCETHTOOL`, the wireless ones) | | |
 | Signals reach the command's own processes only | Landlock (Linux 6.12); the supervisor on older kernels | Seatbelt | |
 | Another process's resource limits, priority and processors cannot be changed | supervisor: Landlock does not cover them | Seatbelt (priority; macOS has no call for another process's limits) | |
+| "The command's own processes", for the two rows above | the caller's own session, or a session the command started that a process it was seen with (number and start time) is still in. A session's number alone is not enough: the kernel hands it out again once the session is empty | Seatbelt | |
 | System V shared memory, semaphores and message queues | refused by seccomp | refused by number in the profile: Seatbelt's "refuse everything" does not cover them | |
 | The environment is the fixed list | yes | yes | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
 | A timeout kills every process of the command | process group and every session the command started | process group, session, and every process under the command's profile | |
 | Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`); the rest when the next Stellarator opens the base | when the next Stellarator opens the base | |
 | Processor time per process | `RLIMIT_CPU` | `RLIMIT_CPU` | |
-| Memory per process | `RLIMIT_DATA`: the allocation fails | checked twice a second: the command is stopped | |
-| Number of processes per command | supervisor: starting one more fails | checked twice a second: the command is stopped | |
+| Memory per process | `RLIMIT_DATA`: the allocation fails. Shared anonymous memory and memfd files, which it does not count, are refused, and `/dev/zero` is read-only | checked twice a second: the command is stopped | |
+| Number of processes per command | supervisor: starting one more fails. Processes it allowed that the kernel has not made yet count | checked twice a second: the command is stopped | |
+| Number of threads per command, over all its processes | supervisor: starting one more fails | not counted | |
 | File size | `RLIMIT_FSIZE`: the write fails with "File too large" | the same | |
 | Open files per process | `RLIMIT_NOFILE` | the same | |
 | Size of the sample's folder, at any depth, also folders the user may not read, and files the command deleted but keeps open | checked twice a second: the command is stopped | the same | |
@@ -116,7 +119,9 @@ These hold on every platform:
 - **The folder's size and number of entries, and on macOS memory and the process count, are
   checked twice a second**, not held by the kernel. A command can pass a cap for up to half a
   second (longer for a folder so large that measuring it takes more than 25 ms: the next check
-  waits twenty times as long as the last one took). There is no disk quota: what the samples
+  waits twenty times as long as the last one took). On Linux the thread that checks also answers
+  the supervisor's calls, in turns of at most 0.1 s, so a command that makes such calls without
+  pause delays a check by 0.1 s at most. There is no disk quota: what the samples
   running at once write together is bounded only by each sample's cap.
 - **How the folder is measured.** The check walks the folder by descriptor, at any depth, and
   counts a file with several names once. A folder the user may not read (`chmod 0300`,
@@ -132,7 +137,10 @@ These hold on every platform:
   (`prctl(PR_SET_DUMPABLE, 0)`). Such a file is at most `file_bytes` long, and its space is freed
   when the command's processes end, at the timeout at the latest.
 - **CPU time and memory are limits per process.** A command with 10 processes can use 10 times the
-  memory limit. Only the timeout and the process limit bound the whole command.
+  memory limit. Only the timeout and the process and thread limits bound the whole command.
+- **Limits are per command.** Commands that run at once add up: 8 commands may have 8 times
+  `threads` threads, and the kernel counts each against the user's own limit (`ulimit -u`, about
+  32,000 on a computer with 8 GB of memory).
 - **A command sees the computer's host name**, the user's number (not name), the kernel version and
   the hardware (`uname -a`, `hostname`, `id`). On many Macs the host name holds the owner's first
   name. Output goes into training data, so a run that exports it should replace the host name.
@@ -149,10 +157,31 @@ Linux:
 
 - **A command can see whether a path outside the workspace exists, and its size and dates**
   (`stat`). Landlock does not cover it. It cannot list a folder or read a file there.
-- **Threads are not counted** by the process limit. They are bounded by the memory limit: each
-  thread's stack counts toward it.
 - **With `show_processes: true`** a command reads the names and command lines of every process on
-  the computer, as `ps` shows them. Their environment, memory and open files stay unreadable.
+  the computer, as `ps` shows them, and all of `/proc`: also this boot's identifier and the
+  network interfaces' names (`/proc/sys`). It can read the cgroup Stellarator runs in, under
+  `/sys/fs/cgroup`, where Java finds its limits; that is all of `/sys/fs/cgroup` where Stellarator
+  runs in the root cgroup (a container with its own cgroup namespace, or no systemd). Their
+  environment, memory and open files stay unreadable.
+- **With `network: true`** a command reads the network interfaces' names, addresses and hardware
+  addresses, through the routing socket (`ip addr`) as through the interface requests.
+- **A process in a session whose known processes have all ended.** A process counts as the
+  command's when the supervisor can prove it (the table above). Where a command starts a session,
+  its first process starts another and ends before Stellarator sees the second (`setsid sh -c
+  'job & exit'`), `kill` (before Linux 6.12), `prlimit`, `renice`, `taskset` and `chrt` on that
+  process from another of the command's sessions are refused with "Operation not permitted". It is
+  still killed when the command ends: it runs under a sandbox, and no other command of this
+  Stellarator recorded the session.
+- **A check and the call it allows are two steps.** The kernel runs `kill`, `prlimit` and the
+  others after the supervisor's answer. If the process named ends in between and the kernel gives
+  its number to another process, the call reaches that one; the kernel hands a number out again
+  only after every other free number (`kernel.pid_max`, 32,768 or 4,194,304), so this takes a
+  command that starts that many processes in that moment.
+- **The process count is exact** unless a process that was allowed to start another cannot run
+  for more than a second after the answer (a busy computer, a process at the lowest priority):
+  that start is then no longer counted, and each such process can start one more than the limit.
+- **Threads cost a round trip.** Each new thread waits for the supervisor's answer: about 30 µs
+  more per thread on the 4-core VM (38 µs to 70 µs to start and join one).
 - **`kernel.yama.ptrace_scope`.** The supervisor reads the path that a `chmod` names from the
   caller's memory, which this setting can forbid. With 2 or 3, `chmod`, `chown` and `touch -d` by
   path fail inside the workspace too. With 1 (Ubuntu's default) they fail only for a process whose
@@ -188,6 +217,7 @@ per workspace. `None` turns a limit off.
 | Processor time per process | 240 s, then SIGXCPU | `Limits::cpu_seconds` |
 | Memory per process | 4 GiB | `Limits::memory_bytes` |
 | Processes per command | 256 | `Limits::processes` |
+| Threads per command, over all its processes | 2,048, or 64 per processor where that is more | `Limits::threads` |
 | File size | 256 MiB | `Limits::file_bytes` |
 | Open files per process | 1024 | `Limits::open_files` |
 | Size of the sample's folder | 1 GiB | `WorkspaceOptions::max_bytes` |
@@ -207,7 +237,7 @@ that take microseconds on small files.
 | --- | --- | --- |
 | One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 60 ms on `macos-26-intel` (the medians of four CI runs: 30, 41, 45 and 59 ms), most of it `sandbox-exec` reading the profile |
 | Held per running command | one thread (256 KiB stack), three descriptors | one thread, two descriptors |
-| While it runs | the supervisor answers `chmod`, `setsid` and process starts: about one round trip between two threads each. Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, and one pass over the process list |
+| While it runs | the supervisor answers `chmod`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, and one pass over the process list |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
 ## Linux
@@ -217,9 +247,9 @@ installed and no helper program is started.
 
 | Part | What it does |
 | --- | --- |
-| Landlock | An allowlist of what a command may open. Read and run: `/usr`, `/bin`, `/sbin`, `/lib*`, and `/nix/store` or `/gnu/store` where they exist. Read: a list of files in `/etc` (the loader's, certificates, `hosts`, `resolv.conf`, the time zone, settings of git, pip and others), `/proc/cpuinfo`, `meminfo`, `stat`, `uptime`, `loadavg`, `version`, `/proc/sys`, the processors and cgroups under `/sys`. Read and write: `/dev/null`, `zero`, `full`, `random`, `urandom`. Everything: the sample's folder. |
-| seccomp | Refuses sockets, io_uring, ptrace, mounts, new namespaces, the kernel keyring, System V and POSIX message-queue calls, extended attributes and 32-bit system calls. |
-| Supervisor | A thread per command that answers the calls neither can decide alone (seccomp user notification): `chmod`, `chown` and `utimes` (done by the supervisor on a file it has checked is in the sample's folder), `setsid` (allowed, and the session recorded for the kill and noted in `<base>/.locks/<n>.sessions`), new processes (counted), another process's limits and priority, and signals before Linux 6.12. |
+| Landlock | An allowlist of what a command may open. Read and run: `/usr`, `/bin`, `/sbin`, `/lib*`, and `/nix/store` or `/gnu/store` where they exist. Read: a list of files in `/etc` (the loader's, `hosts`, `resolv.conf`, the time zone, settings of git, pip and others), the certificate stores and TLS settings (`/etc/ssl/certs`, `/etc/ssl/cert.pem`, `/etc/ssl/openssl.cnf`, `/etc/pki/tls/certs`, `/etc/pki/ca-trust`, `/etc/pki/java`, `/etc/ca-certificates`, `/etc/crypto-policies`; not `/etc/ssl/private` or anything else in `/etc/ssl` and `/etc/pki`), `/proc/cpuinfo`, `meminfo`, `stat`, `uptime`, `loadavg`, `version`, a list of 27 kernel settings in `/proc/sys` (`kernel/osrelease`, `vm/overcommit_memory`, `fs/nr_open`, `net/core/somaxconn` and others that C libraries and runtimes read; not `kernel/random/boot_id` or the network interfaces), the processors under `/sys`. Read and write: `/dev/null`, `full`, `random`, `urandom`. Read: `/dev/zero`. Everything: the sample's folder. |
+| seccomp | Refuses sockets, datagram socket pairs, io_uring, ptrace, mounts, new namespaces, the kernel keyring, System V and POSIX message-queue calls, memfd and shared anonymous memory, extended attributes and 32-bit system calls; with the network off, the network interface requests. |
+| Supervisor | A thread per command that answers the calls neither can decide alone (seccomp user notification): `chmod`, `chown` and `utimes` (done by the supervisor on a file it has checked is in the sample's folder), `setsid` (allowed, and the session recorded with its first process for the kill and noted in `<base>/.locks/<n>.sessions`), new processes and threads (counted), another process's limits and priority, and signals before Linux 6.12 (allowed to the command's own processes). It answers for at most 0.1 s at a time, then checks the folder's size. |
 
 **Requirements.** Linux 6.2 or later (Landlock ABI 3, the first that covers `truncate`), with
 Landlock in the kernel's `lsm=` list, on x86-64 or arm64. The tests ran on x86-64 (Linux 6.18 and
@@ -245,13 +275,19 @@ there.
 | `ps`, `top`, `/proc/self/...` | Only machine-wide files of `/proc` are readable, so that other programs' command lines are not | Empty or an error. `show_processes: true` allows all of `/proc`. Java prints a warning about `/proc/self/stat` without it |
 | Python's `multiprocessing` locks, pools and queues | They are named semaphores in `/dev/shm`, which every program of the user shares | `PermissionError` |
 | Local servers | No sockets with the network off; no Unix sockets ever | With `network: true`, TCP and UDP on `127.0.0.1` work |
+| `socket.socketpair(type=socket.SOCK_DGRAM)` and other datagram pairs | A datagram socket can send to any socket's path | "Operation not permitted"; stream and seqpacket pairs work |
+| `ifconfig`, `ip addr`, `hostname -I`, Python's `uuid.getnode()`, with the network off | No sockets, and the interface requests are refused on socket pairs too | "Operation not permitted" (`uuid.getnode()` returns a random number) |
+| `mmap.mmap(-1, n)` in Python (shared by default), `os.memfd_create`, Java's ZGC, writing to `/dev/zero` | Shared memory is not counted by the memory limit | "Operation not permitted", "Function not implemented", "Permission denied". `mmap.mmap(-1, n, mmap.MAP_PRIVATE)` works |
+| More threads than `threads` in one command | The thread limit | Python: `RuntimeError: can't start new thread`; C: `pthread_create` returns `EAGAIN` |
 | `docker`, `podman`, `unshare`, `strace`, `gdb` | Namespaces and ptrace are refused | "Operation not permitted" |
 | `setfattr`, `setfacl`, `cp --preserve=xattr` | Extended attributes are refused | "Operation not supported"; `cp -a` and `tar` continue |
 | 32-bit programs | The filter is written for the 64-bit call table | Killed at start |
 | Tools installed in the home folder (nvm, pyenv, rustup, conda) | The home folder is not readable | Not found. `read_paths` makes a folder readable, and `env` can add it to `PATH` |
 
 **Running as root.** A command then keeps no capability (the bounding set is emptied), and
-`chown` in the workspace may only keep a file's owner. The Docker image runs as a normal user.
+`chown` in the workspace may only keep a file's owner. It still owns root's files, so the read
+list holds only files that may be public: the certificate stores, not the folders with private
+keys beside them. The Docker image runs as a normal user.
 
 ## macOS
 
@@ -367,28 +403,35 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 
 | Rule | Test | What it tries |
 | --- | --- | --- |
-| Reads | `a_command_cannot_read_outside_its_workspace` | `cat`, `cp`, `ls`, a symlink, a hard link, `cd`, a `..` path to a secret in the temporary folder and in the real home; the home, `/home` or `/Users`, `/mnt`, `/Volumes`, the base folder, another sample |
+| Reads | `a_command_cannot_read_outside_its_workspace` | `cat`, `cp`, `ls`, a symlink, a hard link, `cd`, a `..` path to a secret in the temporary folder and in the real home; the home, `/home` or `/Users`, `/mnt`, `/Volumes`, the base folder, another sample. Linux: the private keys in `/etc/ssl/private` and `/etc/pki` (readable to a command run as root before), the cgroup tree's process numbers, the boot's identifier, the network interfaces' names in `/proc/sys`; and that the certificate store, the kernel settings on the list and Python's `ssl.create_default_context()` still work |
 | Writes | `a_command_cannot_write_outside_its_workspace` | 23 ways to change a file outside: write, append, truncate, remove, rename, link, create beside it, `chmod`, `touch`, `utime` |
 | Modes and dates inside | `modes_and_dates_work_inside_the_workspace` | `chmod`, `touch -t`, `cp -p`, `tar` and `utime` give the same results as without a sandbox |
-| Network | `the_network_is_off_unless_the_caller_turns_it_on` | TCP and UDP to a listener the test holds on `127.0.0.1`, and a Unix socket, with the option off and on |
+| Network | `the_network_is_off_unless_the_caller_turns_it_on` | TCP and UDP to a listener the test holds on `127.0.0.1`, and a Unix socket, with the option off and on. Linux: a datagram sent to a datagram socket outside through socket pairs of each kind (`SOCK_DGRAM`, `SOCK_RAW`, `SOCK_SEQPACKET`, `SOCK_STREAM`) |
+| Network interfaces | `the_network_interfaces_are_hidden_with_the_network_off` | `SIOCGIFNAME`, `SIOCGIFINDEX`, `SIOCGIFHWADDR`, `SIOCGIFADDR` and `SIOCGIFCONF` on a socket pair, network off and on |
 | Environment | `the_environment_is_a_fixed_list` | `HF_TOKEN` and another variable set in the test process; on Linux also `/proc/<pid>/environ` of the test process |
 | Timeout and tree | `a_timeout_kills_the_whole_process_tree` | a background job, an orphan, a process that calls `setsid`, one that `posix_spawn` starts in a new session, one under `nohup`; also a background job after a normal exit, and a dropped run |
-| Processes | `processes_cannot_be_spawned_without_end` | a loop that starts 2,000 processes with a limit of 40; 12 commands with 31 processes each at once |
+| Processes | `processes_cannot_be_spawned_without_end`, `the_process_limit_holds_for_processes_started_at_once` | a loop that starts 2,000 processes with a limit of 40; 12 commands with 31 processes each at once; 30 processes that start 10 each at the same moment with a limit of 40. Unit test: starts the supervisor allowed and the kernel has not made yet count |
+| Threads | `threads_are_limited_per_command` | 300 Python threads with a limit of 100, while another command starts 20 processes; 500 threads under the default |
 | Output | `output_is_capped` | 3 MB with a cap of 10,000 bytes; `yes` until the timeout |
 | Limits | `processor_time_is_limited`, `memory_is_limited`, `file_size_and_open_files_are_limited`, `the_workspace_cannot_grow_past_its_cap` | a busy loop, a 700 MB allocation, a 5 MB file with a 1 MiB limit, 200 open files with a limit of 64, a file that grows 10 MB a second |
+| Memory the limit does not count | `memory_the_limit_does_not_count_is_refused` | 300 MiB with a limit of 128 MiB as a shared anonymous mapping, a memfd and a shared mapping of `/dev/zero`; a private mapping still works; Python and Node still start |
+| The size check under load | `the_workspace_cap_holds_while_the_supervisor_is_busy` | 200 threads that call `fchmod` without pause, then 30 MB with a cap of 20 MB: stopped within 4 s (1.6 s here; 11 to 25 s before the supervisor's turns had a deadline) |
 | Hidden size | `hidden_data_counts_toward_the_cap` | 50 MB with a cap of 20 MB: in a folder of mode `0300`, in two nested folders made with `mkdir -m 300`, 130 folders down, and in files deleted and kept open; an empty folder of mode `0` is not over and keeps its mode |
 | Entries | `the_number_of_entries_is_capped` | empty files and symlinks without end with a cap of 20,000; deleting them afterwards is allowed |
 | A dead Stellarator | `processes_left_by_a_dead_stellarator_are_killed` | a helper process that starts a command (a background job, two processes in sessions of their own, one of them out of the folder) and is killed: the shell dies with it on Linux, the rest at the next open |
 | Signals | `a_command_signals_its_own_processes_only` | `kill` of a process outside, by number and by group; on Linux also `prlimit`, `renice`, `taskset`, `chrt` and `ionice` on it |
+| A reused session number | `a_reused_session_number_does_not_make_another_process_the_commands` (Linux, as root: the test chooses the next process number in `/proc/sys/kernel/ns_last_pid`) | a command starts a session and ends it; another sample's shell is given that number; the command's `prlimit`, `renice`, `taskset`, `kill -STOP` and group kill on it, and the kill at the command's end, leave it as it was. Unit tests: the same with a session recorded with another start time, and a session whose known processes have ended |
+| Inherited descriptors | `stellarators_descriptors_never_reach_a_command` (Linux) | a descriptor of the test process that is not close-on-exec, with `close_range` refused by a seccomp filter on the starting thread: not readable by the command; with `getdents64` refused too, the command does not start |
 | Privileges | `a_command_cannot_become_root` | `sudo -n` |
 | Shared memory | `system_v_shared_memory_is_closed` | `shmget` |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
 | Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
 
-Where they run: the Linux tests in `cargo test --workspace` on the `ubuntu-latest` runner; the
-macOS tests on `macos-26-intel` and the Windows tests on `windows-latest`, in the "Shell sandbox"
-job of `.github/workflows/ci.yml`. Each job prints a report of what a command sees inside the
-sandbox.
+Where they run: the Linux tests in `cargo test --workspace` on the `ubuntu-latest` runner, and
+`tests/sandbox.rs` once more as root there; the macOS tests on `macos-26-intel` and the Windows
+tests on `windows-latest`, in the "Shell sandbox" job of `.github/workflows/ci.yml`. Each job
+prints a report of what a command sees inside the sandbox. The filter's answers are also checked
+by `src/linux/seccomp.rs`'s unit tests, which run the filter on made-up calls as the kernel does.
 
 On Linux four of the rules were checked the other way round as well, by taking one answer of the
 supervisor out and running the test again. Without its answer for `chmod`, `chmod 777` on a file
@@ -396,3 +439,11 @@ outside the workspace succeeded under Landlock alone. Without its answer for sig
 `kill -9` ended a process outside. Without its answer for `prlimit`, a CPU limit of zero was set
 on a process outside. Without its record of `setsid`, a process in a session of its own outlived
 the timeout.
+
+Each test added for the security review of December 2026 failed with its fix taken out: the size
+check under 200 `fchmod` threads came after 31 s instead of 1.6 s; `prlimit`, `renice` and
+`taskset` reached another sample's shell on a reused number; a `SOCK_RAW` pair delivered a
+datagram to a socket outside; the interface requests answered with the network off; 300 threads
+started against a limit of 100; a command run as root printed `/etc/ssl/private`'s key; a
+descriptor of the test process was read through `cat <&N`; a start the kernel had not made yet
+was not counted; 300 MiB of shared memory were had with a limit of 128 MiB.

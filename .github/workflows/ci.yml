@@ -55,6 +55,15 @@ jobs:
       - name: Shell sandbox report
         run: cargo test -p stellarator-shell --locked --test sandbox report -- --nocapture
 
+      # The sandbox tests once more as root: a command of a Stellarator run as root owns root's
+      # files (the TLS keys beside the certificates must stay out of reach), and the test of a
+      # reused session number needs root to choose the next process number.
+      - name: Shell sandbox tests as root
+        run: |
+          binary=$(cargo test -p stellarator-shell --locked --test sandbox --no-run --message-format=json \
+            | jq -r 'select(.profile.test == true and .target.name == "sandbox") | .executable')
+          sudo env STELLARATOR_SHELL_TEST_BASE=/var/tmp/stellarator-test-root "$binary"
+
       - name: Build the server and the mock for the contract tests
         run: cargo build --locked -p stellarator-server -p stellarator-mock
 
