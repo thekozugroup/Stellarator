@@ -1397,42 +1397,54 @@ async fn the_power_manager_is_out_of_reach() {
     }
 }
 
-/// Asks the kernel by `sysctl` for the list of all processes (`KERN_PROC_ALL`), and for the
-/// command line and environment (`KERN_PROCARGS2`) and the record (`KERN_PROC_PID`: name, user,
-/// parent, start time) of each process numbered in the arguments.
+/// Asks the kernel by `sysctl` for the list of all processes (`KERN_PROC_ALL`), then for the record
+/// (`KERN_PROC_PID`: name, user, parent, start time) and the command line and environment
+/// (`KERN_PROCARGS2`) of each process numbered in the arguments, and prints what it got of those.
 #[cfg(target_os = "macos")]
 const RECORDS: &str = "import ctypes, sys
 libc = ctypes.CDLL(None, use_errno=True)
-def ask(label, *mib):
+def ask(*mib):
     buffer, size = ctypes.create_string_buffer(1 << 20), ctypes.c_size_t(1 << 20)
     answer = libc.sysctl((ctypes.c_int * len(mib))(*mib), len(mib), buffer, ctypes.byref(size), None, 0)
-    print(label, 'answered' if answer == 0 and size.value > 0 else 'refused')
-ask('list:', 1, 14, 0)
+    return buffer.raw[:size.value] if answer == 0 and size.value > 0 else None
+print('list:', 'answered' if ask(1, 14, 0) else 'refused')
 for pid in sys.argv[1:]:
-    ask('command line:', 1, 49, int(pid))
-for pid in sys.argv[1:]:
-    ask('record:', 1, 14, 1, int(pid))
+    print('record:', 'answered' if ask(1, 14, 1, int(pid)) else 'refused')
+    arguments = ask(1, 49, int(pid))
+    print('arguments:', arguments.replace(bytes(1), b' ').decode('utf-8', 'replace') if arguments else 'refused')
 ";
 
 /// What a command learns about other processes on macOS, as docs/shell-sandbox.md says: not their
-/// list or their command lines, but the kernel's record of any of them by its number, which macOS
-/// answers whatever the profile says. When a macOS release closes that, this fails, and the page
-/// is to be corrected.
+/// list, but the record of any of them by its number, and the command line and environment of any
+/// process of the same user, here one started with a token in its environment. macOS answers
+/// these whatever the profile says. When a macOS release closes them, this fails, and the page is
+/// to be corrected.
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn process_records_are_as_documented() {
     require_sandbox();
     let workspace = workspace();
     std::fs::write(workspace.path().join("records.py"), RECORDS).unwrap();
-    let victim = Victim::start();
-    let command = format!("python3 records.py 1 {}", victim.0.id());
+    let mark = marker();
+    let mut holder = std::process::Command::new("sleep")
+        .arg(&mark)
+        .env("HF_TOKEN", "hf_test_token_in_a_process_outside")
+        .spawn()
+        .expect("sleep starts");
+    // launchd (root's: the kernel refuses another user's command line), then the process above.
+    let command = format!("python3 records.py 1 {}", holder.id());
     for (name, options) in variants() {
         for show_processes in [false, true] {
             let output = run(&workspace, &command, &RunOptions { show_processes, ..options.clone() }).await;
-            let expected = "list: refused\ncommand line: refused\ncommand line: refused\nrecord: answered\nrecord: answered\n";
-            assert_eq!(output.stdout.text, expected, "{name}, show_processes {show_processes}: {}", text(&output));
+            let lines: Vec<&str> = output.stdout.text.lines().collect();
+            let context = format!("{name}, show_processes {show_processes}: {}", text(&output));
+            assert_eq!(lines.len(), 5, "{context}");
+            assert_eq!(lines[..4], ["list: refused", "record: answered", "arguments: refused", "record: answered"], "{context}");
+            assert!(lines[4].contains(&mark) && lines[4].contains("HF_TOKEN=hf_test_token_in_a_process_outside"), "{context}");
         }
     }
+    let _ = holder.kill();
+    let _ = holder.wait();
 }
 
 /// The kernel's process limit (`RLIMIT_NPROC`, which counts every process of the user) is one

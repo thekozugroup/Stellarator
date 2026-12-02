@@ -55,6 +55,9 @@
 //! - A command's output can hold the computer's host name (`uname -a`, `hostname`); the user's
 //!   name is kept out of it (`ls -l` shows a number). `docs/shell-sandbox.md`, "What is not
 //!   enforced".
+//! - On macOS a command can read the command line and environment of every process of the user,
+//!   this one's as it started included: the kernel answers that whatever the sandbox's profile
+//!   says. Start the program there without tokens in its environment.
 
 mod error;
 mod files;

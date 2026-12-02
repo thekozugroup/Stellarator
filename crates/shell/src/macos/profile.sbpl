@@ -21,10 +21,10 @@
 ; Programs a command starts run under this same profile.
 (allow process-exec)
 (allow process-fork)
-; A command signals and inspects its own processes only. One exception the profile cannot close:
-; the kernel's record of any process by its number (sysctl kern.proc.pid.<n>: name, user, parent,
-; start time) is answered with or without the rule for it below, which Seatbelt does not consult
-; for it (macOS 26). The list of all processes and their command lines stay refused.
+; A command signals and inspects its own processes only. Two exceptions no rule closes: macOS 26
+; answers sysctl's KERN_PROC_PID (a process's name, user, parent and start time) and KERN_PROCARGS2
+; (its command line and environment) for any process of the user under every profile tried, even
+; (deny sysctl*) and (deny process-info*). docs/shell-sandbox.md, "What is not enforced".
 (allow signal (target same-sandbox))
 (allow process-info* (target same-sandbox))
 
@@ -100,12 +100,6 @@
   ; The names and types of settings, which the sysctl program looks up first.
   (sysctl-name-prefix "sysctl.")
   (sysctl-name "vm.loadavg"))
-
-; The command line and environment of a process (kern.procargs2.<n>, kern.procargs.<n>): the
-; kernel answers them for any process of the same user, and Stellarator's own environment holds
-; its tokens. Refused by name: under "refuse everything" alone a sandboxed sysctl for them was
-; answered (macOS 26).
-(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
 
 ; Java reads the processor type through a call that counts as a write.
 (allow sysctl-write (sysctl-name "kern.grade_cputype"))

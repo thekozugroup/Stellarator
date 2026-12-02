@@ -68,7 +68,9 @@ instead.
 where there is no bash. Standard input is empty.
 
 **The environment.** A fixed list, with nothing from Stellarator's own environment: tokens such as
-`HF_TOKEN` never reach a command.
+`HF_TOKEN` are not passed to a command. On macOS a command can still read Stellarator's
+environment as it was when Stellarator started, and every other process's of the user, through
+the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens out of it.
 
 | Variable | Value |
 | --- | --- |
@@ -100,9 +102,10 @@ where there is no bash. Standard input is empty.
 | System V shared memory, semaphores and message queues | refused by seccomp | refused by number in the profile: Seatbelt's "refuse everything" does not cover them | |
 | Named POSIX semaphores, which every program of the user shares by name and which outlive the command | Landlock: `/dev/shm` is not writable | Seatbelt: refused. On macOS they are shared by every user, from one table of 10,000 for the machine | |
 | The user's names (login name, account name, full name) are not readable | `/etc/passwd`, `/etc/group` and the login records (`/run/utmp`) are not readable | the directory service is not reachable; `getlogin` (the login name, which the kernel keeps per session and `setsid` copies) is refused by number in the profile; the configuration daemon, whose store holds the name of the user at the console, is not reachable, with the network on too | |
-| Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | no: the kernel's record of a process is readable by its number ([What is not enforced](#what-is-not-enforced)). The list of processes and their command lines are refused, and `ps` is set-user-ID and refused | |
+| Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | **no**: the kernel's record of any process is readable by its number ([What is not enforced](#what-is-not-enforced)). The list of all processes is refused, and `ps` is set-user-ID and refused | |
 | No driver of the computer is reached | only `/dev/null`, `zero`, `full`, `random` and `urandom` open | Seatbelt: no IOKit client. Codex allows the power manager's, through which the computer can be put to sleep | |
 | The environment is the fixed list | yes | yes | |
+| Stellarator's environment, and other processes' environments and command lines, are not readable | yes: `/proc/<pid>/environ` is never readable; command lines only with `show_processes` | **no**: the kernel answers them for any process of the user, whatever the profile says ([What is not enforced](#what-is-not-enforced)) | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
 | A timeout kills every process of the command | process group and every session the command started | process group, session, and every process under the command's profile, each with its process group ([After a command](#after-a-command)) | |
 | Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`); the rest when the next Stellarator opens the base | when the next Stellarator opens the base | |
@@ -232,13 +235,21 @@ macOS:
   (`/private/var/run/mDNSResponder`). Besides name lookups it serves the rest of DNS-SD: a command
   can browse and register Bonjour services on the local network. Most of that is also possible by
   multicast once the network is on.
-- **A command reads the kernel's record of any process by its number**: `sysctl` with
-  `KERN_PROC_PID` gives its name (16 characters), user, parent, process group and start time, and
-  a loop over the numbers finds every process on the computer: the apps the user runs, by name.
-  macOS 26 answers it whether or not the profile allows `kern.proc.pid.`, and Seatbelt writes no
-  refusal (the rule is there for programs that read their own record, such as `psutil` and Java's
-  `ProcessHandle`). Refused: the list of all processes (`kern.proc.all`), every command line
-  (`kern.procargs2`) and `ps`. `show_processes` changes nothing on macOS.
+- **A command reads the command line and environment of every process of the user**,
+  Stellarator's own included, **and the record of every process on the computer.** `sysctl` with
+  `KERN_PROCARGS2` gives a process's program, arguments and environment as they were when it
+  started: the tokens in Stellarator's environment (`HF_TOKEN`), and those a user exported in a
+  terminal, in the environment of every program started there. `KERN_PROC_PID` gives any process's
+  name (16 characters), user, parent, process group and start time, and a loop over the numbers
+  finds them all: the apps the user runs, by name. macOS 26 answers both under every profile
+  tried: `(deny sysctl*)` and `(deny process-info*)` refused other settings and left these two
+  answered, with nothing in the system log. The kernel itself refuses `KERN_PROCARGS2` for
+  another user's process, so what would close it is a user account of its own for commands (the
+  second mechanism under [Windows](#windows)), which needs an installation step. Until then, on
+  macOS: start Stellarator without tokens in its environment (enter the Hugging Face token in the
+  settings), and know that the command lines and environments of the user's other programs are
+  readable. Refused: the list of all processes (`kern.proc.all`) and `ps`. `show_processes`
+  changes nothing on macOS.
 - **`getlogin` and `proc_rlimit_control` are refused by number**, as System V is: Seatbelt's
   "refuse everything" does not cover them. On a macOS that does not accept one of these rules,
   `support()` says so in its notes; without the `getlogin` rule a command reads the user's login
@@ -277,9 +288,10 @@ that take microseconds on small files.
 
 | | Linux | macOS |
 | --- | --- | --- |
-| One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 60 ms on `macos-26-intel` (the medians of four CI runs: 30, 41, 45 and 59 ms), most of it `sandbox-exec` reading the profile |
+| One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 80 ms on `macos-26-intel` (the medians of CI runs: 30, 41, 45 and 59 ms in November 2026; 51 to 78 ms in December), most of it `sandbox-exec` reading the profile |
 | Held per running command | one thread (256 KiB stack), three descriptors | one thread, two descriptors |
 | While it runs | the supervisor answers `chmod`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, and one pass over the process list |
+| When it ends | the kernel reports the last process gone | three passes over the process list that find none of its processes, 2 ms apart; the same when a workspace is created or deleted, for its folder's processes |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
 ## Linux
@@ -474,7 +486,7 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | The user's names | `the_users_names_are_not_readable` | `logname`, Perl's `getlogin`, and the configuration daemon's store through `scutil`, network off and on, against the login name, account name and full name the test process sees |
 | A chain of processes | `a_chain_of_processes_does_not_outlive_its_command` | a process that starts the next and ends, without pause, left by a command that exits 0: killed, and the next sample of the slot does not get what it writes |
 | The power manager | `the_power_manager_is_out_of_reach` (macOS) | `IOPMFindPowerManagement`, which opens its client; also tried from outside, where it opens |
-| Process records | `process_records_are_as_documented` (macOS) | `sysctl` for the list of all processes, and for the command line and environment of launchd and of a process of the user outside: refused; `KERN_PROC_PID` for launchd and a process outside: answered, as documented, so that the page is corrected when macOS closes it |
+| Process records | `process_records_are_as_documented` (macOS) | `sysctl` for the list of all processes: refused; for launchd's command line: refused by the kernel (another user's); `KERN_PROC_PID` for launchd and a process outside, and the command line and environment of the process outside, with a token in it: answered. It asserts the leaks this page states, so that the page is corrected when macOS closes them |
 | The process ceiling | `the_process_ceiling_is_the_same_for_every_command` (macOS) | `ulimit -u` in a command that starts while another holds 100 processes; at most seven eighths of the user's limit |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
 | Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (2,000 on macOS, which records the whole path of each folder made or deleted, so each takes longer the deeper it is) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
@@ -498,4 +510,10 @@ check under 200 `fchmod` threads came after 31 s instead of 1.6 s; `prlimit`, `r
 datagram to a socket outside; the interface requests answered with the network off; 300 threads
 started against a limit of 100; a command run as root printed `/etc/ssl/private`'s key; a
 descriptor of the test process was read through `cat <&N`; a start the kernel had not made yet
-was not counted; 300 MiB of shared memory were had with a limit of 128 MiB.
+was not counted; 300 MiB of shared memory were had with a limit of 128 MiB. On macOS (run on
+`macos-26-intel` with the profile and the code as they were before): a chain of processes left by
+a command that exited 0 wrote into the next sample of its slot; `logname` printed the login name,
+and `scutil` with the network on the name of the user at the console; a semaphore made inside was
+there afterwards; the power manager's client opened; the machine-wide preferences file was read;
+`proc_rlimit_control` made the CPU monitor of a process outside fatal; a command that started
+while another held 100 processes had a ceiling 105 higher.
