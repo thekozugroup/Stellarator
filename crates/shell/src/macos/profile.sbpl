@@ -101,6 +101,12 @@
   (sysctl-name-prefix "sysctl.")
   (sysctl-name "vm.loadavg"))
 
+; The command line and environment of a process (kern.procargs2.<n>, kern.procargs.<n>): the
+; kernel answers them for any process of the same user, and Stellarator's own environment holds
+; its tokens. Refused by name: under "refuse everything" alone a sandboxed sysctl for them was
+; answered (macOS 26).
+(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
+
 ; Java reads the processor type through a call that counts as a write.
 (allow sysctl-write (sysctl-name "kern.grade_cputype"))
 
