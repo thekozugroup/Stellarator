@@ -84,8 +84,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: The generator's own tests
-        run: python3 -m unittest discover -s tools/notices -p "test_*.py" -v
+      - name: The generator's own tests, and add-notices.py's on archives laid out as nsh's
+        run: |
+          python3 -m unittest discover -s tools/notices -p "test_*.py" -v
+          python3 -m unittest discover -s app/packaging -p "test_*.py" -v
 
       - name: Download the crates of both workspaces
         run: |
