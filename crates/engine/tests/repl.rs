@@ -787,7 +787,11 @@ async fn a_templates_version_control_folders_stay_out_unless_the_run_keeps_them(
         assert!(copy.join(kept).exists(), "{kept} was left out");
     }
     let e = direct_script(&sample, "let r; try { await read('.git/config') } catch (e) { r = e.message }\nr").await;
-    assert_eq!(result_of(&e), ".git/config: No such file or directory");
+    let message = result_of(&e);
+    assert!(s(&message).starts_with(".git/config: "), "{message}");
+    if cfg!(unix) {
+        assert_eq!(message, ".git/config: No such file or directory");
+    }
     // With template_vcs the copy is the template's, whole.
     let run = direct_run(json!({"format": "repl", "shell": false, "workspace_template": folder, "template_vcs": true})).await;
     let sample = run.start_sample().await.unwrap();

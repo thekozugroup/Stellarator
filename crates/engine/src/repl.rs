@@ -1011,7 +1011,7 @@ mod tests {
         let mut stack = vec![dir.clone()];
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
-                left.push(e.path().strip_prefix(&dir).unwrap().display().to_string());
+                left.push(e.path().strip_prefix(&dir).unwrap().display().to_string().replace('\\', "/"));
                 if e.file_type().unwrap().is_dir() {
                     stack.push(e.path());
                 }
