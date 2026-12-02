@@ -373,9 +373,10 @@ jobs:
             echo "$f: $(wc -c < "$f") bytes, $(gzip -9c "$f" | wc -c) gzipped"
           done
 
-      # Every crate of the runner nsh generated is in THIRD-PARTY-NOTICES.md (tools/notices).
-      - name: The runner nsh built is in THIRD-PARTY-NOTICES.md
-        run: python3 tools/notices/notices.py --verify-runner app/.nsh/rust --target wasm32-unknown-unknown
+      # The runner nsh generated links the crates THIRD-PARTY-NOTICES.md lists for the web UI, and
+      # every file of the web package is accounted for (tools/notices, WEB_PACKAGE).
+      - name: The runner nsh built and the web package are in THIRD-PARTY-NOTICES.md
+        run: python3 tools/notices/notices.py --verify-runner app/.nsh/rust --target wasm32-unknown-unknown --web-package app/.nsh/out/Stellarator
 
       - uses: actions/upload-artifact@v7
         if: always()

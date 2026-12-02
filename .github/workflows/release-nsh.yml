@@ -3,12 +3,14 @@
 #
 # Each installer holds THIRD-PARTY-NOTICES.md beside the app (Contents/Resources on macOS, the install
 # folder on Windows, /usr/share/doc/stellarator on Linux), and each build first checks that the
-# runner nsh built links no crate the file leaves out (tools/notices/notices.py --verify-runner).
+# runner nsh built links the crates the file lists for it (tools/notices/notices.py --verify-runner).
 #
 # Every run uploads the installers as workflow artifacts:
 #   macOS    Stellarator_<v>_aarch64.dmg, Stellarator_<v>_x64.dmg
 #   Windows  Stellarator_<v>_x64-setup.exe (Inno Setup, made by `nsh package`), Stellarator_<v>_x64_en-US.msi (WiX)
-#   Linux    Stellarator_<v>_amd64.deb, Stellarator_<v>_amd64.AppImage
+#   Linux    Stellarator_<v>_amd64.deb, Stellarator_<v>_amd64.AppImage, and beside it
+#            Stellarator_<v>_AppImage-runtime-source.tar.gz: the source of the AppImage runtime and of
+#            the libfuse it links (LGPL-2.1), which THIRD-PARTY-NOTICES.md points to
 #
 # Publishing is off until PUBLISH below is "true" (docs/desktop.md, "Builds and releases"). Then a
 # GitHub release tagged v<version in Cargo.toml> is made by a push to main whose version has no
@@ -577,7 +579,10 @@ jobs:
         run: |
           mkdir -p out
           app/packaging/linux/build-deb.sh app/.nsh/out/Stellarator "$VERSION" "out/Stellarator_${VERSION}_amd64.deb"
-          app/packaging/linux/build-appimage.sh app/.nsh/out/Stellarator "out/Stellarator_${VERSION}_amd64.AppImage"
+          # The pinned AppImage runtime (checked in the AppImage after the build), and its source.
+          app/packaging/linux/build-appimage.sh app/.nsh/out/Stellarator "out/Stellarator_${VERSION}_amd64.AppImage" \
+            "out/Stellarator_${VERSION}_AppImage-runtime-source.tar.gz"
+          tar -tzf "out/Stellarator_${VERSION}_AppImage-runtime-source.tar.gz" | grep -E '^\./(fuse-3\.15\.0\.tar\.xz|README\.txt|type2-runtime-[^/]+/src/runtime/runtime\.c)$'
           # The clean container below cannot show it: Ubuntu's images leave /usr/share/doc out.
           dpkg-deb -c out/*.deb | grep -F ./usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md
           ls -la out
@@ -642,6 +647,7 @@ jobs:
           path: |
             out/*.deb
             out/*.AppImage
+            out/*-source.tar.gz
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -660,7 +666,7 @@ jobs:
         if: needs.release.outputs.id != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: app/ci/upload-release-asset.sh "${{ needs.release.outputs.id }}" out/*.deb out/*.AppImage
+        run: app/ci/upload-release-asset.sh "${{ needs.release.outputs.id }}" out/*.deb out/*.AppImage out/*-source.tar.gz
 
   publish:
     name: Publish the release

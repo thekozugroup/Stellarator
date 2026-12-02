@@ -2,19 +2,20 @@
 
 <!-- Written by tools/notices/notices.py. Do not edit: run `python3 tools/notices/notices.py`. -->
 
-Stellarator 0.4.0 includes code and data that others wrote. This file lists them with their licenses: the Rust packages (crates) compiled into each thing Stellarator ships, and the other files that ship (fonts, icons, JavaScript, parts of the installers). Stellarator itself is under the MIT license (`LICENSE`).
+Stellarator 0.4.0 includes code and data that others wrote. This file lists them with their licenses: the Rust packages (crates) compiled into each thing Stellarator ships, the Rust standard library, and the other files that ship (fonts, icons, JavaScript, parts of the installers). Stellarator itself is under the MIT license (`LICENSE`).
 
-The desktop app shows this file in Settings > About > Third-party notices, and the web UI does the same. `stellarator-server notices` prints it. The Docker image has it at `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md`; the installers put it next to the app (docs/desktop.md, "Third-party notices").
+The desktop app shows this file in Settings > About > Licenses, and the web UI does the same. `stellarator-server notices` prints it. The Docker image has it at `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md`; the installers put it next to the app (docs/desktop.md, "Third-party notices").
 
 ## How this file is made
 
 - `tools/notices/notices.py` writes it from `Cargo.lock`, `app/Cargo.lock` and the files it names; CI fails when it is out of date. After a dependency change, run `python3 tools/notices/notices.py` and commit the result.
 - The Cargo packages of each build below are those `cargo tree --edges normal,no-proc-macro --target <target>` lists. Build dependencies and procedural macros run only while the code compiles: they do not end up in a binary and are not listed. Stellarator's own crates are not listed.
-- The desktop app's executable is the runner `nsh package` builds around `app/` (nsh 0.6.1). `app/packaging/runner` declares the same dependencies, so `app/Cargo.lock` pins them; the packaging jobs check the runner nsh built against this file.
+- The desktop app's executable is the runner `nsh package` builds around `app/` (nsh 0.6.1). `app/packaging/runner` declares the same dependencies, so `app/Cargo.lock` pins them; the packaging jobs check that the runner nsh built links the same crates.
 - For each package: the license in its `Cargo.toml`, its authors, the copyright lines found in its license and notice files, and its license texts. The texts are every LICENSE, LICENCE, COPYING, NOTICE and COPYRIGHT file in the package, including those of the C code some packages bundle (QuickJS in `rquickjs-sys`, AWS-LC in `aws-lc-sys`, Oniguruma in `onig_sys`, zstd in `zstd-sys`, BoringSSL-derived code in `ring`), SQLite's notice from `libsqlite3-sys`, and the licenses of the syntax definitions `two-face` embeds. Files in tests, examples and benchmarks are not read; "Files left out" lists the others that are not.
 - Each license text is printed once, under "License texts", with the packages that use it. A text that several files share is printed without its copyright lines; those lines are listed with each package. Apache-2.0 NOTICE files are printed whole.
-- A package that ships no text of its license gets the standard text of that license, with its authors as the copyright holder; "Standard and supplied texts" lists those packages.
+- A package that ships no text of its license gets the license files of its repository at the commit it was published from, where they exist (kept in `tools/notices/vendor/crates`), and otherwise the standard text of that license. The copyright holder printed with a standard text comes from the package's license files, else from its source files' headers, else from its authors, else its repository; none for a license that asks for no notice (CC0-1.0, Unlicense, MIT-0, 0BSD). "Standard and supplied texts" lists those packages and says which.
 - Each Cargo package's source is at `https://crates.io/crates/<name>/<version>`.
+- The AppImage starts with the AppImage runtime, pinned to one release of type2-runtime; "Other third-party material" lists it and the libraries it links, which were read from its build files and its binary. Each release carries the source of the runtime and of libfuse beside the AppImage (Stellarator_<version>_AppImage-runtime-source.tar.gz).
 - The Docker image is built on `debian:bookworm-slim`. The Debian packages in it keep their own notices in `/usr/share/doc/<package>/copyright`.
 
 ## What ships
@@ -29,7 +30,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 | Linux app | the app's executable in the `.deb` and the AppImage | `stellarator-runner` | `x86_64-unknown-linux-gnu` | 463 |
 | web UI | the WebAssembly module the server serves | `stellarator-runner` | `wasm32-unknown-unknown` | 146 |
 
-519 Cargo packages in all, and 14 other items.
+The server in the Docker image embeds the web UI (the WebAssembly module and the files of the web package), so the web UI's packages and files are in the image too.
+
+519 Cargo packages in all, and 18 other items.
 
 ## Packages
 
@@ -40,7 +43,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Jonas Schievink \<jonasschievink@gmail.com\>, oyvindln \<oyvindln@users.noreply.github.com\>
 - Copyright:
   - Copyright (C) Jonas Schievink \<jonasschievink@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 22](#text-22-bsd-zero-clause-license) (`LICENSE-0BSD`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 22](#text-22-bsd-zero-clause-license) (`LICENSE-0BSD`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ahash 0.8.12
 
@@ -49,7 +52,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tom Kaitchuck \<Tom.Kaitchuck@gmail.com\>
 - Copyright:
   - Copyright (c) 2018 Tom Kaitchuck
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### aho-corasick 1.1.5
 
@@ -58,7 +61,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### alloc-no-stdlib 2.0.4
 
@@ -84,22 +87,22 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Daniel Reiter Horn \<danielrh@dropbox.com\>
 - Copyright:
-  - Copyright (c) Daniel Reiter Horn \<danielrh@dropbox.com\>
-- Texts: [Text 14](#text-14-bsd-3-clause-license) (`standard BSD-3-Clause text`)
+  - Copyright (c) 2016 Dropbox, Inc.
+- Texts: [Text 13](#text-13-bsd-3-clause-license) (`LICENSE`)
 
 ### allocator-api2 0.2.21
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Zakarum \<zaq.dev@icloud.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ambient-authority 0.0.2
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 28](#text-28-copyright-of-ambient-authority) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 29](#text-29-copyright-of-ambient-authority) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### anstream 1.0.0
 
@@ -107,7 +110,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### anstyle 1.0.14
 
@@ -115,7 +118,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### anstyle-parse 1.0.0
 
@@ -123,7 +126,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### anstyle-query 1.1.5
 
@@ -131,7 +134,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### anstyle-wincon 3.0.11
 
@@ -139,14 +142,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### anyhow 1.0.104
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### arc-swap 1.9.5
 
@@ -155,7 +158,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Michal 'vorner' Vaner \<vorner@vorner.cz\>
 - Copyright:
   - Copyright (c) 2017 arc-swap developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### arrayref 0.3.9
 
@@ -173,7 +176,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: bluss
 - Copyright:
   - Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### arrow-array 54.3.1
 
@@ -196,7 +199,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-buffer 54.3.1
 
@@ -219,7 +222,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-cast 54.3.1
 
@@ -242,7 +245,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-data 54.3.1
 
@@ -265,7 +268,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-ipc 54.3.1
 
@@ -288,7 +291,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-json 54.3.1
 
@@ -311,7 +314,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-schema 54.3.1
 
@@ -334,7 +337,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-select 54.3.1
 
@@ -357,7 +360,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### ash 0.38.0+1.3.281
 
@@ -367,7 +370,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2016 Maik Klein
   - Copyright (c) 2016 ASH
-- Texts: [Text 2](#text-2-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 2](#text-2-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### async-compression 0.4.52
 
@@ -376,7 +379,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Wim Looman \<wim@nemo157.com\>, Allen Bui \<fairingrey@gmail.com\>
 - Copyright:
   - Copyright (c) 2018 the rustasync developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### atoi 2.0.0
 
@@ -385,7 +388,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Markus Klein
 - Copyright:
   - Copyright (c) 2017
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### atomic-waker 1.1.2
 
@@ -395,7 +398,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 65](#text-65-mit-license) (`LICENSE-THIRD-PARTY`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 67](#text-67-mit-license) (`LICENSE-THIRD-PARTY`)
 
 ### atomic_refcell 0.1.14
 
@@ -404,7 +407,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Bobby Holley \<bobbyholley@gmail.com\>
 - Copyright:
   - Copyright (c) 2022 Bobby Holley
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### aws-lc-rs 1.19.0
 
@@ -413,7 +416,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: AWS-LibCrypto
 - Copyright:
   - Copyright Amazon.com, Inc. or its affiliates.
-- Texts: [Text 95](#text-95-several-licenses-apache-license-20-isc-license) (`LICENSE`)
+- Texts: [Text 100](#text-100-several-licenses-apache-license-20-isc-license) (`LICENSE`)
 
 ### aws-lc-sys 0.47.0
 
@@ -432,8 +435,8 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (C) 2017 - 2025, Stephan Mueller \<smueller@chronox.de\>.
   - Copyright 2008 Google Inc.
   - Copyright (c) The Go Authors. All rights reserved.
-  - Copyright (c) 2015-2020 the fiat-crypto authors (see
-- Texts: [Text 66](#text-66-mit-license) (`aws-lc/third_party/fiat/LICENSE`), [Text 92](#text-92-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`LICENSE`), [Text 92](#text-92-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`aws-lc/LICENSE`)
+  - Copyright (c) 2015-2020 the fiat-crypto authors (see https://github.com/mit-plv/fiat-crypto/blob/master/AUTHORS).
+- Texts: [Text 64](#text-64-mit-license) (`aws-lc/third_party/fiat/LICENSE`), [Text 97](#text-97-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`LICENSE`), [Text 97](#text-97-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`aws-lc/LICENSE`)
 
 ### axum 0.8.9
 
@@ -441,7 +444,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2019 axum Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### axum-core 0.5.6
 
@@ -449,7 +452,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2019–2025 axum Contributors
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### base62 2.2.6
 
@@ -458,7 +461,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: François Bernier \<frankbernier@gmail.com\>, Chai T. Rex \<ChaiTRex@users.noreply.github.com\>
 - Copyright:
   - Copyright (c) 2015 François Bernier
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### base64 0.22.1
 
@@ -467,7 +470,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Marshall Pierce \<marshall@mpierce.org\>
 - Copyright:
   - Copyright (c) 2015 Alice Maz
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### base64 0.23.1
 
@@ -476,7 +479,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Marshall Pierce \<marshall@mpierce.org\>
 - Copyright:
   - Copyright (c) 2025 Alice Maz, Marshall Pierce
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### bincode 1.3.3
 
@@ -485,7 +488,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Ty Overby \<ty@pre-alpha.com\>, Francesco Mazzoli \<f@mazzo.li\>, David Tolnay \<dtolnay@gmail.com\>, Zoey Riordan \<zoey@dos.cafe\>
 - Copyright:
   - Copyright (c) 2014 Ty Overby
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE.md`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE.md`)
 
 ### bit-set 0.8.0
 
@@ -494,7 +497,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alexis Beingessner \<a.beingessner@gmail.com\>
 - Copyright:
   - Copyright (c) 2023 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### bit-set 0.9.1
 
@@ -503,7 +506,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alexis Beingessner \<a.beingessner@gmail.com\>
 - Copyright:
   - Copyright (c) 2026 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### bit-vec 0.8.0
 
@@ -512,7 +515,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alexis Beingessner \<a.beingessner@gmail.com\>
 - Copyright:
   - Copyright (c) 2023 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### bit-vec 0.9.1
 
@@ -521,7 +524,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alexis Beingessner \<a.beingessner@gmail.com\>
 - Copyright:
   - Copyright (c) 2023 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### bitflags 1.3.2
 
@@ -530,7 +533,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### bitflags 2.13.2
 
@@ -539,7 +542,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### block-buffer 0.10.4
 
@@ -548,7 +551,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2018-2019 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### block-buffer 0.12.1
 
@@ -557,7 +560,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2018-2025 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### block2 0.6.2
 
@@ -566,7 +569,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mads Marquart \<mads@marquart.dk\>
 - Copyright:
   - Copyright (c) Mads Marquart \<mads@marquart.dk\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### brotli 7.0.0
 
@@ -576,7 +579,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Dropbox, Inc.
   - Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
-- Texts: [Text 13](#text-13-bsd-3-clause-license) (`LICENSE.BSD-3-Clause`), [Text 61](#text-61-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 13](#text-13-bsd-3-clause-license) (`LICENSE.BSD-3-Clause`), [Text 63](#text-63-mit-license) (`LICENSE.MIT`)
 
 ### brotli-decompressor 4.0.3
 
@@ -603,7 +606,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2018-2019 Andrew Gallant
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 26](#text-26-copying-of-bstr) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 26](#text-26-copying-of-bstr) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### bumpalo 3.20.4
 
@@ -612,7 +615,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Nick Fitzgerald \<fitzgen@gmail.com\>
 - Copyright:
   - Copyright (c) 2019 Nick Fitzgerald
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### bytemuck 1.25.2
 
@@ -621,7 +624,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Lokathor \<zefria@gmail.com\>
 - Copyright:
   - Copyright (c) 2019 Daniel "Lokathor" Gee.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 67](#text-67-mit-license) (`LICENSE-MIT`), [Text 107](#text-107-zlib-license) (`LICENSE-ZLIB`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 68](#text-68-mit-license) (`LICENSE-MIT`), [Text 112](#text-112-zlib-license) (`LICENSE-ZLIB`)
 
 ### byteorder 1.5.0
 
@@ -630,7 +633,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### byteorder-lite 0.1.0
 
@@ -638,7 +641,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### bytes 1.12.1
 
@@ -647,35 +650,35 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Carl Lerche \<me@carllerche.com\>, Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2018 Carl Lerche
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### cairo-rs 0.22.11
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### cairo-sys-rs 0.22.9
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### cap-primitives 4.0.3
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>, Jakub Konka \<kubkon@jakubkonka.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 30](#text-30-copyright-of-cap-primitives) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 31](#text-31-copyright-of-cap-primitives) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### cap-std 4.0.3
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>, Jakub Konka \<kubkon@jakubkonka.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 31](#text-31-copyright-of-cap-std) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 32](#text-32-copyright-of-cap-std) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### cfg-if 1.0.5
 
@@ -684,7 +687,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alex Crichton \<alex@alexcrichton.com\>
 - Copyright:
   - Copyright (c) 2014 Alex Crichton
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### chacha20 0.10.2
 
@@ -693,7 +696,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2019-2026 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### chrono 0.4.45
 
@@ -701,7 +704,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Copyright:
   - Copyright (c) 2014, Kang Seonghoon.
-- Texts: [Text 96](#text-96-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
+- Texts: [Text 101](#text-101-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
 
 ### codespan-reporting 0.13.1
 
@@ -717,7 +720,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: nwin \<nwin@users.noreply.github.com\>
 - Copyright:
   - Copyright (c) 2016 PistonDevelopers
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### colorchoice 1.0.5
 
@@ -725,7 +728,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### compression-codecs 0.4.47
 
@@ -734,7 +737,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Wim Looman \<wim@nemo157.com\>, Allen Bui \<fairingrey@gmail.com\>
 - Copyright:
   - Copyright (c) 2018 the rustasync developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### compression-core 0.4.34
 
@@ -743,7 +746,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Wim Looman \<wim@nemo157.com\>, Allen Bui \<fairingrey@gmail.com\>
 - Copyright:
   - Copyright (c) 2018 the rustasync developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### const-oid 0.10.3
 
@@ -752,14 +755,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2020-2026 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### constant_time_eq 0.6.1
 
 - License: CC0-1.0 OR MIT-0 OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app
 - Authors: Cesar Eduardo Barros \<cesarb@cesarb.eti.br\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 24](#text-24-cc0-10-universal) (`LICENSE-CC0`), [Text 85](#text-85-mit-no-attribution) (`LICENSE-MIT0`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 24](#text-24-cc0-10-universal) (`LICENSE-CC0`), [Text 87](#text-87-mit-no-attribution) (`LICENSE-MIT0`)
 
 ### core-foundation 0.10.1
 
@@ -768,7 +771,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Servo Project Developers
 - Copyright:
   - Copyright (c) 2012-2013 Mozilla Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### core-foundation 0.9.4
 
@@ -777,7 +780,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Servo Project Developers
 - Copyright:
   - Copyright (c) 2012-2013 Mozilla Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### core-foundation-sys 0.8.7
 
@@ -786,7 +789,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Servo Project Developers
 - Copyright:
   - Copyright (c) 2012-2013 Mozilla Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### core_detect 1.0.0
 
@@ -795,7 +798,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Thom Chiovoloni \<chiovolonit@gmail.com\>
 - Copyright:
   - Copyright (c) 2017-2020 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### core_maths 0.1.1
 
@@ -804,7 +807,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Robert Bastian \<me@robertbastian.dev
 - Copyright:
   - Copyright (c) 2024 Robert Bastian
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### cpufeatures 0.2.17
 
@@ -813,7 +816,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2020-2025 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### cpufeatures 0.3.1
 
@@ -822,7 +825,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2020-2026 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### crc 3.4.0
 
@@ -831,7 +834,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Rui Hu \<code@mrhooray.com\>, Akhil Velagapudi \<4@4khil.com\>
 - Copyright:
   - Copyright (c) 2017 crc-rs Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### crc-catalog 2.5.0
 
@@ -841,7 +844,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2019 Akhil Velagapudi
   - Copyright (c) 2019 Akhil Velagapudi
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSES/Apache-2.0.txt`), [Text 64](#text-64-mit-license) (`LICENSES/MIT.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSES/Apache-2.0.txt`), [Text 66](#text-66-mit-license) (`LICENSES/MIT.txt`)
 
 ### crc32fast 1.5.5
 
@@ -850,7 +853,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sam Rijs \<srijs@airpost.net\>, Alex Crichton \<alex@alexcrichton.com\>
 - Copyright:
   - Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### crossbeam-channel 0.5.17
 
@@ -859,7 +862,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2019 The Crossbeam Project Developers
   - Copyright (c) 2009 The Go Authors. All rights reserved.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 93](#text-93-several-licenses-apache-license-20-bsd-3-clause-license-mit-license) (`LICENSE-THIRD-PARTY`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 98](#text-98-several-licenses-apache-license-20-bsd-3-clause-license-mit-license) (`LICENSE-THIRD-PARTY`)
 
 ### crossbeam-queue 0.3.14
 
@@ -867,7 +870,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2019 The Crossbeam Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### crossbeam-utils 0.8.23
 
@@ -875,7 +878,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Copyright:
   - Copyright (c) 2019 The Crossbeam Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### crypto-common 0.1.7
 
@@ -884,7 +887,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2021 RustCrypto Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### crypto-common 0.2.2
 
@@ -893,7 +896,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2021-2026 RustCrypto Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### csv 1.4.0
 
@@ -902,7 +905,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### csv-core 0.1.13
 
@@ -911,7 +914,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### curve25519-dalek 4.1.3
 
@@ -922,7 +925,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
   - Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
   - Copyright (c) 2012 The Go Authors. All rights reserved.
-- Texts: [Text 15](#text-15-bsd-3-clause-license) (`LICENSE`)
+- Texts: [Text 14](#text-14-bsd-3-clause-license) (`LICENSE`)
 
 ### data-encoding 2.11.1
 
@@ -931,7 +934,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2015-2020 Julien Cretin
   - Copyright (c) 2017-2020 Google Inc.
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### data-url 0.3.2
 
@@ -940,7 +943,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Simon Sapin \<simon.sapin@exyr.org\>
 - Copyright:
   - Copyright (c) 2013-2025 The rust-url developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### digest 0.10.7
 
@@ -949,7 +952,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2017 Artyom Pavlov
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### digest 0.11.3
 
@@ -959,7 +962,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2017-2025 RustCrypto Developers
   - Copyright (c) 2017 Artyom Pavlov
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### dirs 6.0.0
 
@@ -968,7 +971,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Simon Ochsenreither \<simon@ochsenreither.de\>
 - Copyright:
   - Copyright (c) 2018-2019 dirs-rs contributors
-- Texts: [Text 3](#text-3-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 3](#text-3-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### dirs-sys 0.5.0
 
@@ -977,7 +980,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Simon Ochsenreither \<simon@ochsenreither.de\>
 - Copyright:
   - Copyright (c) 2018-2019 dirs-rs contributors
-- Texts: [Text 3](#text-3-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 3](#text-3-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### dispatch2 0.3.1
 
@@ -986,7 +989,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mads Marquart \<mads@marquart.dk\>, Mary \<mary@mary.zone\>
 - Copyright:
   - Copyright (c) Mads Marquart \<mads@marquart.dk\>, Mary \<mary@mary.zone\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### dlib 0.5.3
 
@@ -995,14 +998,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Elinor Berger \<elinor@safaradeg.net\>
 - Copyright:
   - Copyright (c) 2015 Victor Berger
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE.txt`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE.txt`)
 
 ### dyn-clone 1.0.20
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ed25519 2.2.3
 
@@ -1012,7 +1015,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2018-2022 RustCrypto Developers
   - Copyright (c) 2018-2023 RustCrypto Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ed25519-dalek 2.2.0
 
@@ -1021,7 +1024,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: isis lovecruft \<isis@patternsinthevoid.net\>, Tony Arcieri \<bascule@gmail.com\>, Michael Rosenberg \<michael@mrosenberg.pub\>
 - Copyright:
   - Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
-- Texts: [Text 14](#text-14-bsd-3-clause-license) (`LICENSE`)
+- Texts: [Text 15](#text-15-bsd-3-clause-license) (`LICENSE`)
 
 ### either 1.19.0
 
@@ -1029,7 +1032,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2015
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### encoding_rs 0.8.44
 
@@ -1039,7 +1042,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright Mozilla Foundation
   - Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 14](#text-14-bsd-3-clause-license) (`LICENSE-WHATWG`), [Text 32](#text-32-copyright-of-encoding_rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 15](#text-15-bsd-3-clause-license) (`LICENSE-WHATWG`), [Text 33](#text-33-copyright-of-encoding_rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### env_filter 2.1.0
 
@@ -1048,7 +1051,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright Individual contributors
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### env_logger 0.11.12
 
@@ -1057,7 +1060,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright Individual contributors
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### equivalent 1.0.3
 
@@ -1065,7 +1068,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Copyright:
   - Copyright (c) 2016--2023
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### errno 0.3.15
 
@@ -1074,14 +1077,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Chris Wong \<lambda.fairy@gmail.com\>, Dan Gohman \<dev@sunfishcode.online\>
 - Copyright:
   - Copyright (c) 2014 Chris Wong
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### event-listener 5.4.2
 
 - License: Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Stjepan Glavina \<stjepang@gmail.com\>, John Nunley \<dev@notgull.net\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### fancy-regex 0.16.2
 
@@ -1090,7 +1093,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Raph Levien \<raph@google.com\>, Robin Stocker \<robin@nibor.org\>, Keith Hall \<keith.hall@available.systems\>
 - Copyright:
   - Copyright 2015 The Fancy Regex Authors.
-- Texts: [Text 69](#text-69-mit-license) (`LICENSE`)
+- Texts: [Text 70](#text-70-mit-license) (`LICENSE`)
 
 ### fancy-regex 0.20.2
 
@@ -1099,21 +1102,21 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Raph Levien \<raph@google.com\>, Robin Stocker \<robin@nibor.org\>, Keith Hall \<keith.hall@available.systems\>
 - Copyright:
   - Copyright 2015 The Fancy Regex Authors.
-- Texts: [Text 69](#text-69-mit-license) (`LICENSE`)
+- Texts: [Text 70](#text-70-mit-license) (`LICENSE`)
 
 ### fastrand 2.5.0
 
 - License: Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Stjepan Glavina \<stjepang@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### fdeflate 0.3.7
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app
 - Authors: The image-rs Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### field-offset 0.3.6
 
@@ -1122,7 +1125,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Diggory Blake \<diggsey@googlemail.com\>
 - Copyright:
   - Copyright (c) 2016-2021 Diggory Blake, and other contributors.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### filetime 0.2.30
 
@@ -1131,7 +1134,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alex Crichton \<alex@alexcrichton.com\>
 - Copyright:
   - Copyright (c) 2014 Alex Crichton
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### flatbuffers 24.12.23
 
@@ -1139,7 +1142,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Robert Winslow \<hello@rwinslow.com\>, FlatBuffers Maintainers
 - Copyright:
-  - Copyright (c) Robert Winslow \<hello@rwinslow.com\>, FlatBuffers Maintainers
+  - Copyright 2021 Google Inc. All rights reserved.
+  - Copyright 2018 Google Inc. All rights reserved.
+  - Copyright 2020 Google Inc. All rights reserved.
 - Texts: [Text 1](#text-1-apache-license-20) (`standard Apache-2.0 text`)
 
 ### flate2 1.1.11
@@ -1149,7 +1154,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alex Crichton \<alex@alexcrichton.com\>, Josh Triplett \<josh@joshtriplett.org\>
 - Copyright:
   - Copyright (c) 2014-2026 Alex Crichton
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### float-cmp 0.9.0
 
@@ -1158,14 +1163,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mike Dilger \<mike@mikedilger.com\>
 - Copyright:
   - Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### flume 0.11.1
 
 - License: Apache-2.0/MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Joshua Barretto \<joshua.s.barretto@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### fnv 1.0.7
 
@@ -1174,7 +1179,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alex Crichton \<alex@alexcrichton.com\>
 - Copyright:
   - Copyright (c) 2017 Contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### foldhash 0.1.5
 
@@ -1183,7 +1188,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Orson Peters \<orsonpeters@gmail.com\>
 - Copyright:
   - Copyright (c) 2024 Orson Peters
-- Texts: [Text 107](#text-107-zlib-license) (`LICENSE`)
+- Texts: [Text 112](#text-112-zlib-license) (`LICENSE`)
 
 ### foldhash 0.2.0
 
@@ -1192,7 +1197,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Orson Peters \<orsonpeters@gmail.com\>
 - Copyright:
   - Copyright (c) 2024 Orson Peters
-- Texts: [Text 107](#text-107-zlib-license) (`LICENSE`)
+- Texts: [Text 112](#text-112-zlib-license) (`LICENSE`)
 
 ### fontconfig-parser 0.5.8
 
@@ -1200,7 +1205,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Linux app
 - Copyright:
   - Copyright (c) 2021 Riey
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### fontdb 0.23.0
 
@@ -1209,7 +1214,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Yevhenii Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2020 Yevhenii Reizner
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### form_urlencoded 1.2.2
 
@@ -1218,14 +1223,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The rust-url developers
 - Copyright:
   - Copyright (c) 2013-2016 The rust-url developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### fs-set-times 0.20.3
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 33](#text-33-copyright-of-fs-set-times) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 34](#text-34-copyright-of-fs-set-times) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futf 0.1.5
 
@@ -1234,7 +1239,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Keegan McAllister \<kmcallister@mozilla.com\>
 - Copyright:
   - Copyright (c) 2015 Keegan McAllister
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures 0.3.34
 
@@ -1243,7 +1248,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-channel 0.3.34
 
@@ -1252,7 +1257,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-core 0.3.34
 
@@ -1261,7 +1266,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-executor 0.3.34
 
@@ -1270,7 +1275,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-intrusive 0.5.0
 
@@ -1279,7 +1284,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Matthias Einwag \<matthias.einwag@live.com\>
 - Copyright:
   - Copyright (c) 2019 Matthias Einwag
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-io 0.3.34
 
@@ -1288,7 +1293,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-sink 0.3.34
 
@@ -1297,7 +1302,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-task 0.3.34
 
@@ -1306,7 +1311,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### futures-util 0.3.34
 
@@ -1315,35 +1320,35 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Alex Crichton
   - Copyright (c) 2017 The Tokio Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### gdk-pixbuf 0.22.11
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gdk-pixbuf-sys 0.22.9
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gdk4 0.11.5
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gdk4-sys 0.11.5
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### generic-array 0.14.7
 
@@ -1352,7 +1357,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Bartłomiej Kamiński \<fizyk20@gmail.com\>, Aaron Trent \<novacrazy@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Bartłomiej Kamiński
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### getrandom 0.2.17
 
@@ -1362,7 +1367,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2018-2024 The rust-random Project Developers
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### getrandom 0.3.4
 
@@ -1372,7 +1377,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2018-2025 The rust-random Project Developers
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### getrandom 0.4.3
 
@@ -1382,7 +1387,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2018-2026 The rust-random Project Developers
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### gif 0.14.2
 
@@ -1391,35 +1396,35 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The image-rs Developers
 - Copyright:
   - Copyright (c) 2015 nwin
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### gio 0.22.11
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gio-sys 0.22.11
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### glib 0.22.11
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### glib-sys 0.22.11
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### globset 0.4.21
 
@@ -1428,14 +1433,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### glow 0.17.0
 
 - License: MIT OR Apache-2.0 OR Zlib
 - Ships in: Windows app, Linux app
 - Authors: Joshua Groves \<josh@joshgroves.com\>, Dzmitry Malyshau \<kvarkus@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 107](#text-107-zlib-license) (`LICENSE-ZLIB`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 112](#text-112-zlib-license) (`LICENSE-ZLIB`)
 
 ### glutin_wgl_sys 0.6.1
 
@@ -1451,7 +1456,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gpu-allocator 0.28.0
 
@@ -1461,7 +1466,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2021 Traverse Research B.V.
   - Copyright (c) 2021 Traverse Research B.V.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### gpu-descriptor 0.3.2
 
@@ -1469,8 +1474,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app, Linux app
 - Authors: Zakarum \<zakarumych@ya.ru\>
 - Copyright:
-  - Copyright (c) Zakarum \<zakarumych@ya.ru\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright 2020 The gpu-descriptor Project Developers
+  - Copyright (c) 2020 The gpu-descriptor project developers
+- Texts: [Text 27](#text-27-copying-of-gpu-descriptor) (`COPYING`), [Text 63](#text-63-mit-license) (`license-MIT`)
 
 ### gpu-descriptor-types 0.2.0
 
@@ -1478,106 +1484,107 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app, Linux app
 - Authors: Zakarum \<zakarumych@ya.ru\>
 - Copyright:
-  - Copyright (c) Zakarum \<zakarumych@ya.ru\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright 2020 The gpu-descriptor Project Developers
+  - Copyright (c) 2020 The gpu-descriptor project developers
+- Texts: [Text 27](#text-27-copying-of-gpu-descriptor) (`COPYING`), [Text 63](#text-63-mit-license) (`license-MIT`)
 
 ### graphene-rs 0.22.8
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### graphene-sys 0.22.9
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gsk4 0.11.5
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gsk4-sys 0.11.5
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gstreamer 0.25.4
 
 - License: MIT OR Apache-2.0
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### gstreamer-app 0.25.2
 
 - License: MIT OR Apache-2.0
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### gstreamer-app-sys 0.25.4
 
 - License: MIT
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gstreamer-audio 0.25.4
 
 - License: MIT OR Apache-2.0
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### gstreamer-audio-sys 0.25.4
 
 - License: MIT
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gstreamer-base 0.25.4
 
 - License: MIT OR Apache-2.0
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### gstreamer-base-sys 0.25.4
 
 - License: MIT
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gstreamer-sys 0.25.4
 
 - License: MIT
 - Ships in: Linux app
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
-- Texts: [Text 34](#text-34-copyright-of-gstreamer) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 35](#text-35-copyright-of-gstreamer) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gtk4 0.11.5
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### gtk4-sys 0.11.5
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### h2 0.4.20
 
@@ -1586,14 +1593,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Carl Lerche \<me@carllerche.com\>, Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2017 h2 authors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### half 2.7.1
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: Kathryn Long \<squeeself@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### hashbrown 0.15.5
 
@@ -1602,7 +1609,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Amanieu d'Antras \<amanieu@gmail.com\>
 - Copyright:
   - Copyright (c) 2016 Amanieu d'Antras
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### hashbrown 0.16.1
 
@@ -1611,7 +1618,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Amanieu d'Antras \<amanieu@gmail.com\>
 - Copyright:
   - Copyright (c) 2016 Amanieu d'Antras
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### hashbrown 0.17.1
 
@@ -1619,22 +1626,20 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Copyright:
   - Copyright (c) 2016 Amanieu d'Antras
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### hashlink 0.10.0
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: kyren \<kerriganw@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 70](#text-70-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 71](#text-71-mit-license) (`LICENSE-MIT`)
 
 ### hexf-parse 0.2.1
 
 - License: CC0-1.0
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: Kang Seonghoon \<public+rust@mearie.org\>
-- Copyright:
-  - Copyright (c) Kang Seonghoon \<public+rust@mearie.org\>
 - Texts: [Text 24](#text-24-cc0-10-universal) (`standard CC0-1.0 text`)
 
 ### html5ever 0.27.0
@@ -1644,7 +1649,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The html5ever Project Developers
 - Copyright:
   - Copyright (c) 2014 The html5ever Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### http 1.5.0
 
@@ -1654,7 +1659,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2017 http-rs authors
   - Copyright (c) 2017 http-rs authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### http-body 1.1.0
 
@@ -1663,7 +1668,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Carl Lerche \<me@carllerche.com\>, Lucio Franco \<luciofranco14@gmail.com\>, Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### http-body-util 0.1.5
 
@@ -1672,7 +1677,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Carl Lerche \<me@carllerche.com\>, Lucio Franco \<luciofranco14@gmail.com\>, Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### httparse 1.10.1
 
@@ -1681,7 +1686,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2015-2025 Sean McArthur
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### httpdate 1.0.3
 
@@ -1690,7 +1695,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Pyfisch \<pyfisch@posteo.org\>
 - Copyright:
   - Copyright (c) 2016 Pyfisch
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### hybrid-array 0.4.15
 
@@ -1699,7 +1704,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2022-2026 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### hyper 1.12.0
 
@@ -1708,7 +1713,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2014-2026 Sean McArthur
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### hyper-rustls 0.27.10
 
@@ -1717,7 +1722,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016, Joseph Birr-Pixton \<jpixton@gmail.com\>
   - Copyright (c) 2016 Joseph Birr-Pixton \<jpixton@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 49](#text-49-isc-license) (`LICENSE-ISC`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 50](#text-50-isc-license) (`LICENSE-ISC`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### hyper-util 0.1.21
 
@@ -1726,7 +1731,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2023-2025 Sean McArthur
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### iana-time-zone 0.1.65
 
@@ -1736,7 +1741,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2020 Andrew Straw
   - Copyright (c) 2020 Andrew D. Straw
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### icu_collections 2.4.0
 
@@ -1745,7 +1750,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### icu_locale_core 2.4.0
 
@@ -1754,7 +1759,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### icu_normalizer 2.4.0
 
@@ -1763,7 +1768,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### icu_normalizer_data 2.4.0
 
@@ -1772,7 +1777,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### icu_properties 2.4.0
 
@@ -1781,7 +1786,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### icu_properties_data 2.4.0
 
@@ -1790,7 +1795,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### icu_provider 2.4.0
 
@@ -1799,7 +1804,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### idna 1.1.0
 
@@ -1808,7 +1813,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The rust-url developers
 - Copyright:
   - Copyright (c) 2013-2025 The rust-url developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### idna_adapter 1.2.2
 
@@ -1817,20 +1822,20 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The rust-url developers
 - Copyright:
   - Copyright (c) The rust-url developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### image 0.25.10
 
 - License: MIT OR Apache-2.0
 - Ships in: Windows app, Linux app
 - Authors: The image-rs Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### image-webp 0.2.4
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### imagesize 0.14.0
 
@@ -1839,7 +1844,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Maid Dog \<maiddogsrl@gmail.com\>
 - Copyright:
   - Copyright (c) 2017 Maiddog
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### imagesize 0.15.0
 
@@ -1848,7 +1853,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Maid Dog \<maiddogsrl@gmail.com\>
 - Copyright:
   - Copyright (c) 2017 Maiddog
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### imara-diff 0.2.0
 
@@ -1863,7 +1868,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Copyright:
   - Copyright (c) 2016--2017
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### integer-encoding 3.0.4
 
@@ -1873,28 +1878,28 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016 Google Inc. (lewinb@google.com) -- though not an official
   - Copyright (c) 2018-2020 Lewin Bormann (lbo@spheniscida.de)
-- Texts: [Text 71](#text-71-mit-license) (`LICENSE`)
+- Texts: [Text 72](#text-72-mit-license) (`LICENSE`)
 
 ### io-extras 0.19.0
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 35](#text-35-copyright-of-io-extras) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 36](#text-36-copyright-of-io-extras) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### io-lifetimes 2.0.4
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 36](#text-36-copyright-of-io-lifetimes) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 37](#text-37-copyright-of-io-lifetimes) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### io-lifetimes 3.0.1
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 36](#text-36-copyright-of-io-lifetimes) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 37](#text-37-copyright-of-io-lifetimes) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ipnet 2.12.2
 
@@ -1903,7 +1908,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Kris Price \<kris@krisprice.nz\>
 - Copyright:
   - Copyright 2017 Juniper Networks, Inc.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### is_terminal_polyfill 1.70.2
 
@@ -1911,7 +1916,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### itertools 0.15.0
 
@@ -1920,14 +1925,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: bluss
 - Copyright:
   - Copyright (c) 2015
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### itoa 1.0.19
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### jiff 1.0.2
 
@@ -1936,7 +1941,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### jiff-core 1.0.1
 
@@ -1945,14 +1950,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### khronos-egl 6.0.0
 
 - License: MIT/Apache-2.0
 - Ships in: Windows app, Linux app
 - Authors: Timothée Haudebourg \<author@haudebourg.net\>, Sean Kerr \<sean@metatomic.io\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### kstring 2.0.5
 
@@ -1960,7 +1965,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Linux app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### kurbo 0.13.1
 
@@ -1968,14 +1973,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2018 Raph Levien
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### lazy_static 1.5.1
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Marvin Löbel \<loebel.marvin@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### lexical-core 1.0.6
 
@@ -1986,7 +1991,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 99](#text-99-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-parse-float 1.0.6
 
@@ -1997,7 +2002,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 99](#text-99-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-parse-integer 1.0.6
 
@@ -2008,14 +2013,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 99](#text-99-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-util 1.0.7
 
 - License: MIT/Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Alex Huszagh \<ahuszagh@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### lexical-write-float 1.0.6
 
@@ -2026,7 +2031,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 99](#text-99-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-write-integer 1.0.6
 
@@ -2037,7 +2042,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 99](#text-99-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### libc 0.2.191
 
@@ -2045,7 +2050,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### libloading 0.8.9
 
@@ -2054,7 +2059,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Simonas Kazlauskas \<libloading@kazlauskas.me\>
 - Copyright:
   - Copyright © 2015, Simonas Kazlauskas
-- Texts: [Text 50](#text-50-isc-license) (`LICENSE`)
+- Texts: [Text 51](#text-51-isc-license) (`LICENSE`)
 
 ### libm 0.2.16
 
@@ -2071,7 +2076,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright © 2003-2009 Bruce D. Evans or
   - Copyright © 2008 Stephen L. Moshier or
   - Copyright © 2017-2018 Arm Limited
-- Texts: [Text 97](#text-97-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
+- Texts: [Text 102](#text-102-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
 
 ### libsqlite3-sys 0.30.1
 
@@ -2080,14 +2085,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The rusqlite developers
 - Copyright:
   - Copyright (c) 2014-2021 The rusqlite developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`), [Text 88](#text-88-notice-in-the-source-of-libsqlite3-sys) (`sqlite3/sqlite3.c: notice`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`), [Text 93](#text-93-notice-in-the-source-of-libsqlite3-sys) (`sqlite3/sqlite3.c: notice`)
 
 ### linux-raw-sys 0.12.1
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 37](#text-37-copyright-of-linux-raw-sys) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 38](#text-38-copyright-of-linux-raw-sys) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### litemap 0.8.3
 
@@ -2096,7 +2101,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### lock_api 0.4.14
 
@@ -2105,7 +2110,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Amanieu d'Antras \<amanieu@gmail.com\>
 - Copyright:
   - Copyright (c) 2016 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### log 0.4.35
 
@@ -2114,7 +2119,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### lz4_flex 0.11.7
 
@@ -2123,7 +2128,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Pascal Seitz \<pascal.seitz@gmail.com\>, Arthur Silva \<arthurprs@gmail.com\>, ticki \<Ticki@users.noreply.github.com\>
 - Copyright:
   - Copyright (c) 2020 Pascal Seitz
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### mac 0.1.1
 
@@ -2132,7 +2137,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Jonathan Reem \<jonathan.reem@gmail.com\>
 - Copyright:
   - Copyright (c) Jonathan Reem \<jonathan.reem@gmail.com\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+- Texts: [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### markdown 1.0.0
 
@@ -2141,7 +2146,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Titus Wormer \<tituswormer@gmail.com\>
 - Copyright:
   - Copyright (c) 2022 Titus Wormer \<tituswormer@gmail.com\>
-- Texts: [Text 72](#text-72-mit-license) (`license`)
+- Texts: [Text 73](#text-73-mit-license) (`license`)
 
 ### markup5ever 0.12.1
 
@@ -2150,7 +2155,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The html5ever Project Developers
 - Copyright:
   - Copyright (c) 2014 The html5ever Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### markup5ever_rcdom 0.3.0
 
@@ -2159,7 +2164,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The html5ever Project Developers
 - Copyright:
   - Copyright (c) 2014 The html5ever Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### matchers 0.2.0
 
@@ -2168,7 +2173,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Eliza Weisman \<eliza@buoyant.io\>
 - Copyright:
   - Copyright (c) 2019 Eliza Weisman
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### matchit 0.8.4
 
@@ -2178,7 +2183,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2022 Ibraheem Ahmed
   - Copyright (c) 2013, Julien Schmidt
-- Texts: [Text 16](#text-16-bsd-3-clause-license) (`LICENSE.httprouter`), [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 16](#text-16-bsd-3-clause-license) (`LICENSE.httprouter`), [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### maybe-owned 0.3.4
 
@@ -2188,7 +2193,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2016 Philipp Korber
   - Copyright (c) 2016 Philipp Korber
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### memchr 2.8.3
 
@@ -2197,7 +2202,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>, bluss
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### memmap2 0.9.12
 
@@ -2208,7 +2213,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright \[2015\] \[Dan Burkert\]
   - Copyright (c) 2020 Yevhenii Reizner
   - Copyright (c) 2015 Dan Burkert
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### memoffset 0.9.1
 
@@ -2217,7 +2222,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Gilad Naaman \<gilad.naaman@gmail.com\>
 - Copyright:
   - Copyright (c) 2017 Gilad Naaman
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### mime 0.3.18
 
@@ -2226,7 +2231,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2014 Sean McArthur
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### mime_guess 2.0.5
 
@@ -2235,7 +2240,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Austin Bonander \<austin.bonander@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Austin Bonander
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### miniz_oxide 0.8.9
 
@@ -2248,7 +2253,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2017 Frommi
   - Copyright (c) 2017-2024 oyvindln
   - Copyright (c) 2020 Frommi
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 64](#text-64-mit-license) (`LICENSE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT.md`), [Text 107](#text-107-zlib-license) (`LICENSE-ZLIB.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 66](#text-66-mit-license) (`LICENSE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT.md`), [Text 112](#text-112-zlib-license) (`LICENSE-ZLIB.md`)
 
 ### miniz_oxide 0.9.1
 
@@ -2261,7 +2266,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2017 Frommi
   - Copyright (c) 2017-2024 oyvindln
   - Copyright (c) 2020 Frommi
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 64](#text-64-mit-license) (`LICENSE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT.md`), [Text 107](#text-107-zlib-license) (`LICENSE-ZLIB.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 66](#text-66-mit-license) (`LICENSE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT.md`), [Text 112](#text-112-zlib-license) (`LICENSE-ZLIB.md`)
 
 ### mio 1.2.5
 
@@ -2270,7 +2275,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Carl Lerche \<me@carllerche.com\>, Thomas de Zeeuw \<thomasdezeeuw@gmail.com\>, Tokio Contributors \<team@tokio.rs\>
 - Copyright:
   - Copyright (c) 2014 Carl Lerche and other MIO contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### moxcms 0.8.1
 
@@ -2280,7 +2285,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2024 Radzivon Bartoshyk
   - Copyright (c) Radzivon Bartoshyk. All rights reserved.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 14](#text-14-bsd-3-clause-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 15](#text-15-bsd-3-clause-license) (`LICENSE.md`)
 
 ### muldiv 1.0.1
 
@@ -2289,7 +2294,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sebastian Dröge \<sebastian@centricular.com\>
 - Copyright:
   - Copyright (c) 2017 Sebastian Dröge \<sebastian@centricular.com\>.
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### multer 3.1.0
 
@@ -2298,7 +2303,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Rousan Ali \<hello@rousan.io\>
 - Copyright:
   - Copyright (c) 2020 Rousan Ali
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### naga 29.0.4
 
@@ -2307,7 +2312,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### new_debug_unreachable 1.0.6
 
@@ -2316,7 +2321,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Matt Brubeck \<mbrubeck@limpet.net\>, Jonathan Reem \<jonathan.reem@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Jonathan Reem
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### nix 0.31.4
 
@@ -2324,7 +2329,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Linux app
 - Copyright:
   - Copyright (c) 2015 Carl Lerche + nix-rust Authors
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### nix 0.32.0
 
@@ -2332,7 +2337,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app
 - Copyright:
   - Copyright (c) 2015 Carl Lerche + nix-rust Authors
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### nsh-base 0.6.1
 
@@ -2344,7 +2349,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2017-2019 Miles Johnson
   - Copyright © 1991-2026 Unicode, Inc.
   - Copyright 2026 Longbridge \<https://longbridge.com\>
-- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 90](#text-90-sil-open-font-license-11) (`fonts/katex.LICENSE.txt`), [Text 102](#text-102-several-licenses-unicode-license-v3-mit-license) (`src/emoji_picker/emoji.LICENSE.txt`)
+- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 95](#text-95-sil-open-font-license-11) (`fonts/katex.LICENSE.txt`), [Text 107](#text-107-several-licenses-unicode-license-v3-mit-license) (`src/emoji_picker/emoji.LICENSE.txt`)
 
 ### nsh-core 0.6.1
 
@@ -2412,7 +2417,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) Feross Aboukhadijeh, and other contributors.
   - Copyright (c) 2013 James Halliday
   - Copyright 2026 Longbridge \<https://longbridge.com\>
-- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`third_party/browser-path/LICENSE`), [Text 99](#text-99-several-licenses-bsd-3-clause-license-mit-license) (`third_party/browser-buffer/LICENSES.txt`), [Text 100](#text-100-several-licenses-bsd-3-clause-license-mit-license) (`web/browser/LICENSES.txt`)
+- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`third_party/browser-path/LICENSE`), [Text 104](#text-104-several-licenses-bsd-3-clause-license-mit-license) (`third_party/browser-buffer/LICENSES.txt`), [Text 105](#text-105-several-licenses-bsd-3-clause-license-mit-license) (`web/browser/LICENSES.txt`)
 
 ### nsh-platform-windows 0.6.1
 
@@ -2446,7 +2451,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2014 Benjamin Sago
   - Copyright (c) 2021-2022 The Nushell Project Developers
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### num 0.4.3
 
@@ -2455,7 +2460,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### num-bigint 0.4.8
 
@@ -2464,7 +2469,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### num-complex 0.4.6
 
@@ -2473,7 +2478,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### num-integer 0.1.47
 
@@ -2482,7 +2487,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### num-iter 0.1.46
 
@@ -2491,7 +2496,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### num-rational 0.4.2
 
@@ -2500,7 +2505,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### num-traits 0.2.19
 
@@ -2509,7 +2514,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### objc2 0.6.5
 
@@ -2518,39 +2523,39 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mads Marquart \<mads@marquart.dk\>
 - Copyright:
   - Copyright (c) Mads Marquart \<mads@marquart.dk\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-app-kit 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-app-kit authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-core-foundation 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-core-foundation authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-core-graphics 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-core-graphics authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-core-text 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-core-text authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-encode 4.1.0
 
@@ -2559,62 +2564,62 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mads Marquart \<mads@marquart.dk\>
 - Copyright:
   - Copyright (c) Mads Marquart \<mads@marquart.dk\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-foundation 0.3.2
 
 - License: MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-foundation authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-image-io 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-image-io authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-io-kit 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-io-kit authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-io-surface 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-io-surface authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-metal 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-metal authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### objc2-quartz-core 0.3.2
 
 - License: Zlib OR Apache-2.0 OR MIT
 - Ships in: macOS app
 - Copyright:
-  - Copyright (c) the objc2-quartz-core authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) the authors of github.com/madsmtm/objc2
+- Texts: [Text 62](#text-62-licensemd-of-block2) (`LICENSE.md`), [Text 66](#text-66-mit-license) (`standard MIT text`)
 
 ### once_cell 1.21.4
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: Aleksey Kladov \<aleksey.kladov@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### once_cell_polyfill 1.70.2
 
@@ -2622,7 +2627,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Individual contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### onig 6.5.3
 
@@ -2631,7 +2636,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Will Speak \<will@willspeak.me\>, Ivan Ivashchenko \<defuz@me.com\>
 - Copyright:
   - Copyright (c) 2015 Will Speak \<will@willspeak.me\>, Ivan Ivashchenko
-- Texts: [Text 74](#text-74-mit-license) (`LICENSE.md`)
+- Texts: [Text 75](#text-75-mit-license) (`LICENSE.md`)
 
 ### onig_sys 69.9.3
 
@@ -2641,7 +2646,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2015 Will Speak \<will@willspeak.me\>, Ivan Ivashchenko
   - Copyright (c) 2002-2021 K.Kosako \<kkosako0@gmail.com\>
-- Texts: [Text 6](#text-6-bsd-2-clause-license) (`oniguruma/COPYING`), [Text 75](#text-75-mit-license) (`LICENSE.md`)
+- Texts: [Text 6](#text-6-bsd-2-clause-license) (`oniguruma/COPYING`), [Text 76](#text-76-mit-license) (`LICENSE.md`)
 
 ### openssl-probe 0.2.2
 
@@ -2650,7 +2655,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alex Crichton \<alex@alexcrichton.com\>
 - Copyright:
   - Copyright (c) 2014 Alex Crichton
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### option-ext 0.2.0
 
@@ -2659,14 +2664,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Source: <https://crates.io/crates/option-ext/0.2.0>
 - Authors: Simon Ochsenreither \<simon@ochsenreither.de\>
 - Note: Source code: https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate (the package as published), listed at https://crates.io/crates/option-ext/0.2.0.
-- Texts: [Text 86](#text-86-mozilla-public-license-20) (`LICENSE.txt`)
+- Texts: [Text 88](#text-88-mozilla-public-license-20) (`LICENSE.txt`)
 
 ### option-operations 0.6.1
 
 - License: MIT/Apache-2.0
 - Ships in: Linux app
 - Authors: François Laignel \<fengalin@free.fr\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ordered-float 2.10.1
 
@@ -2675,7 +2680,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Jonathan Reem \<jonathan.reem@gmail.com\>, Matt Brubeck \<mbrubeck@limpet.net\>
 - Copyright:
   - Copyright (c) 2015 Jonathan Reem
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ordered-float 5.5.1
 
@@ -2684,35 +2689,35 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Jonathan Reem \<jonathan.reem@gmail.com\>, Matt Brubeck \<mbrubeck@limpet.net\>
 - Copyright:
   - Copyright (c) 2015 Jonathan Reem
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### pango 0.22.9
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### pango-sys 0.22.11
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### pangocairo 0.22.9
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 29](#text-29-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 30](#text-30-copyright-of-cairo-rs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### pangocairo-sys 0.22.9
 
 - License: MIT
 - Ships in: Linux app
 - Authors: The gtk-rs Project Developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### parking 2.2.1
 
@@ -2721,7 +2726,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Stjepan Glavina \<stjepang@gmail.com\>, The Rust Project Developers
 - Copyright:
   - Copyright 2014-2020 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 60](#text-60-license-third-party-of-parking) (`LICENSE-THIRD-PARTY`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-license-third-party-of-parking) (`LICENSE-THIRD-PARTY`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### parking_lot 0.12.5
 
@@ -2730,7 +2735,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Amanieu d'Antras \<amanieu@gmail.com\>
 - Copyright:
   - Copyright (c) 2016 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### parking_lot_core 0.9.12
 
@@ -2739,7 +2744,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Amanieu d'Antras \<amanieu@gmail.com\>
 - Copyright:
   - Copyright (c) 2016 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### parquet 54.3.1
 
@@ -2762,7 +2767,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 90](#text-90-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### percent-encoding 2.3.2
 
@@ -2771,7 +2776,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The rust-url developers
 - Copyright:
   - Copyright (c) 2013-2025 The rust-url developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### phf 0.11.3
 
@@ -2780,7 +2785,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Steven Fackler \<sfackler@gmail.com\>
 - Copyright:
   - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### phf 0.13.1
 
@@ -2789,7 +2794,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Steven Fackler \<sfackler@gmail.com\>
 - Copyright:
   - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### phf_shared 0.11.3
 
@@ -2798,7 +2803,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Steven Fackler \<sfackler@gmail.com\>
 - Copyright:
   - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### phf_shared 0.13.1
 
@@ -2807,7 +2812,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Steven Fackler \<sfackler@gmail.com\>
 - Copyright:
   - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### pico-args 0.5.0
 
@@ -2816,13 +2821,13 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Yevhenii Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2019 Yevhenii Reizner
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### pin-project-lite 0.2.17
 
 - License: Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### png 0.17.16
 
@@ -2831,7 +2836,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The image-rs Developers
 - Copyright:
   - Copyright (c) 2015 nwin
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### png 0.18.1
 
@@ -2840,7 +2845,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The image-rs Developers
 - Copyright:
   - Copyright (c) 2015 nwin
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### pollster 0.4.0
 
@@ -2849,7 +2854,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Joshua Barretto \<joshua.s.barretto@gmail.com\>
 - Copyright:
   - Copyright (c) 2020-2021 Joshua Barretto
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### polycool 0.4.0
 
@@ -2857,7 +2862,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2018 Raph Levien
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### potential_utf 0.1.6
 
@@ -2866,7 +2871,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### ppv-lite86 0.2.21
 
@@ -2876,7 +2881,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2019 The CryptoCorrosion Contributors
   - Copyright (c) 2019 The CryptoCorrosion Contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### precomputed-hash 0.1.1
 
@@ -2885,7 +2890,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Emilio Cobos Álvarez \<emilio@crisal.io\>
 - Copyright:
   - Copyright (c) 2017 Emilio Cobos Álvarez
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### presser 0.3.1
 
@@ -2894,14 +2899,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Embark \<opensource@embark-studios.com\>, Gray Olson \<gray@grayolson.com
 - Copyright:
   - Copyright (c) 2019 Embark Studios
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### process-wrap 10.0.1
 
 - License: Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Félix Saparelli \<felix@passcod.name\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 38](#text-38-copyright-of-process-wrap) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 39](#text-39-copyright-of-process-wrap) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### profiling 1.0.18
 
@@ -2909,8 +2914,8 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Authors: Philip Degarmo \<aclysma@gmail.com\>
 - Copyright:
-  - Copyright (c) Philip Degarmo \<aclysma@gmail.com\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) 2020 Philip Degarmo and other contributors
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### pxfm 0.1.30
 
@@ -2920,7 +2925,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2024 Radzivon Bartoshyk
   - Copyright (c) Radzivon Bartoshyk. All rights reserved.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 14](#text-14-bsd-3-clause-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 15](#text-15-bsd-3-clause-license) (`LICENSE.md`)
 
 ### quick-error 2.0.1
 
@@ -2929,7 +2934,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Paul Colomiets \<paul@colomiets.name\>, Colin Kiegel \<kiegel@gmx.de\>
 - Copyright:
   - Copyright (c) 2015 The quick-error Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rand 0.10.4
 
@@ -2939,7 +2944,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2018 Developers of the Rand project
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 39](#text-39-copyright-of-rand) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 40](#text-40-copyright-of-rand) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rand 0.9.5
 
@@ -2949,7 +2954,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2018 Developers of the Rand project
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 39](#text-39-copyright-of-rand) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 40](#text-40-copyright-of-rand) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rand_chacha 0.9.0
 
@@ -2959,7 +2964,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2018 Developers of the Rand project
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 39](#text-39-copyright-of-rand) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 40](#text-40-copyright-of-rand) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rand_core 0.10.1
 
@@ -2968,7 +2973,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rand Project Developers
 - Copyright:
   - Copyright (c) 2018-2026 The Rand Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 40](#text-40-copyright-of-rand_core) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 41](#text-41-copyright-of-rand_core) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rand_core 0.9.5
 
@@ -2978,7 +2983,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2018 Developers of the Rand project
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 39](#text-39-copyright-of-rand) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 40](#text-40-copyright-of-rand) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### range-alloc 0.1.5
 
@@ -2987,47 +2992,47 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: the gfx-rs Developers
 - Copyright:
   - Copyright (c) 2023 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### ratex-font 0.1.16
 
 - License: MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Copyright:
-  - Copyright (c) the ratex-font authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) erweixin
+- Texts: [Text 77](#text-77-mit-license) (`LICENSE`)
 
 ### ratex-layout 0.1.16
 
 - License: MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Copyright:
-  - Copyright (c) the ratex-layout authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) erweixin
+- Texts: [Text 77](#text-77-mit-license) (`LICENSE`)
 
 ### ratex-lexer 0.1.16
 
 - License: MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Copyright:
-  - Copyright (c) the ratex-lexer authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) erweixin
+- Texts: [Text 77](#text-77-mit-license) (`LICENSE`)
 
 ### ratex-parser 0.1.16
 
 - License: MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Copyright:
-  - Copyright (c) the ratex-parser authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) erweixin
+- Texts: [Text 77](#text-77-mit-license) (`LICENSE`)
 
 ### ratex-types 0.1.16
 
 - License: MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Copyright:
-  - Copyright (c) the ratex-types authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) erweixin
+- Texts: [Text 77](#text-77-mit-license) (`LICENSE`)
 
 ### raw-window-handle 0.6.2
 
@@ -3037,20 +3042,20 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2019 Osspial
   - Copyright (c) 2020 Osspial
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 64](#text-64-mit-license) (`LICENSE-MIT.md`), [Text 107](#text-107-zlib-license) (`LICENSE-ZLIB.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 66](#text-66-mit-license) (`LICENSE-MIT.md`), [Text 112](#text-112-zlib-license) (`LICENSE-ZLIB.md`)
 
 ### raw-window-metal 1.1.0
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### ref-cast 1.0.27
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### regex 1.13.1
 
@@ -3059,7 +3064,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers, Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### regex-automata 0.4.18
 
@@ -3068,7 +3073,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers, Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### regex-lite 0.1.9
 
@@ -3077,7 +3082,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Rust Project Developers, Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### regex-syntax 0.8.11
 
@@ -3087,7 +3092,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
   - Copyright © 1991-2018 Unicode, Inc. All rights reserved.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 105](#text-105-unicode-license-v3) (`src/unicode_tables/LICENSE-UNICODE`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 110](#text-110-unicode-license-v3) (`src/unicode_tables/LICENSE-UNICODE`)
 
 ### relative-path 2.0.3
 
@@ -3096,7 +3101,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: John-John Tedro \<udoprog@tedro.se\>
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### renderdoc-sys 1.1.0
 
@@ -3105,7 +3110,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Eyal Kalderon \<ebkalderon@gmail.com\>
 - Copyright:
   - Copyright (c) 2022 Eyal Kalderon
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### reqwest 0.13.5
 
@@ -3115,7 +3120,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2016 Sean McArthur
   - Copyright (c) 2016-2026 Sean McArthur
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### resvg 0.46.0
 
@@ -3123,7 +3128,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright 2017 the Resvg Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rgb 0.8.53
 
@@ -3132,7 +3137,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Kornel Lesiński \<kornel@geekhood.net\>, James Forster \<james.forsterer@gmail.com\>
 - Copyright:
   - Copyright (c) 2019 Kornel
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### ring 0.17.14
 
@@ -3143,7 +3148,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2015 The Chromium Authors. All rights reserved.
   - Copyright 2015-2025 Brian Smith.
   - Copyright 2015-2020 the fiat-crypto authors (see the AUTHORS file)
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-BoringSSL`), [Text 1](#text-1-apache-license-20) (`src/polyfill/once_cell/LICENSE-APACHE`), [Text 50](#text-50-isc-license) (`LICENSE-other-bits`), [Text 54](#text-54-license-of-ring) (`LICENSE`), [Text 55](#text-55-license-of-ring) (`third_party/fiat/LICENSE`), [Text 76](#text-76-mit-license) (`src/polyfill/once_cell/LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-BoringSSL`), [Text 1](#text-1-apache-license-20) (`src/polyfill/once_cell/LICENSE-APACHE`), [Text 51](#text-51-isc-license) (`LICENSE-other-bits`), [Text 55](#text-55-license-of-ring) (`LICENSE`), [Text 56](#text-56-license-of-ring) (`third_party/fiat/LICENSE`), [Text 78](#text-78-mit-license) (`src/polyfill/once_cell/LICENSE-MIT`)
 
 ### rmcp 3.11.0
 
@@ -3151,7 +3156,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
-- Texts: [Text 98](#text-98-several-licenses-apache-license-20-mit-license) (`LICENSE`)
+- Texts: [Text 103](#text-103-several-licenses-apache-license-20-mit-license) (`LICENSE`)
 
 ### ropey 1.6.1
 
@@ -3160,7 +3165,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Nathan Vegdahl \<cessen@cessen.com\>
 - Copyright:
   - Copyright (c) 2017 Nathan Vegdahl
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE.md`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE.md`)
 
 ### roxmltree 0.20.0
 
@@ -3169,7 +3174,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Yevhenii Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2018 Yevhenii Reizner
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### roxmltree 0.21.2
 
@@ -3178,7 +3183,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Yevhenii Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2018 Yevhenii Reizner
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### rquickjs 0.14.0
 
@@ -3188,7 +3193,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2020 Mees Delzenne
   - Copyright (c) 2025 Rquickjs Contributors
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### rquickjs-core 0.14.0
 
@@ -3196,8 +3201,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Mees Delzenne \<mees.delzenne@gmail.com\>, K. \<kayo@illumium.org\>
 - Copyright:
-  - Copyright (c) Mees Delzenne \<mees.delzenne@gmail.com\>, K. \<kayo@illumium.org\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) 2020 Mees Delzenne
+  - Copyright (c) 2025 Rquickjs Contributors
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### rquickjs-sys 0.14.0
 
@@ -3209,7 +3215,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2017-2024 Charlie Gordon
   - Copyright (c) 2023-2026 Ben Noordhuis
   - Copyright (c) 2023-2026 Saúl Ibarra Corretgé
-- Texts: [Text 62](#text-62-mit-license) (`quickjs/LICENSE`)
+  - Copyright (c) 2020 Mees Delzenne
+  - Copyright (c) 2025 Rquickjs Contributors
+- Texts: [Text 64](#text-64-mit-license) (`quickjs/LICENSE`), [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### rust-embed 8.14.0
 
@@ -3218,7 +3226,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: pyrossh
 - Copyright:
   - Copyright (c) 2018 pyros2097
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### rust-embed-utils 8.14.0
 
@@ -3227,7 +3235,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: pyrossh
 - Copyright:
   - Copyright (c) 2018 pyros2097
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### rust-i18n 4.2.4
 
@@ -3236,43 +3244,43 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Jason Lee \<huacnlee@gmail.com\>
 - Copyright:
   - Copyright (c) 2021 Longbridge
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### rust-i18n-support 4.2.4
 
 - License: MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Copyright:
-  - Copyright (c) the rust-i18n-support authors
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) 2021 Longbridge
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### rustc-hash 1.1.0
 
 - License: Apache-2.0/MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rustc-hash 2.1.3
 
 - License: Apache-2.0 OR MIT
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rustix 1.1.6
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, macOS app, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>, Jakub Konka \<kubkon@jakubkonka.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 41](#text-41-copyright-of-rustix) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 42](#text-42-copyright-of-rustix) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rustix-linux-procfs 0.1.1
 
 - License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 - Ships in: Docker image, Linux app
 - Authors: Dan Gohman \<dev@sunfishcode.online\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 42](#text-42-copyright-of-rustix-linux-procfs) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`LICENSE-Apache-2.0_WITH_LLVM-exception`), [Text 43](#text-43-copyright-of-rustix-linux-procfs) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rustls 0.23.46
 
@@ -3281,7 +3289,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016, Joseph Birr-Pixton \<jpixton@gmail.com\>
   - Copyright (c) 2016 Joseph Birr-Pixton \<jpixton@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 49](#text-49-isc-license) (`LICENSE-ISC`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 50](#text-50-isc-license) (`LICENSE-ISC`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rustls-native-certs 0.8.5
 
@@ -3290,7 +3298,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016, Joseph Birr-Pixton \<jpixton@gmail.com\>
   - Copyright (c) 2016 Joseph Birr-Pixton \<jpixton@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 49](#text-49-isc-license) (`LICENSE-ISC`), [Text 56](#text-56-license-of-rustls-native-certs) (`LICENSE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 50](#text-50-isc-license) (`LICENSE-ISC`), [Text 57](#text-57-license-of-rustls-native-certs) (`LICENSE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rustls-pki-types 1.16.0
 
@@ -3299,7 +3307,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2023 Dirkjan Ochtman
   - Copyright (c) 2023 Dirkjan Ochtman \<dirkjan@ochtman.nl\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### rustls-platform-verifier 0.7.1
 
@@ -3307,7 +3315,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2022 1Password
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### rustls-webpki 0.103.17
 
@@ -3315,7 +3323,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright 2015 Brian Smith.
-- Texts: [Text 51](#text-51-isc-license) (`LICENSE`)
+- Texts: [Text 52](#text-52-isc-license) (`LICENSE`)
 
 ### rustybuzz 0.20.1
 
@@ -3326,7 +3334,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) HarfBuzz developers
   - Copyright (c) 2020 Yevhenii Reizner
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`), [Text 77](#text-77-mit-license) (`scripts/ms-use/COPYING`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`), [Text 79](#text-79-mit-license) (`scripts/ms-use/COPYING`)
 
 ### ryu 1.0.23
 
@@ -3342,7 +3350,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2017 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### schemars 1.2.3
 
@@ -3351,7 +3359,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Graham Esau \<gesau@hotmail.co.uk\>
 - Copyright:
   - Copyright (c) 2019 Graham Esau
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### scopeguard 1.2.0
 
@@ -3360,7 +3368,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: bluss
 - Copyright:
   - Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### security-framework 3.7.0
 
@@ -3369,7 +3377,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Steven Fackler \<sfackler@gmail.com\>, Kornel \<kornel@geekhood.net\>
 - Copyright:
   - Copyright (c) 2015 Steven Fackler
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### security-framework-sys 2.17.0
 
@@ -3378,41 +3386,41 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Steven Fackler \<sfackler@gmail.com\>, Kornel \<kornel@geekhood.net\>
 - Copyright:
   - Copyright (c) 2015 Steven Fackler
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### semver 1.0.28
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### serde 1.0.229
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: Erick Tryzelaar \<erick.tryzelaar@gmail.com\>, David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### serde_core 1.0.229
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: Erick Tryzelaar \<erick.tryzelaar@gmail.com\>, David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### serde_json 1.0.154
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### serde_path_to_error 0.1.20
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### serde_urlencoded 0.7.1
 
@@ -3421,7 +3429,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Anthony Ramine \<n.oxyde@gmail.com\>
 - Copyright:
   - Copyright (c) 2016 Anthony Ramine
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sha1 0.10.7
 
@@ -3432,7 +3440,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2006-2009 Graydon Hoare
   - Copyright (c) 2009-2013 Mozilla Foundation
   - Copyright (c) 2016 Artyom Pavlov
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sha2 0.10.9
 
@@ -3443,7 +3451,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2006-2009 Graydon Hoare
   - Copyright (c) 2009-2013 Mozilla Foundation
   - Copyright (c) 2016 Artyom Pavlov
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sha2 0.11.1
 
@@ -3455,7 +3463,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2016 Artyom Pavlov
   - Copyright (c) 2009-2013 Mozilla Foundation
   - Copyright (c) 2006-2009 Graydon Hoare
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sharded-slab 0.1.7
 
@@ -3464,7 +3472,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Eliza Weisman \<eliza@buoyant.io\>
 - Copyright:
   - Copyright (c) 2019 Eliza Weisman
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### signal-hook-registry 1.4.8
 
@@ -3473,7 +3481,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Michal 'vorner' Vaner \<vorner@vorner.cz\>, Masaki Hara \<ackie.h.gmai@gmail.com\>
 - Copyright:
   - Copyright (c) 2017 tokio-jsonrpc developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### signature 2.2.0
 
@@ -3482,7 +3490,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: RustCrypto Developers
 - Copyright:
   - Copyright (c) 2018-2023 RustCrypto Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### simd-adler32 0.3.10
 
@@ -3491,14 +3499,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Marvin Countryman \<me@maar.vin\>
 - Copyright:
   - Copyright (c) \[2021\] \[Marvin Countryman\]
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE.md`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE.md`)
 
 ### simdutf8 0.1.5
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Hans Kratz \<hans@appfour.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-Apache`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-Apache`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### simplecss 0.2.2
 
@@ -3506,7 +3514,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2018 Reizner Evgeniy
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### siphasher 1.0.4
 
@@ -3516,7 +3524,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2012-2016 The Rust Project Developers.
   - Copyright 2016-2026 Frank Denis.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 27](#text-27-copying-of-siphasher) (`COPYING`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 28](#text-28-copying-of-siphasher) (`COPYING`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### slab 0.4.12
 
@@ -3525,7 +3533,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Carl Lerche \<me@carllerche.com\>
 - Copyright:
   - Copyright (c) 2019 Carl Lerche
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### slotmap 1.1.1
 
@@ -3534,7 +3542,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Orson Peters \<orsonpeters@gmail.com\>
 - Copyright:
   - Copyright (c) 2021 Orson Peters \<orsonpeters@gmail.com\>
-- Texts: [Text 107](#text-107-zlib-license) (`LICENSE`)
+- Texts: [Text 112](#text-112-zlib-license) (`LICENSE`)
 
 ### smallvec 1.16.5
 
@@ -3543,7 +3551,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Servo Project Developers
 - Copyright:
   - Copyright (c) 2018 The Servo Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### snap 1.1.2
 
@@ -3561,7 +3569,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alex Crichton \<alex@alexcrichton.com\>, Thomas de Zeeuw \<thomasdezeeuw@gmail.com\>
 - Copyright:
   - Copyright (c) 2014 Alex Crichton
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### spin 0.9.9
 
@@ -3570,7 +3578,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mathijs van de Nes \<git@mathijs.vd-nes.nl\>, John Ericson \<git@JohnEricson.me\>, Joshua Barretto \<joshua.s.barretto@gmail.com\>
 - Copyright:
   - Copyright (c) 2014 Mathijs van de Nes
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### spirv 0.4.0+sdk-1.4.341.0
 
@@ -3589,7 +3597,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2020 LaunchBadge, LLC
   - Copyright (c) 2020 LaunchBadge, LLC
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sqlx-core 0.8.6
 
@@ -3599,7 +3607,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2020 LaunchBadge, LLC
   - Copyright (c) 2020 LaunchBadge, LLC
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sqlx-sqlite 0.8.6
 
@@ -3609,7 +3617,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2020 LaunchBadge, LLC
   - Copyright (c) 2020 LaunchBadge, LLC
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sse-stream 0.2.6
 
@@ -3618,7 +3626,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: 4t145 \<u4t145@163.com\>
 - Copyright:
   - Copyright (c) 2024 4t145
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### stable_deref_trait 1.2.1
 
@@ -3627,7 +3635,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Robert Grosse \<n210241048576@gmail.com\>
 - Copyright:
   - Copyright (c) 2017 Robert Grosse
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### static_assertions 1.1.0
 
@@ -3636,14 +3644,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Nikolai Vazquez
 - Copyright:
   - Copyright (c) 2017 Nikolai Vazquez
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### str_indices 0.4.4
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: Nathan Vegdahl \<cessen@cessen.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### strict-num 0.1.1
 
@@ -3652,7 +3660,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Yevhenii Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2022 Yevhenii Reizner
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### string_cache 0.8.9
 
@@ -3661,7 +3669,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Servo Project Developers
 - Copyright:
   - Copyright (c) 2012-2013 Mozilla Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### subtle 2.6.1
 
@@ -3671,7 +3679,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
   - Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
-- Texts: [Text 14](#text-14-bsd-3-clause-license) (`LICENSE`)
+- Texts: [Text 15](#text-15-bsd-3-clause-license) (`LICENSE`)
 
 ### svgtypes 0.16.2
 
@@ -3679,7 +3687,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2018 Yevhenii Reizner
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### sync_wrapper 1.0.2
 
@@ -3695,7 +3703,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tristan Hume \<tristan@thume.ca\>
 - Copyright:
   - Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE.txt`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE.txt`)
 
 ### system-configuration 0.7.0
 
@@ -3704,7 +3712,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mullvad VPN
 - Copyright:
   - Copyright (c) 2024 Mullvad VPN AB
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### system-configuration-sys 0.6.0
 
@@ -3713,7 +3721,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mullvad VPN
 - Copyright:
   - Copyright (c) 2024 Mullvad VPN AB
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### taffy 0.15.1
 
@@ -3721,8 +3729,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: Alice Cecile \<alice.i.cecile@gmail.com\>, Johnathan Kelley \<jkelleyrtp@gmail.com\>, Nico Burns \<nico@nicoburns.com\>
 - Copyright:
-  - Copyright (c) Alice Cecile \<alice.i.cecile@gmail.com\>, Johnathan Kelley \<jkelleyrtp@gmail.com\>, Nico Burns \<nico@nicoburns.com\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) 2018 Visly Inc.
+  - Copyright (c) 2026 Taffy Authors
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### tar 0.4.46
 
@@ -3731,7 +3740,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Alex Crichton \<alex@alexcrichton.com\>
 - Copyright:
   - Copyright (c) The tar-rs Project Contributors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### tendril 0.4.3
 
@@ -3740,21 +3749,21 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Keegan McAllister \<mcallister.keegan@gmail.com\>, Simon Sapin \<simon.sapin@exyr.org\>, Chris Morgan \<me@chrismorgan.info\>
 - Copyright:
   - Copyright (c) 2015 Keegan McAllister
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### thiserror 1.0.69
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### thiserror 2.0.21
 
 - License: MIT OR Apache-2.0
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### thread_local 1.1.10
 
@@ -3763,7 +3772,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Amanieu d'Antras \<amanieu@gmail.com\>
 - Copyright:
   - Copyright (c) 2016 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### thrift 0.17.0
 
@@ -3771,8 +3780,8 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Authors: Apache Thrift Developers \<dev@thrift.apache.org\>
 - Copyright:
-  - Copyright (c) Apache Thrift Developers \<dev@thrift.apache.org\>
-- Texts: [Text 1](#text-1-apache-license-20) (`standard Apache-2.0 text`)
+  - Copyright (C) 2006 - 2019, The Apache Software Foundation
+- Texts: [Text 1](#text-1-apache-license-20) (`standard Apache-2.0 text`), [Text 92](#text-92-notice-of-thrift) (`NOTICE`)
 
 ### tiny-skia 0.11.4
 
@@ -3801,7 +3810,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### tinyvec 1.13.3
 
@@ -3810,7 +3819,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Lokathor \<zefria@gmail.com\>
 - Copyright:
   - Copyright (c) 2019 Daniel "Lokathor" Gee.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 61](#text-61-mit-license) (`LICENSE-MIT.md`), [Text 107](#text-107-zlib-license) (`LICENSE-ZLIB.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.md`), [Text 63](#text-63-mit-license) (`LICENSE-MIT.md`), [Text 112](#text-112-zlib-license) (`LICENSE-ZLIB.md`)
 
 ### tokio 1.54.1
 
@@ -3819,7 +3828,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tokio Contributors \<team@tokio.rs\>
 - Copyright:
   - Copyright (c) Tokio Contributors
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### tokio-rustls 0.26.6
 
@@ -3828,7 +3837,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2017 quininer kel
   - Copyright (c) 2017 quininer kel
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### tokio-stream 0.1.19
 
@@ -3837,7 +3846,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tokio Contributors \<team@tokio.rs\>
 - Copyright:
   - Copyright (c) Tokio Contributors
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### tokio-tungstenite 0.28.0
 
@@ -3847,7 +3856,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2017 Daniel Abramov
   - Copyright (c) 2017 Alexey Galakhov
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tokio-util 0.7.20
 
@@ -3856,7 +3865,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tokio Contributors \<team@tokio.rs\>
 - Copyright:
   - Copyright (c) Tokio Contributors
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE`)
 
 ### tower 0.5.3
 
@@ -3865,7 +3874,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tower Maintainers \<team@tower-rs.com\>
 - Copyright:
   - Copyright (c) 2019 Tower Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tower-http 0.6.11
 
@@ -3874,7 +3883,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tower Maintainers \<team@tower-rs.com\>
 - Copyright:
   - Copyright (c) 2019-2021 Tower Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tower-http 0.7.1
 
@@ -3883,7 +3892,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tower Maintainers \<team@tower-rs.com\>
 - Copyright:
   - Copyright (c) 2019-2021 Tower Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tower-layer 0.3.3
 
@@ -3892,7 +3901,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tower Maintainers \<team@tower-rs.com\>
 - Copyright:
   - Copyright (c) 2019 Tower Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tower-service 0.3.3
 
@@ -3901,7 +3910,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tower Maintainers \<team@tower-rs.com\>
 - Copyright:
   - Copyright (c) 2019 Tower Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tracing 0.1.44
 
@@ -3910,7 +3919,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Eliza Weisman \<eliza@buoyant.io\>, Tokio Contributors \<team@tokio.rs\>
 - Copyright:
   - Copyright (c) 2019 Tokio Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tracing-core 0.1.36
 
@@ -3920,7 +3929,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2019 Tokio Contributors
   - Copyright (c) 2014 Mathijs van de Nes
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`), [Text 62](#text-62-mit-license) (`src/spin/LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`), [Text 64](#text-64-mit-license) (`src/spin/LICENSE`)
 
 ### tracing-log 0.2.0
 
@@ -3929,7 +3938,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Tokio Contributors \<team@tokio.rs\>
 - Copyright:
   - Copyright (c) 2019 Tokio Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### tracing-subscriber 0.3.23
 
@@ -3938,7 +3947,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Eliza Weisman \<eliza@buoyant.io\>, David Barsky \<me@davidbarsky.com\>, Tokio Contributors \<team@tokio.rs\>
 - Copyright:
   - Copyright (c) 2019 Tokio Contributors
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### triomphe 0.1.17
 
@@ -3947,7 +3956,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Manish Goregaokar \<manishsmail@gmail.com\>, The Servo Project Developers
 - Copyright:
   - Copyright (c) 2019 Manish Goregaokar
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### try-lock 0.2.5
 
@@ -3957,7 +3966,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2018-2023 Sean McArthur
   - Copyright (c) 2016 Alex Crichton
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### ttf-parser 0.25.1
 
@@ -3966,7 +3975,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Caleb Maclennan \<caleb@alerque.com\>, Laurenz Stampfl \<laurenz.stampfl@gmail.com\>, Yevhenii Reizner \<razrfalcon@gmail.com\>, خالد حسني (Khaled Hosny) \<khaled@aliftype.com\>
 - Copyright:
   - Copyright (c) 2018 Yevhenii Reizner
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### tungstenite 0.28.0
 
@@ -3976,12 +3985,12 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2017 Alexey Galakhov
   - Copyright (c) 2016 Jason Housley
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### two-face 0.4.5
 
 - License: MIT OR Apache-2.0
-- Ships in: macOS app, Windows app, Linux app
+- Ships in: macOS app, Windows app, Linux app, web UI
 - Copyright:
   - Copyright (c) 2023-2023 The \`two-face\` developers (https://github.com/CosmicHorrorDev/two-face).
   - Copyright (c) 2012-2014 John Nilsson
@@ -4042,7 +4051,8 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2021 Keith Hall
   - Copyright (c) 2019
   - Copyright (c) 2021 Bartłomiej Maryńczak
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Jsonnet/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Kotlin/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Lean/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/NSIS/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SystemVerilog/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/TypeScript/LICENSE`), [Text 8](#text-8-bsd-2-clause-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Apache/LICENSE`), [Text 9](#text-9-bsd-2-clause-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/HTML (Twig)/LICENSE`), [Text 10](#text-10-bsd-2-clause-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Org mode/LICENSE`), [Text 57](#text-57-license-of-two-face) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Crystal/LICENSE`), [Text 58](#text-58-license-of-two-face) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SLS/LICENSE`), [Text 61](#text-61-mit-license) (`generated/acknowledgements_full.bin: syntaxes/01_Packages/Rust/LICENSE.txt`), [Text 61](#text-61-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Dart/LICENSE`), [Text 61](#text-61-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/PureScript/NOTICE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/AWK/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/CFML/LICENSE.md`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Crontab/cron_descriptor/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Docker/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/DotENV/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Elm/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Email/LICENSE.md`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Groff/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/LiveScript/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Ninja/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Nix/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Protobuf/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Puppet/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/QML/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Robot/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Swift/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/VimL/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Vue/LICENSE`), [Text 62](#text-62-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/gnuplot/LICENSE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Ada/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/CMake/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/CoffeeScript/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Crontab/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Elixir/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Fish/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/JavaScript (Babel)/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/LLVM/LICENSE.txt`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SCSS_Sass/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SublimeEthereum/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Svelte/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/TOML/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Terraform/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/cmd-help/LICENSE.txt`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/http-request-response/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/varlink/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/vscode-wgsl/LICENSE`), [Text 69](#text-69-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/AsciiDoc/LICENSE`), [Text 69](#text-69-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Slim/LICENSE`), [Text 78](#text-78-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Julia/LICENSE`), [Text 79](#text-79-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/MediaWiki/license.md`), [Text 80](#text-80-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Nginx/LICENSE.md`), [Text 81](#text-81-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/PowerShell/LICENSE`), [Text 82](#text-82-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Stylus/LICENSE`), [Text 83](#text-83-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Zig/LICENSE`), [Text 84](#text-84-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/hosts/LICENSE.md`)
+- Note: Also in the web UI, which cargo tree does not show: nsh-base loads two-face's syntax definitions in the browser from nsh-syntaxes.bin, a copy of two-face's dump that \`nsh package --target web\` puts beside the WebAssembly module.
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Jsonnet/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Kotlin/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Lean/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/NSIS/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SystemVerilog/LICENSE`), [Text 1](#text-1-apache-license-20) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/TypeScript/LICENSE`), [Text 8](#text-8-bsd-2-clause-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Apache/LICENSE`), [Text 9](#text-9-bsd-2-clause-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/HTML (Twig)/LICENSE`), [Text 10](#text-10-bsd-2-clause-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Org mode/LICENSE`), [Text 58](#text-58-license-of-two-face) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Crystal/LICENSE`), [Text 59](#text-59-license-of-two-face) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SLS/LICENSE`), [Text 63](#text-63-mit-license) (`generated/acknowledgements_full.bin: syntaxes/01_Packages/Rust/LICENSE.txt`), [Text 63](#text-63-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Dart/LICENSE`), [Text 63](#text-63-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/PureScript/NOTICE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/AWK/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/CFML/LICENSE.md`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Crontab/cron_descriptor/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Docker/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/DotENV/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Elm/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Email/LICENSE.md`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Groff/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/LiveScript/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Ninja/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Nix/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Protobuf/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Puppet/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/QML/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Robot/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Swift/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/VimL/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Vue/LICENSE`), [Text 64](#text-64-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/gnuplot/LICENSE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Ada/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/CMake/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/CoffeeScript/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Crontab/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Elixir/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Fish/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/JavaScript (Babel)/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/LLVM/LICENSE.txt`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SCSS_Sass/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/SublimeEthereum/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Svelte/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/TOML/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Terraform/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/cmd-help/LICENSE.txt`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/http-request-response/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/varlink/LICENSE`), [Text 66](#text-66-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/vscode-wgsl/LICENSE`), [Text 70](#text-70-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/AsciiDoc/LICENSE`), [Text 70](#text-70-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Slim/LICENSE`), [Text 80](#text-80-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Julia/LICENSE`), [Text 81](#text-81-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/MediaWiki/license.md`), [Text 82](#text-82-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Nginx/LICENSE.md`), [Text 83](#text-83-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/PowerShell/LICENSE`), [Text 84](#text-84-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Stylus/LICENSE`), [Text 85](#text-85-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/Zig/LICENSE`), [Text 86](#text-86-mit-license) (`generated/acknowledgements_full.bin: syntaxes/02_Extra/hosts/LICENSE.md`)
 
 ### twox-hash 1.6.3
 
@@ -4051,7 +4061,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Jake Goulding \<jake.goulding@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Jake Goulding
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE.txt`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE.txt`)
 
 ### twox-hash 2.1.5
 
@@ -4060,14 +4070,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Jake Goulding \<jake.goulding@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Jake Goulding
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE.txt`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE.txt`)
 
 ### typed-path 0.13.0
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app
 - Authors: Chip Senkbeil \<chip@senkbeil.org\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### typenum 1.20.1
 
@@ -4076,7 +4086,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2014 Paho Lurie-Gregg
   - Copyright (c) 2014 Paho Lurie-Gregg
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 59](#text-59-license-of-typenum) (`LICENSE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 60](#text-60-license-of-typenum) (`LICENSE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### unicase 2.10.0
 
@@ -4085,7 +4095,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2014-2026 Sean McArthur
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### unicode-bidi 0.3.18
 
@@ -4094,7 +4104,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The Servo Project Developers
 - Copyright:
   - Copyright (c) 2015 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 43](#text-43-copyright-of-unicode-bidi) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 44](#text-44-copyright-of-unicode-bidi) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### unicode-bidi-mirroring 0.4.0
 
@@ -4103,7 +4113,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Yevhenii Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2020 Yevhenii Reizner
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### unicode-ccc 0.4.0
 
@@ -4112,7 +4122,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Yevhenii Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2020 Yevhenii Reizner
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### unicode-general-category 1.1.0
 
@@ -4128,7 +4138,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Boshen \<boshenc@gmail.com\>, erick.tryzelaar \<erick.tryzelaar@gmail.com\>, kwantam \<kwantam@gmail.com\>, Manish Goregaokar \<manishsmail@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 44](#text-44-copyright-of-unicode-id) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 45](#text-45-copyright-of-unicode-id) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### unicode-ident 1.0.27
 
@@ -4137,7 +4147,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: David Tolnay \<dtolnay@gmail.com\>
 - Copyright:
   - Copyright © 1991-2023 Unicode, Inc.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 106](#text-106-unicode-license-v3) (`LICENSE-UNICODE`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 111](#text-111-unicode-license-v3) (`LICENSE-UNICODE`)
 
 ### unicode-linebreak 0.1.5
 
@@ -4154,7 +4164,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2015 The Rust Project Developers
   - Copyright © 1991-2023 Unicode, Inc.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 44](#text-44-copyright-of-unicode-id) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 106](#text-106-unicode-license-v3) (`LICENSE-UNICODE`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 45](#text-45-copyright-of-unicode-id) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 111](#text-111-unicode-license-v3) (`LICENSE-UNICODE`)
 
 ### unicode-properties 0.1.5
 
@@ -4164,7 +4174,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2015 The Rust Project Developers
   - Copyright © 1991-2026 Unicode, Inc.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 44](#text-44-copyright-of-unicode-id) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 106](#text-106-unicode-license-v3) (`LICENSE-UNICODE`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 45](#text-45-copyright-of-unicode-id) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`), [Text 111](#text-111-unicode-license-v3) (`LICENSE-UNICODE`)
 
 ### unicode-script 0.5.9
 
@@ -4174,7 +4184,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2021 The Unicode-rs Developers
   - Copyright (c) 2019 Manish Goregaokar
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### unicode-segmentation 1.13.3
 
@@ -4183,7 +4193,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: kwantam \<kwantam@gmail.com\>, Manish Goregaokar \<manishsmail@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 44](#text-44-copyright-of-unicode-id) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 45](#text-45-copyright-of-unicode-id) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### unicode-vo 0.1.0
 
@@ -4192,7 +4202,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Evgeniy Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2018 Reizner Evgeniy
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### unicode-width 0.2.3
 
@@ -4201,7 +4211,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: kwantam \<kwantam@gmail.com\>, Manish Goregaokar \<manishsmail@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 The Rust Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 44](#text-44-copyright-of-unicode-id) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 45](#text-45-copyright-of-unicode-id) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### untrusted 0.9.0
 
@@ -4210,7 +4220,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Brian Smith \<brian@briansmith.org\>
 - Copyright:
   - Copyright 2015-2016 Brian Smith.
-- Texts: [Text 52](#text-52-isc-license) (`LICENSE.txt`)
+- Texts: [Text 53](#text-53-isc-license) (`LICENSE.txt`)
 
 ### ureq 3.5.2
 
@@ -4219,7 +4229,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Martin Algesten \<martin@algesten.se\>, Jacob Hoffman-Andrews \<ureq@hoffman-andrews.com\>
 - Copyright:
   - Copyright (c) 2019 Martin Algesten
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`)
 
 ### ureq-proto 0.7.1
 
@@ -4228,7 +4238,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Martin Algesten \<martin@algesten.se\>
 - Copyright:
   - Copyright 2022 Martin Algesten
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.txt`), [Text 61](#text-61-mit-license) (`LICENSE-MIT.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE.txt`), [Text 63](#text-63-mit-license) (`LICENSE-MIT.txt`)
 
 ### url 2.5.8
 
@@ -4237,7 +4247,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The rust-url developers
 - Copyright:
   - Copyright (c) 2013-2025 The rust-url developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### usvg 0.46.0
 
@@ -4245,21 +4255,21 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright 2017 the Resvg Authors
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### utf-8 0.7.6
 
 - License: MIT OR Apache-2.0
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: Simon Sapin \<simon.sapin@exyr.org\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### utf8-zero 0.8.1
 
 - License: MIT OR Apache-2.0
 - Ships in: Windows app, Linux app
 - Authors: Simon Sapin \<simon.sapin@exyr.org\>, Martin Algesten \<martin@algesten.se\>
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### utf8_iter 1.1.0
 
@@ -4268,7 +4278,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Henri Sivonen \<hsivonen@hsivonen.fi\>
 - Copyright:
   - Copyright Mozilla Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 45](#text-45-copyright-of-utf8_iter) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 46](#text-46-copyright-of-utf8_iter) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### utf8parse 0.2.2
 
@@ -4277,7 +4287,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Joe Wilm \<joe@jwilm.com\>, Christian Duerr \<contact@christianduerr.com\>
 - Copyright:
   - Copyright (c) 2016 Joe Wilm
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### utf_types 1.0.0
 
@@ -4286,7 +4296,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Henri Sivonen \<hsivonen@hsivonen.fi\>
 - Copyright:
   - Copyright Mozilla Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 46](#text-46-copyright-of-utf_types) (`COPYRIGHT`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 47](#text-47-copyright-of-utf_types) (`COPYRIGHT`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### uuid 1.29.3
 
@@ -4295,7 +4305,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2014 The Rust Project Developers
   - Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### vte 0.15.0
 
@@ -4304,7 +4314,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Joe Wilm \<joe@jwilm.com\>, Christian Duerr \<contact@christianduerr.com\>
 - Copyright:
   - Copyright (c) 2016 Joe Wilm
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### walkdir 2.5.0
 
@@ -4313,7 +4323,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2015 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### want 0.3.2
 
@@ -4322,7 +4332,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Sean McArthur \<sean@seanmonstar.com\>
 - Copyright:
   - Copyright (c) 2018-2019 Sean McArthur
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### wayland-sys 0.31.11
 
@@ -4331,19 +4341,19 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Elinor Berger \<elinor@safaradeg.net\>
 - Copyright:
   - Copyright (c) 2015 Elinor Berger
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE.txt`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE.txt`)
 
 ### webpki-roots 0.26.11
 
 - License: CDLA-Permissive-2.0
 - Ships in: macOS app, Windows app, Linux app
-- Texts: [Text 47](#text-47-community-data-license-agreement-permissive-20) (`LICENSE`)
+- Texts: [Text 48](#text-48-community-data-license-agreement-permissive-20) (`LICENSE`)
 
 ### webpki-roots 1.0.12
 
 - License: CDLA-Permissive-2.0
 - Ships in: macOS app, Windows app, Linux app
-- Texts: [Text 47](#text-47-community-data-license-agreement-permissive-20) (`LICENSE`)
+- Texts: [Text 48](#text-48-community-data-license-agreement-permissive-20) (`LICENSE`)
 
 ### weezl 0.1.12
 
@@ -4352,7 +4362,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The image-rs Developers
 - Copyright:
   - Copyright (c) HeroicKatora 2020
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`)
 
 ### wgpu 29.0.4
 
@@ -4361,7 +4371,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### wgpu-core 29.0.4
 
@@ -4370,7 +4380,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### wgpu-core-deps-apple 29.0.4
 
@@ -4379,7 +4389,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### wgpu-core-deps-windows-linux-android 29.0.4
 
@@ -4388,7 +4398,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### wgpu-hal 29.0.4
 
@@ -4397,7 +4407,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### wgpu-naga-bridge 29.0.4
 
@@ -4406,7 +4416,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### wgpu-types 29.0.4
 
@@ -4415,7 +4425,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: gfx-rs developers
 - Copyright:
   - Copyright (c) 2025 The gfx-rs developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 64](#text-64-mit-license) (`LICENSE.MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.APACHE`), [Text 66](#text-66-mit-license) (`LICENSE.MIT`)
 
 ### which 8.0.6
 
@@ -4424,7 +4434,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Harry Fei \<tiziyuanfang@gmail.com\>, Jacob Kiesel \<jake@bitcrafters.co\>
 - Copyright:
   - Copyright (c) 2015 fangyuanziti
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE.txt`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE.txt`)
 
 ### winapi-util 0.1.11
 
@@ -4433,7 +4443,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Andrew Gallant \<jamslam@gmail.com\>
 - Copyright:
   - Copyright (c) 2017 Andrew Gallant
-- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 103](#text-103-the-unlicense) (`UNLICENSE`)
+- Texts: [Text 25](#text-25-copying-of-aho-corasick) (`COPYING`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 108](#text-108-the-unlicense) (`UNLICENSE`)
 
 ### windows 0.62.2
 
@@ -4441,7 +4451,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-collections 0.3.2
 
@@ -4449,7 +4459,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-core 0.62.2
 
@@ -4457,7 +4467,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-future 0.3.2
 
@@ -4465,7 +4475,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-link 0.2.1
 
@@ -4473,7 +4483,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-numerics 0.3.1
 
@@ -4481,7 +4491,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-registry 0.6.1
 
@@ -4489,7 +4499,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-result 0.4.1
 
@@ -4497,7 +4507,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-strings 0.5.1
 
@@ -4505,7 +4515,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-sys 0.52.0
 
@@ -4514,7 +4524,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Microsoft
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-sys 0.61.2
 
@@ -4522,7 +4532,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-targets 0.52.6
 
@@ -4531,7 +4541,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Microsoft
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows-threading 0.2.1
 
@@ -4539,7 +4549,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Windows app
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### windows_x86_64_msvc 0.52.6
 
@@ -4548,7 +4558,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Microsoft
 - Copyright:
   - Copyright (c) Microsoft Corporation.
-- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 77](#text-77-mit-license) (`license-mit`)
+- Texts: [Text 1](#text-1-apache-license-20) (`license-apache-2.0`), [Text 79](#text-79-mit-license) (`license-mit`)
 
 ### winx 0.36.4
 
@@ -4564,7 +4574,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### wuff 0.2.10
 
@@ -4572,8 +4582,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app, web UI
 - Authors: Nico Burns \<nico@nicoburns.com\>
 - Copyright:
-  - Copyright (c) Nico Burns \<nico@nicoburns.com\>
-- Texts: [Text 64](#text-64-mit-license) (`standard MIT text`)
+  - Copyright (c) 2013-2017 by the WOFF2 Authors.
+  - Copyright (c) 2025 by Nico Burns.
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE`)
 
 ### xml5ever 0.18.1
 
@@ -4582,7 +4593,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The xml5ever project developers
 - Copyright:
   - Copyright (c) 2014 The html5ever Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### xmlwriter 0.1.0
 
@@ -4591,7 +4602,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Evgeniy Reizner \<razrfalcon@gmail.com\>
 - Copyright:
   - Copyright (c) 2019 Reizner Evgeniy
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### yoke 0.8.4
 
@@ -4600,7 +4611,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Manish Goregaokar \<manishsmail@gmail.com\>
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### zerocopy 0.8.63
 
@@ -4609,7 +4620,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright 2023 The Fuchsia Authors
   - Copyright 2019 The Fuchsia Authors.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 11](#text-11-bsd-2-clause-license) (`LICENSE-BSD`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 11](#text-11-bsd-2-clause-license) (`LICENSE-BSD`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### zerofrom 0.1.8
 
@@ -4618,7 +4629,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### zeroize 1.9.1
 
@@ -4627,7 +4638,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The RustCrypto Project Developers
 - Copyright:
   - Copyright (c) 2018-2026 The RustCrypto Project Developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### zerotrie 0.2.5
 
@@ -4636,7 +4647,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### zerovec 0.11.9
 
@@ -4645,7 +4656,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The ICU4X Project Developers
 - Copyright:
   - Copyright © 2020-2024 Unicode, Inc.
-- Texts: [Text 104](#text-104-unicode-license-v3) (`LICENSE`)
+- Texts: [Text 109](#text-109-unicode-license-v3) (`LICENSE`)
 
 ### zip 9.8.1
 
@@ -4654,7 +4665,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: Mathijs van de Nes \<git@mathijs.vd-nes.nl\>, Marli Frost \<marli@frost.red\>, Ryan Levick \<ryan.levick@gmail.com\>, Chris Hennick \<hennickc@amazon.com\>
 - Copyright:
   - Copyright (c) 2014 Mathijs van de Nes
-- Texts: [Text 62](#text-62-mit-license) (`LICENSE`)
+- Texts: [Text 64](#text-64-mit-license) (`LICENSE`)
 
 ### zlib-rs 0.6.8
 
@@ -4662,14 +4673,14 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - (C) 2024 Trifecta Tech Foundation
-- Texts: [Text 107](#text-107-zlib-license) (`LICENSE`)
+- Texts: [Text 112](#text-112-zlib-license) (`LICENSE`)
 
 ### zmij 1.0.23
 
 - License: MIT
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Authors: David Tolnay \<dtolnay@gmail.com\>
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE-MIT`)
+- Texts: [Text 63](#text-63-mit-license) (`LICENSE-MIT`)
 
 ### zopfli 0.8.4
 
@@ -4732,7 +4743,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) zune-image developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 109](#text-109-zlib-license) (`LICENSE-ZLIB`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`), [Text 114](#text-114-zlib-license) (`LICENSE-ZLIB`)
 
 ### zune-jpeg 0.5.15
 
@@ -4741,9 +4752,35 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: caleb \<etemesicaleb@gmail.com\>
 - Copyright:
   - Copyright (c) zune-image developers
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`LICENSE-MIT`), [Text 109](#text-109-zlib-license) (`LICENSE-ZLIB`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 66](#text-66-mit-license) (`LICENSE-MIT`), [Text 114](#text-114-zlib-license) (`LICENSE-ZLIB`)
 
 ## Other third-party material
+
+### Rust standard library
+
+- License: (Apache-2.0 OR MIT) AND Unicode-3.0
+- Ships in: Docker image, macOS app, Windows app, Linux app, web UI
+- Where: std, core, alloc and the crates they link, compiled into every Rust program: the server, the mock, the app's executable and the WebAssembly module
+- Source: <https://github.com/rust-lang/rust/tree/master/library>
+- Copyright:
+  - Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)
+  - Copyright 1991-2024 Unicode, Inc (library/core/src/unicode)
+  - Copyright 2014 Alex Crichton (library/backtrace)
+  - Copyright 2019 The Crossbeam Project Developers (library/std/src/sync/mpmc)
+  - Copyright 2003-2019 University of Illinois at Urbana-Champaign (code from LLVM)
+  - Copyright (c) 2016-2018 The gimli Developers (addr2line)
+  - Copyright (C) Jonas Schievink \<jonasschievink@gmail.com\> (adler2)
+  - Copyright (c) 2014 Alex Crichton (cfg-if, dlmalloc, rustc-demangle)
+  - Copyright (c) 2015 The Rust Project Developers (gimli)
+  - Copyright (c) 2016 Amanieu d'Antras (hashbrown)
+  - Copyright (c) 2015 Andrew Gallant (memchr)
+  - Copyright 2013-2014 RAD Game Tools and Valve Software (miniz\_oxide)
+  - Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC (miniz\_oxide)
+  - Copyright (c) 2017 Frommi (miniz\_oxide)
+  - Copyright (c) 2017-2024 oyvindln (miniz\_oxide)
+  - Copyright (c) 2015 The Gimli Developers (object)
+- Note: The Rust toolchain that builds each binary keeps the full notice in share/doc/rust/COPYRIGHT-library.html; the code from LLVM in it is under Apache-2.0 WITH LLVM-exception, which asks for no notice in compiled programs.
+- Texts: [Text 1](#text-1-apache-license-20) (`standard Apache-2.0 text`), [Text 66](#text-66-mit-license) (`standard MIT text`), [Text 89](#text-89-notice-of-rust-standard-library) (`library-COPYRIGHT.txt`), [Text 111](#text-111-unicode-license-v3) (`standard Unicode-3.0 text`)
 
 ### Inter (font)
 
@@ -4753,7 +4790,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Source: <https://github.com/rsms/inter>
 - Copyright:
   - Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
-- Texts: [Text 89](#text-89-sil-open-font-license-11) (`Inter-LICENSE.txt`)
+- Texts: [Text 94](#text-94-sil-open-font-license-11) (`Inter-LICENSE.txt`)
 
 ### Roboto Mono (font)
 
@@ -4763,7 +4800,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Source: <https://github.com/googlefonts/robotomono>
 - Copyright:
   - Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono)
-- Texts: [Text 91](#text-91-sil-open-font-license-11) (`RobotoMono-LICENSE.txt`)
+- Texts: [Text 96](#text-96-sil-open-font-license-11) (`RobotoMono-LICENSE.txt`)
 
 ### Lucide (icons)
 
@@ -4774,7 +4811,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2026 Lucide Icons and Contributors
   - Copyright (c) 2013-present Cole Bemis
-- Texts: [Text 101](#text-101-several-licenses-isc-license-mit-license) (`LICENSE.txt`)
+- Texts: [Text 106](#text-106-several-licenses-isc-license-mit-license) (`LICENSE.txt`)
 
 ### acorn 8.19.0 (JavaScript)
 
@@ -4784,7 +4821,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Source: <https://github.com/acornjs/acorn>
 - Copyright:
   - Copyright (C) 2012-2022 by various contributors (see AUTHORS)
-- Texts: [Text 64](#text-64-mit-license) (`LICENSE-acorn`)
+- Texts: [Text 66](#text-66-mit-license) (`LICENSE-acorn`)
 
 ### Cloudflare Code Mode 0.5.6 (JavaScript, modified)
 
@@ -4792,7 +4829,9 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Where: crates/codemode/js/cloudflare-codemode.js, cloudflare-runtime.js (see crates/codemode/js/NOTICE.md)
 - Source: <https://github.com/cloudflare/agents>
-- Texts: [Text 68](#text-68-mit-license) (`LICENSE-cloudflare`)
+- Copyright:
+  - Copyright (c) 2025 Cloudflare, Inc.
+- Texts: [Text 69](#text-69-mit-license) (`LICENSE-cloudflare`)
 
 ### V8 (JSON error messages, rewritten in JavaScript)
 
@@ -4815,21 +4854,43 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Note: Codex's NOTICE file reads: "OpenAI Codex, Copyright 2025 OpenAI".
 - Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-codex`)
 
-### AppImage runtime
+### KaTeX font metrics and symbols (in ratex-font)
+
+- License: MIT
+- Ships in: macOS app, Windows app, Linux app, web UI
+- Where: ratex-font's src/data/metrics\_data.rs and symbols\_data.rs, generated from KaTeX's fontMetricsData.js and symbols.ts
+- Source: <https://github.com/KaTeX/KaTeX>
+- Copyright:
+  - Copyright (c) 2013-2020 Khan Academy and other contributors
+- Texts: [Text 64](#text-64-mit-license) (`KaTeX-LICENSE`)
+
+### mhchem 3.3.0 (in ratex-parser)
+
+- License: Apache-2.0 AND MIT
+- Ships in: macOS app, Windows app, Linux app, web UI
+- Where: ratex-parser's src/mhchem (the \`\\ce\` and \`\\pu\` commands): a port to Rust of KaTeX's mhchem (contrib/mhchem/mhchem.js), with data/machines.json and data/patterns\_regex.json generated from it
+- Source: <https://github.com/KaTeX/KaTeX>
+- Copyright:
+  - Copyright (c) 2011-2015 The MathJax Consortium
+  - Copyright (c) 2015-2018 Martin Hensel
+  - Copyright (c) 2013-2020 Khan Academy and other contributors (KaTeX's changes, MIT)
+- Texts: [Text 1](#text-1-apache-license-20) (`standard Apache-2.0 text`), [Text 64](#text-64-mit-license) (`KaTeX-LICENSE`), [Text 91](#text-91-notice-of-mhchem-330-in-ratex-parser) (`mhchem-NOTICE.txt`)
+
+### AppImage runtime (type2-runtime 20251108)
 
 - License: MIT
 - Ships in: Linux AppImage
-- Where: the start of the AppImage file, added by appimagetool (app/packaging/linux/build-appimage.sh)
-- Source: <https://github.com/AppImage/type2-runtime>
+- Where: the start of the AppImage file: runtime-x86\_64 of type2-runtime's release 20251108 (commit dd6cebe), which app/packaging/linux/build-appimage.sh downloads, checks and gives appimagetool
+- Source: <https://github.com/AppImage/type2-runtime/tree/20251108>
 - Copyright:
   - Copyright (c) 2004-23 probonopd
-- Texts: [Text 63](#text-63-mit-license) (`runtime-LICENSE`)
+- Texts: [Text 65](#text-65-mit-license) (`runtime-LICENSE`)
 
-### musl libc (in the AppImage runtime)
+### musl libc 1.2.5 (in the AppImage runtime)
 
 - License: MIT
 - Ships in: Linux AppImage
-- Where: linked statically into the AppImage runtime
+- Where: linked statically into the AppImage runtime (Alpine 3.21's musl)
 - Source: <https://musl.libc.org>
 - Copyright:
   - Copyright © 2005-2020 Rich Felker, et al.
@@ -4841,20 +4902,27 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright © 2017-2018 Arm Limited
   - Copyright © 1999-2019, Arm Limited.
   - Copyright © 1994 David Burren. It is licensed under a BSD license.
-- Texts: [Text 73](#text-73-mit-license) (`musl-COPYRIGHT`)
+- Texts: [Text 74](#text-74-mit-license) (`musl-COPYRIGHT`)
 
-### libfuse (in the AppImage runtime)
+### libfuse 3.15.0 (in the AppImage runtime, modified)
 
 - License: LGPL-2.1
 - Ships in: Linux AppImage
-- Where: linked statically into the AppImage runtime
-- Source: <https://github.com/libfuse/libfuse>
+- Where: linked statically into the AppImage runtime: built from fuse-3.15.0.tar.xz with type2-runtime's patch patches/libfuse/mount.c.diff
+- Source: <https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0>
 - Copyright:
-  - Copyright (C) 1991, 1999 Free Software Foundation, Inc.
-- Note: The source code of libfuse is at https://github.com/libfuse/libfuse, and the source of the runtime that links it at https://github.com/AppImage/type2-runtime, so the runtime can be rebuilt with a changed libfuse.
-- Texts: [Text 48](#text-48-gnu-lesser-general-public-license-21) (`libfuse-LGPL2.txt`)
+  - Copyright (C) 2001-2007 Miklos Szeredi \<miklos@szeredi.hu\>
+  - Copyright (C) 2001-2008 Miklos Szeredi \<miklos@szeredi.hu\>
+  - Copyright (C) 2007 Miklos Szeredi \<miklos@szeredi.hu\>
+  - Copyright (C) 2010 Miklos Szeredi \<miklos@szeredi.hu\>
+  - Copyright (C) 2008-2009 SUSE Linux Products GmbH
+  - Copyright (C) 2008-2009 Tejun Heo \<tj@kernel.org\>
+  - Copyright (C) 2019 Red Hat, Inc.
+  - Copyright (C) 2023 Giulio Benetti \<giulio.benetti@benettiengineering.com\>
+- Note: Each release of Stellarator on GitHub carries, beside the AppImage, Stellarator\_\<version\>\_AppImage-runtime-source.tar.gz: the source of libfuse 3.15.0 (fuse-3.15.0.tar.xz as published) and the source of the runtime at type2-runtime's tag 20251108 (commit dd6cebedcbddde9c82f89b011e8e1d40b6e43868), whose scripts apply the patch and build the runtime again, with a changed libfuse if you like. The copyright lines are those of libfuse's lib/ and include/ files.
+- Texts: [Text 49](#text-49-gnu-lesser-general-public-license-21) (`libfuse-LGPL2.txt`)
 
-### squashfuse (in the AppImage runtime)
+### squashfuse 0.5.2 (in the AppImage runtime)
 
 - License: BSD-2-Clause
 - Ships in: Linux AppImage
@@ -4864,25 +4932,35 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2012 Dave Vasilevsky \<dave@vasilevsky.ca\>
 - Texts: [Text 7](#text-7-bsd-2-clause-license) (`squashfuse-LICENSE`)
 
-### zstd (in the AppImage runtime)
+### zstd 1.5.6 (in the AppImage runtime)
 
 - License: BSD-3-Clause
 - Ships in: Linux AppImage
-- Where: linked statically into the AppImage runtime
+- Where: linked statically into the AppImage runtime (Alpine 3.21's zstd-static)
 - Source: <https://github.com/facebook/zstd>
 - Copyright:
   - Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
 - Texts: [Text 21](#text-21-bsd-3-clause-license) (`zstd-LICENSE`)
 
-### zlib (in the AppImage runtime)
+### zlib 1.3.1 (in the AppImage runtime)
 
 - License: Zlib
 - Ships in: Linux AppImage
-- Where: linked statically into the AppImage runtime
+- Where: linked statically into the AppImage runtime (Alpine 3.21's zlib-static)
 - Source: <https://zlib.net>
 - Copyright:
-  - (C) 1995-2026 Jean-loup Gailly and Mark Adler
-- Texts: [Text 108](#text-108-zlib-license) (`zlib-LICENSE`)
+  - (C) 1995-2022 Jean-loup Gailly and Mark Adler
+- Texts: [Text 113](#text-113-zlib-license) (`zlib-LICENSE`)
+
+### mimalloc 2.1.7 (in the AppImage runtime)
+
+- License: MIT
+- Ships in: Linux AppImage
+- Where: linked statically into the AppImage runtime (Alpine 3.21's mimalloc2)
+- Source: <https://github.com/microsoft/mimalloc>
+- Copyright:
+  - Copyright (c) 2018-2021 Microsoft Corporation, Daan Leijen
+- Texts: [Text 66](#text-66-mit-license) (`mimalloc-LICENSE`)
 
 ### Inno Setup
 
@@ -4893,7 +4971,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
   - Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
-- Texts: [Text 53](#text-53-inno-setup-license) (`inno-setup-license.txt`)
+- Texts: [Text 54](#text-54-inno-setup-license) (`inno-setup-license.txt`)
 
 ## Standard and supplied texts
 
@@ -4901,14 +4979,14 @@ These packages ship no license text, or none for part of their license. The text
 
 | Package | License | Text used |
 | --- | --- | --- |
-| alloc-stdlib 0.2.4 | BSD-3-Clause | No BSD-3-Clause text in the package: the standard text, with its authors as the copyright holder. |
-| block2 0.6.2 | MIT | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| dispatch2 0.3.1 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| flatbuffers 24.12.23 | Apache-2.0 | No Apache-2.0 text in the package: the standard text, with its authors as the copyright holder. |
-| gpu-descriptor 0.3.2 | MIT OR Apache-2.0 | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| gpu-descriptor-types 0.2.0 | MIT OR Apache-2.0 | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| hexf-parse 0.2.1 | CC0-1.0 | No CC0-1.0 text in the package: the standard text, with its authors as the copyright holder. |
-| mac 0.1.1 | MIT/Apache-2.0 | No MIT text in the package: the standard text, with its authors as the copyright holder. |
+| alloc-stdlib 0.2.4 | BSD-3-Clause | No license file of its own in the package: LICENSE of github.com/dropbox/rust-alloc-no-stdlib at commit ae42d22, which it was published from. |
+| block2 0.6.2 | MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit b4167b5, which it was published from. No MIT text in the package: the standard text, with its authors (Cargo.toml) as the copyright holder: neither the package nor its source files name one. |
+| dispatch2 0.3.1 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 8852b42, which it was published from. No MIT text in the package: the standard text, with its authors (Cargo.toml) as the copyright holder: neither the package nor its source files name one. |
+| flatbuffers 24.12.23 | Apache-2.0 | No Apache-2.0 text in the package: the standard text, with the copyright lines of its source files' headers. |
+| gpu-descriptor 0.3.2 | MIT OR Apache-2.0 | No license file of its own in the package: COPYING and license/MIT of github.com/zakarumych/gpu-descriptor at commit bb28b4e, which it was published from. |
+| gpu-descriptor-types 0.2.0 | MIT OR Apache-2.0 | No license file of its own in the package: COPYING and license/MIT of github.com/zakarumych/gpu-descriptor at commit 9f2fb95, which it was published from. |
+| hexf-parse 0.2.1 | CC0-1.0 | No CC0-1.0 text in the package: the standard text; the license asks for no copyright notice. |
+| mac 0.1.1 | MIT/Apache-2.0 | No MIT text in the package: the standard text, with its authors (Cargo.toml) as the copyright holder: neither the package nor its source files name one. |
 | nsh-base 0.6.1 | Apache-2.0 | nsh's crates ship no license file: this is LICENSE-APACHE of the nsh 0.6.1 distribution. |
 | nsh-core 0.6.1 | Apache-2.0 | nsh's crates ship no license file: this is LICENSE-APACHE of the nsh 0.6.1 distribution. |
 | nsh-engine 0.6.1 | Apache-2.0 | nsh's crates ship no license file: this is LICENSE-APACHE of the nsh 0.6.1 distribution. |
@@ -4921,30 +4999,31 @@ These packages ship no license text, or none for part of their license. The text
 | nsh-platform-windows 0.6.1 | Apache-2.0 | nsh's crates ship no license file: this is LICENSE-APACHE of the nsh 0.6.1 distribution. |
 | nsh-updater 0.6.1 | Apache-2.0 | nsh's crates ship no license file: this is LICENSE-APACHE of the nsh 0.6.1 distribution. |
 | nsh-windows-app 0.6.1 | Apache-2.0 | nsh's crates ship no license file: this is LICENSE-APACHE of the nsh 0.6.1 distribution. |
-| objc2 0.6.5 | MIT | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| objc2-app-kit 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-core-foundation 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-core-graphics 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-core-text 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-encode 4.1.0 | MIT | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| objc2-foundation 0.3.2 | MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-image-io 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-io-kit 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-io-surface 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-metal 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| objc2-quartz-core 0.3.2 | Zlib OR Apache-2.0 OR MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| profiling 1.0.18 | MIT OR Apache-2.0 | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| ratex-font 0.1.16 | MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| ratex-layout 0.1.16 | MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| ratex-lexer 0.1.16 | MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| ratex-parser 0.1.16 | MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| ratex-types 0.1.16 | MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| rquickjs-core 0.14.0 | MIT | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| rust-i18n-support 4.2.4 | MIT | No MIT text in the package: the standard text, with its name as the copyright holder. |
-| spirv 0.4.0+sdk-1.4.341.0 | Apache-2.0 | No Apache-2.0 text in the package: the standard text, with its authors as the copyright holder. |
-| taffy 0.15.1 | MIT | No MIT text in the package: the standard text, with its authors as the copyright holder. |
-| thrift 0.17.0 | Apache-2.0 | No Apache-2.0 text in the package: the standard text, with its authors as the copyright holder. |
-| wuff 0.2.10 | MIT | No MIT text in the package: the standard text, with its authors as the copyright holder. |
+| objc2 0.6.5 | MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit d7d2fa2, which it was published from. No MIT text in the package: the standard text, with its authors (Cargo.toml) as the copyright holder: neither the package nor its source files name one. |
+| objc2-app-kit 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-core-foundation 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-core-graphics 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-core-text 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-encode 4.1.0 | MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 8d214f5, which it was published from. No MIT text in the package: the standard text, with its authors (Cargo.toml) as the copyright holder: neither the package nor its source files name one. |
+| objc2-foundation 0.3.2 | MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-image-io 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-io-kit 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-io-surface 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-metal 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| objc2-quartz-core 0.3.2 | Zlib OR Apache-2.0 OR MIT | No license file of its own in the package: LICENSE.md of github.com/madsmtm/objc2 at commit 7b1abfd, which it was published from. No MIT text in the package: the standard text, with the authors of its repository as the copyright holder: neither the package, its source files nor its Cargo.toml name one. |
+| profiling 1.0.18 | MIT OR Apache-2.0 | No license file of its own in the package: LICENSE-MIT of github.com/aclysma/profiling at commit 8271551, which it was published from. |
+| ratex-font 0.1.16 | MIT | No license file of its own in the package: LICENSE of github.com/erweixin/RaTeX at commit 9085bdd, which it was published from. |
+| ratex-layout 0.1.16 | MIT | No license file of its own in the package: LICENSE of github.com/erweixin/RaTeX at commit 9085bdd, which it was published from. |
+| ratex-lexer 0.1.16 | MIT | No license file of its own in the package: LICENSE of github.com/erweixin/RaTeX at commit 9085bdd, which it was published from. |
+| ratex-parser 0.1.16 | MIT | No license file of its own in the package: LICENSE of github.com/erweixin/RaTeX at commit 9085bdd, which it was published from. |
+| ratex-types 0.1.16 | MIT | No license file of its own in the package: LICENSE of github.com/erweixin/RaTeX at commit 9085bdd, which it was published from. |
+| rquickjs-core 0.14.0 | MIT | No license file of its own in the package: LICENSE of github.com/DelSkayn/rquickjs at commit d7ef5ee, which it was published from. |
+| rquickjs-sys 0.14.0 | MIT | No license file of its own in the package: LICENSE of github.com/DelSkayn/rquickjs at commit d7ef5ee, which it was published from. |
+| rust-i18n-support 4.2.4 | MIT | No license file of its own in the package: LICENSE of github.com/longbridge/rust-i18n at commit 5f3ea5b, which it was published from. |
+| spirv 0.4.0+sdk-1.4.341.0 | Apache-2.0 | No Apache-2.0 text in the package: the standard text, with its authors (Cargo.toml) as the copyright holder: neither the package nor its source files name one. |
+| taffy 0.15.1 | MIT | No license file of its own in the package: LICENSE of github.com/DioxusLabs/taffy at commit 0064bd5, which it was published from. |
+| thrift 0.17.0 | Apache-2.0 | No license file of its own in the package: NOTICE of github.com/apache/thrift at commit 60655d2, which it was published from. No Apache-2.0 text in the package: the standard text, with the copyright lines of those files. |
+| wuff 0.2.10 | MIT | No license file of its own in the package: LICENSE of github.com/nicoburns/wuff at commit 0bb77cb, which it was published from. |
 
 ## Files left out
 
@@ -4958,7 +5037,7 @@ License files in packages that are not part of what ships:
 
 ### Text 1: Apache License 2.0
 
-Used by: adler2 2.0.1, ahash 0.8.12, allocator-api2 0.2.21, ambient-authority 0.0.2, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, anyhow 1.0.104, arc-swap 1.9.5, arrayvec 0.7.8, arrow-array 54.3.1, arrow-buffer 54.3.1, arrow-cast 54.3.1, arrow-data 54.3.1, arrow-ipc 54.3.1, arrow-json 54.3.1, arrow-schema 54.3.1, arrow-select 54.3.1, async-compression 0.4.52, atomic-waker 1.1.2, atomic\_refcell 0.1.14, base64 0.22.1, base64 0.23.1, bit-set 0.8.0, bit-set 0.9.1, bit-vec 0.8.0, bit-vec 0.9.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.10.4, block-buffer 0.12.1, bstr 1.13.1, bumpalo 3.20.4, bytemuck 1.25.2, cap-primitives 4.0.3, cap-std 4.0.3, cfg-if 1.0.5, chacha20 0.10.2, codespan-reporting 0.13.1, colorchoice 1.0.5, compression-codecs 0.4.47, compression-core 0.4.34, const-oid 0.10.3, constant\_time\_eq 0.6.1, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core\_detect 1.0.0, cpufeatures 0.2.17, cpufeatures 0.3.1, crc 3.4.0, crc-catalog 2.5.0, crc32fast 1.5.5, crossbeam-channel 0.5.17, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, crypto-common 0.1.7, crypto-common 0.2.2, data-url 0.3.2, digest 0.10.7, digest 0.11.3, dyn-clone 1.0.20, ed25519 2.2.3, either 1.19.0, encoding\_rs 0.8.44, env\_filter 2.1.0, env\_logger 0.11.12, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, fastrand 2.5.0, fdeflate 0.3.7, field-offset 0.3.6, filetime 0.2.30, flatbuffers 24.12.23, flate2 1.1.11, flume 0.11.1, fnv 1.0.7, form\_urlencoded 1.2.2, fs-set-times 0.20.3, futf 0.1.5, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-intrusive 0.5.0, futures-io 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.3, gif 0.14.2, glow 0.17.0, glutin\_wgl\_sys 0.6.1, gpu-allocator 0.28.0, gstreamer 0.25.4, gstreamer-app 0.25.2, gstreamer-audio 0.25.4, gstreamer-base 0.25.4, half 2.7.1, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1, hashlink 0.10.0, html5ever 0.27.0, http 1.5.0, httparse 1.10.1, httpdate 1.0.3, hybrid-array 0.4.15, hyper-rustls 0.27.10, iana-time-zone 0.1.65, idna 1.1.0, idna\_adapter 1.2.2, image 0.25.10, image-webp 0.2.4, imara-diff 0.2.0, indexmap 2.14.2, io-extras 0.19.0, io-lifetimes 2.0.4, io-lifetimes 3.0.1, ipnet 2.12.2, is\_terminal\_polyfill 1.70.2, itertools 0.15.0, itoa 1.0.19, khronos-egl 6.0.0, kstring 2.0.5, kurbo 0.13.1, lazy\_static 1.5.1, lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-util 1.0.7, lexical-write-float 1.0.6, lexical-write-integer 1.0.6, libc 0.2.191, linux-raw-sys 0.12.1, lock\_api 0.4.14, log 0.4.35, markup5ever 0.12.1, markup5ever\_rcdom 0.3.0, maybe-owned 0.3.4, memmap2 0.9.12, mime 0.3.18, miniz\_oxide 0.8.9, miniz\_oxide 0.9.1, moxcms 0.8.1, naga 29.0.4, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, once\_cell 1.21.4, once\_cell\_polyfill 1.70.2, openssl-probe 0.2.2, option-operations 0.6.1, parking 2.2.1, parking\_lot 0.12.5, parking\_lot\_core 0.9.12, parquet 54.3.1, percent-encoding 2.3.2, pin-project-lite 0.2.17, png 0.17.16, png 0.18.1, pollster 0.4.0, polycool 0.4.0, ppv-lite86 0.2.21, presser 0.3.1, process-wrap 10.0.1, pxfm 0.1.30, quick-error 2.0.1, rand 0.10.4, rand 0.9.5, rand\_chacha 0.9.0, rand\_core 0.10.1, rand\_core 0.9.5, range-alloc 0.1.5, raw-window-handle 0.6.2, raw-window-metal 1.1.0, ref-cast 1.0.27, regex 1.13.1, regex-automata 0.4.18, regex-lite 0.1.9, regex-syntax 0.8.11, relative-path 2.0.3, renderdoc-sys 1.1.0, reqwest 0.13.5, resvg 0.46.0, ring 0.17.14, roxmltree 0.20.0, roxmltree 0.21.2, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 1.1.6, rustix-linux-procfs 0.1.1, rustls 0.23.46, rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, rustls-platform-verifier 0.7.1, ryu 1.0.23, scopeguard 1.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde 1.0.229, serde\_core 1.0.229, serde\_json 1.0.154, serde\_path\_to\_error 0.1.20, serde\_urlencoded 0.7.1, sha1 0.10.7, sha2 0.10.9, sha2 0.11.1, signal-hook-registry 1.4.8, signature 2.2.0, simdutf8 0.1.5, simplecss 0.2.2, siphasher 1.0.4, smallvec 1.16.5, socket2 0.6.5, spirv 0.4.0+sdk-1.4.341.0, sqlx 0.8.6, sqlx-core 0.8.6, sqlx-sqlite 0.8.6, sse-stream 0.2.6, stable\_deref\_trait 1.2.1, static\_assertions 1.1.0, str\_indices 0.4.4, string\_cache 0.8.9, svgtypes 0.16.2, sync\_wrapper 1.0.2, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tendril 0.4.3, thiserror 1.0.69, thiserror 2.0.21, thread\_local 1.1.10, thrift 0.17.0, tinyvec 1.13.3, tokio-rustls 0.26.6, triomphe 0.1.17, ttf-parser 0.25.1, tungstenite 0.28.0, two-face 0.4.5, typed-path 0.13.0, typenum 1.20.1, unicase 2.10.0, unicode-bidi 0.3.18, unicode-bidi-mirroring 0.4.0, unicode-ccc 0.4.0, unicode-general-category 1.1.0, unicode-id 0.3.7, unicode-ident 1.0.27, unicode-linebreak 0.1.5, unicode-normalization 0.1.26, unicode-properties 0.1.5, unicode-script 0.5.9, unicode-segmentation 1.13.3, unicode-vo 0.1.0, unicode-width 0.2.3, ureq 3.5.2, ureq-proto 0.7.1, url 2.5.8, usvg 0.46.0, utf-8 0.7.6, utf8-zero 0.8.1, utf8\_iter 1.1.0, utf8parse 0.2.2, utf\_types 1.0.0, uuid 1.29.3, vte 0.15.0, weezl 0.1.12, wgpu 29.0.4, wgpu-core 29.0.4, wgpu-core-deps-apple 29.0.4, wgpu-core-deps-windows-linux-android 29.0.4, wgpu-hal 29.0.4, wgpu-naga-bridge 29.0.4, wgpu-types 29.0.4, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows\_x86\_64\_msvc 0.52.6, winx 0.36.4, xml5ever 0.18.1, zerocopy 0.8.63, zeroize 1.9.1, zopfli 0.8.4, zune-core 0.5.3, zune-jpeg 0.5.15, OpenAI Codex CLI (Seatbelt profile, modified)
+Used by: adler2 2.0.1, ahash 0.8.12, allocator-api2 0.2.21, ambient-authority 0.0.2, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, anyhow 1.0.104, arc-swap 1.9.5, arrayvec 0.7.8, arrow-array 54.3.1, arrow-buffer 54.3.1, arrow-cast 54.3.1, arrow-data 54.3.1, arrow-ipc 54.3.1, arrow-json 54.3.1, arrow-schema 54.3.1, arrow-select 54.3.1, async-compression 0.4.52, atomic-waker 1.1.2, atomic\_refcell 0.1.14, base64 0.22.1, base64 0.23.1, bit-set 0.8.0, bit-set 0.9.1, bit-vec 0.8.0, bit-vec 0.9.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.10.4, block-buffer 0.12.1, bstr 1.13.1, bumpalo 3.20.4, bytemuck 1.25.2, cap-primitives 4.0.3, cap-std 4.0.3, cfg-if 1.0.5, chacha20 0.10.2, codespan-reporting 0.13.1, colorchoice 1.0.5, compression-codecs 0.4.47, compression-core 0.4.34, const-oid 0.10.3, constant\_time\_eq 0.6.1, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core\_detect 1.0.0, cpufeatures 0.2.17, cpufeatures 0.3.1, crc 3.4.0, crc-catalog 2.5.0, crc32fast 1.5.5, crossbeam-channel 0.5.17, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, crypto-common 0.1.7, crypto-common 0.2.2, data-url 0.3.2, digest 0.10.7, digest 0.11.3, dyn-clone 1.0.20, ed25519 2.2.3, either 1.19.0, encoding\_rs 0.8.44, env\_filter 2.1.0, env\_logger 0.11.12, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, fastrand 2.5.0, fdeflate 0.3.7, field-offset 0.3.6, filetime 0.2.30, flatbuffers 24.12.23, flate2 1.1.11, flume 0.11.1, fnv 1.0.7, form\_urlencoded 1.2.2, fs-set-times 0.20.3, futf 0.1.5, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-intrusive 0.5.0, futures-io 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.3, gif 0.14.2, glow 0.17.0, glutin\_wgl\_sys 0.6.1, gpu-allocator 0.28.0, gstreamer 0.25.4, gstreamer-app 0.25.2, gstreamer-audio 0.25.4, gstreamer-base 0.25.4, half 2.7.1, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1, hashlink 0.10.0, html5ever 0.27.0, http 1.5.0, httparse 1.10.1, httpdate 1.0.3, hybrid-array 0.4.15, hyper-rustls 0.27.10, iana-time-zone 0.1.65, idna 1.1.0, idna\_adapter 1.2.2, image 0.25.10, image-webp 0.2.4, imara-diff 0.2.0, indexmap 2.14.2, io-extras 0.19.0, io-lifetimes 2.0.4, io-lifetimes 3.0.1, ipnet 2.12.2, is\_terminal\_polyfill 1.70.2, itertools 0.15.0, itoa 1.0.19, khronos-egl 6.0.0, kstring 2.0.5, kurbo 0.13.1, lazy\_static 1.5.1, lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-util 1.0.7, lexical-write-float 1.0.6, lexical-write-integer 1.0.6, libc 0.2.191, linux-raw-sys 0.12.1, lock\_api 0.4.14, log 0.4.35, markup5ever 0.12.1, markup5ever\_rcdom 0.3.0, maybe-owned 0.3.4, memmap2 0.9.12, mime 0.3.18, miniz\_oxide 0.8.9, miniz\_oxide 0.9.1, moxcms 0.8.1, naga 29.0.4, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, once\_cell 1.21.4, once\_cell\_polyfill 1.70.2, openssl-probe 0.2.2, option-operations 0.6.1, parking 2.2.1, parking\_lot 0.12.5, parking\_lot\_core 0.9.12, parquet 54.3.1, percent-encoding 2.3.2, pin-project-lite 0.2.17, png 0.17.16, png 0.18.1, pollster 0.4.0, polycool 0.4.0, ppv-lite86 0.2.21, presser 0.3.1, process-wrap 10.0.1, pxfm 0.1.30, quick-error 2.0.1, rand 0.10.4, rand 0.9.5, rand\_chacha 0.9.0, rand\_core 0.10.1, rand\_core 0.9.5, range-alloc 0.1.5, raw-window-handle 0.6.2, raw-window-metal 1.1.0, ref-cast 1.0.27, regex 1.13.1, regex-automata 0.4.18, regex-lite 0.1.9, regex-syntax 0.8.11, relative-path 2.0.3, renderdoc-sys 1.1.0, reqwest 0.13.5, resvg 0.46.0, ring 0.17.14, roxmltree 0.20.0, roxmltree 0.21.2, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 1.1.6, rustix-linux-procfs 0.1.1, rustls 0.23.46, rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, rustls-platform-verifier 0.7.1, ryu 1.0.23, scopeguard 1.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, semver 1.0.28, serde 1.0.229, serde\_core 1.0.229, serde\_json 1.0.154, serde\_path\_to\_error 0.1.20, serde\_urlencoded 0.7.1, sha1 0.10.7, sha2 0.10.9, sha2 0.11.1, signal-hook-registry 1.4.8, signature 2.2.0, simdutf8 0.1.5, simplecss 0.2.2, siphasher 1.0.4, smallvec 1.16.5, socket2 0.6.5, spirv 0.4.0+sdk-1.4.341.0, sqlx 0.8.6, sqlx-core 0.8.6, sqlx-sqlite 0.8.6, sse-stream 0.2.6, stable\_deref\_trait 1.2.1, static\_assertions 1.1.0, str\_indices 0.4.4, string\_cache 0.8.9, svgtypes 0.16.2, sync\_wrapper 1.0.2, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tendril 0.4.3, thiserror 1.0.69, thiserror 2.0.21, thread\_local 1.1.10, thrift 0.17.0, tinyvec 1.13.3, tokio-rustls 0.26.6, triomphe 0.1.17, ttf-parser 0.25.1, tungstenite 0.28.0, two-face 0.4.5, typed-path 0.13.0, typenum 1.20.1, unicase 2.10.0, unicode-bidi 0.3.18, unicode-bidi-mirroring 0.4.0, unicode-ccc 0.4.0, unicode-general-category 1.1.0, unicode-id 0.3.7, unicode-ident 1.0.27, unicode-linebreak 0.1.5, unicode-normalization 0.1.26, unicode-properties 0.1.5, unicode-script 0.5.9, unicode-segmentation 1.13.3, unicode-vo 0.1.0, unicode-width 0.2.3, ureq 3.5.2, ureq-proto 0.7.1, url 2.5.8, usvg 0.46.0, utf-8 0.7.6, utf8-zero 0.8.1, utf8\_iter 1.1.0, utf8parse 0.2.2, utf\_types 1.0.0, uuid 1.29.3, vte 0.15.0, weezl 0.1.12, wgpu 29.0.4, wgpu-core 29.0.4, wgpu-core-deps-apple 29.0.4, wgpu-core-deps-windows-linux-android 29.0.4, wgpu-hal 29.0.4, wgpu-naga-bridge 29.0.4, wgpu-types 29.0.4, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows\_x86\_64\_msvc 0.52.6, winx 0.36.4, xml5ever 0.18.1, zerocopy 0.8.63, zeroize 1.9.1, zopfli 0.8.4, zune-core 0.5.3, zune-jpeg 0.5.15, Rust standard library, OpenAI Codex CLI (Seatbelt profile, modified), mhchem 3.3.0 (in ratex-parser)
 
 ````text
                               Apache License
@@ -5682,7 +5761,7 @@ SUCH DAMAGE.
 
 ### Text 7: BSD 2-Clause License
 
-Used by: squashfuse (in the AppImage runtime)
+Used by: squashfuse 0.5.2 (in the AppImage runtime)
 
 ````text
 The squashfuse distribution as a whole is copyright Dave
@@ -5883,7 +5962,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Text 13: BSD 3-Clause License
 
-Used by: alloc-no-stdlib 2.0.4, alloc-no-stdlib 3.0.0, brotli 7.0.0, brotli-decompressor 4.0.3, brotli-decompressor 6.3.2
+Used by: alloc-no-stdlib 2.0.4, alloc-no-stdlib 3.0.0, alloc-stdlib 0.2.4, brotli 7.0.0, brotli-decompressor 4.0.3, brotli-decompressor 6.3.2
 
 ````text
 All rights reserved.
@@ -5900,22 +5979,6 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ````
 
 ### Text 14: BSD 3-Clause License
-
-Used by: alloc-stdlib 0.2.4, ed25519-dalek 2.2.0, encoding\_rs 0.8.44, moxcms 0.8.1, pxfm 0.1.30, subtle 2.6.1
-
-````text
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-````
-
-### Text 15: BSD 3-Clause License
 
 Used by: curve25519-dalek 4.1.3
 
@@ -5981,6 +6044,39 @@ PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
 OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
 EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
 PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+````
+
+### Text 15: BSD 3-Clause License
+
+Used by: ed25519-dalek 2.2.0, encoding\_rs 0.8.44, moxcms 0.8.1, pxfm 0.1.30, subtle 2.6.1
+
+````text
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
 PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
@@ -6162,7 +6258,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Text 21: BSD 3-Clause License
 
-Used by: zstd-sys 2.1.3+zstd.1.5.7, zstd (in the AppImage runtime)
+Used by: zstd-sys 2.1.3+zstd.1.5.7, zstd 1.5.6 (in the AppImage runtime)
 
 ````text
 BSD License
@@ -6397,7 +6493,18 @@ This project is licensed under either of
 at your option.
 ````
 
-### Text 27: COPYING of siphasher
+### Text 27: COPYING of gpu-descriptor
+
+Used by: gpu-descriptor 0.3.2, gpu-descriptor-types 0.2.0
+
+````text
+Licensed under the Apache License, Version 2.0, <license/LICENSE-APACHE or
+http://apache.org/licenses/LICENSE-2.0> or the MIT license <license/LICENSE-MIT or
+http://opensource.org/licenses/MIT>, at your option. This file may not be
+copied, modified, or distributed except according to those terms.
+````
+
+### Text 28: COPYING of siphasher
 
 Used by: siphasher 1.0.4
 
@@ -6411,7 +6518,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ````
 
-### Text 28: COPYRIGHT of ambient-authority
+### Text 29: COPYRIGHT of ambient-authority
 
 Used by: ambient-authority 0.0.2
 
@@ -6447,7 +6554,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 29: COPYRIGHT of cairo-rs
+### Text 30: COPYRIGHT of cairo-rs
 
 Used by: cairo-rs 0.22.11, gdk-pixbuf 0.22.11, gdk4 0.11.5, gio 0.22.11, glib 0.22.11, graphene-rs 0.22.8, gsk4 0.11.5, gtk4 0.11.5, pango 0.22.9, pangocairo 0.22.9
 
@@ -6468,7 +6575,7 @@ LGPL or other licenses. For more information check the license of each GNOME
 library.
 ````
 
-### Text 30: COPYRIGHT of cap-primitives
+### Text 31: COPYRIGHT of cap-primitives
 
 Used by: cap-primitives 4.0.3
 
@@ -6504,7 +6611,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 31: COPYRIGHT of cap-std
+### Text 32: COPYRIGHT of cap-std
 
 Used by: cap-std 4.0.3
 
@@ -6540,7 +6647,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 32: COPYRIGHT of encoding_rs
+### Text 33: COPYRIGHT of encoding_rs
 
 Used by: encoding\_rs 0.8.44
 
@@ -6564,7 +6671,7 @@ Test code within encoding_rs is dedicated to the Public Domain when so
 designated (see the individual files for PD/CC0-dedicated sections).
 ````
 
-### Text 33: COPYRIGHT of fs-set-times
+### Text 34: COPYRIGHT of fs-set-times
 
 Used by: fs-set-times 0.20.3
 
@@ -6600,7 +6707,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 34: COPYRIGHT of gstreamer
+### Text 35: COPYRIGHT of gstreamer
 
 Used by: gstreamer 0.25.4, gstreamer-app 0.25.2, gstreamer-app-sys 0.25.4, gstreamer-audio 0.25.4, gstreamer-audio-sys 0.25.4, gstreamer-base 0.25.4, gstreamer-base-sys 0.25.4, gstreamer-sys 0.25.4
 
@@ -6630,7 +6737,7 @@ LGPL or other licenses. For more information check the license of each
 GStreamer library.
 ````
 
-### Text 35: COPYRIGHT of io-extras
+### Text 36: COPYRIGHT of io-extras
 
 Used by: io-extras 0.19.0
 
@@ -6666,7 +6773,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 36: COPYRIGHT of io-lifetimes
+### Text 37: COPYRIGHT of io-lifetimes
 
 Used by: io-lifetimes 2.0.4, io-lifetimes 3.0.1
 
@@ -6701,7 +6808,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 37: COPYRIGHT of linux-raw-sys
+### Text 38: COPYRIGHT of linux-raw-sys
 
 Used by: linux-raw-sys 0.12.1
 
@@ -6737,7 +6844,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 38: COPYRIGHT of process-wrap
+### Text 39: COPYRIGHT of process-wrap
 
 Used by: process-wrap 10.0.1
 
@@ -6773,7 +6880,7 @@ src/process.rs, copyright Matt Green, licensed under Apache 2.0 only.
 <https://github.com/watchexec/watchexec/blob/07974e0d1411e79e653a5a5f610f923834628038/lib/src/process.rs#L305-L393>
 ````
 
-### Text 39: COPYRIGHT of rand
+### Text 40: COPYRIGHT of rand
 
 Used by: rand 0.10.4, rand 0.9.5, rand\_chacha 0.9.0, rand\_core 0.9.5
 
@@ -6792,7 +6899,7 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ````
 
-### Text 40: COPYRIGHT of rand_core
+### Text 41: COPYRIGHT of rand_core
 
 Used by: rand\_core 0.10.1
 
@@ -6808,7 +6915,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-### Text 41: COPYRIGHT of rustix
+### Text 42: COPYRIGHT of rustix
 
 Used by: rustix 1.1.6
 
@@ -6844,7 +6951,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 42: COPYRIGHT of rustix-linux-procfs
+### Text 43: COPYRIGHT of rustix-linux-procfs
 
 Used by: rustix-linux-procfs 0.1.1
 
@@ -6880,7 +6987,7 @@ is licensed under:
 at your option.
 ````
 
-### Text 43: COPYRIGHT of unicode-bidi
+### Text 44: COPYRIGHT of unicode-bidi
 
 Used by: unicode-bidi 0.3.18
 
@@ -6895,7 +7002,7 @@ carrying such notice may not be copied, modified, or distributed except
 according to those terms.
 ````
 
-### Text 44: COPYRIGHT of unicode-id
+### Text 45: COPYRIGHT of unicode-id
 
 Used by: unicode-id 0.3.7, unicode-normalization 0.1.26, unicode-properties 0.1.5, unicode-segmentation 1.13.3, unicode-width 0.2.3
 
@@ -6909,7 +7016,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 ````
 
-### Text 45: COPYRIGHT of utf8_iter
+### Text 46: COPYRIGHT of utf8_iter
 
 Used by: utf8\_iter 1.1.0
 
@@ -6958,7 +7065,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-### Text 46: COPYRIGHT of utf_types
+### Text 47: COPYRIGHT of utf_types
 
 Used by: utf\_types 1.0.0
 
@@ -6985,7 +7092,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ````
 
-### Text 47: Community Data License Agreement Permissive 2.0
+### Text 48: Community Data License Agreement Permissive 2.0
 
 Used by: webpki-roots 0.26.11, webpki-roots 1.0.12
 
@@ -7053,9 +7160,9 @@ of Data, including for example machine learning models and models'
 insights.
 ````
 
-### Text 48: GNU Lesser General Public License 2.1
+### Text 49: GNU Lesser General Public License 2.1
 
-Used by: libfuse (in the AppImage runtime)
+Used by: libfuse 3.15.0 (in the AppImage runtime, modified)
 
 ````text
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -7562,7 +7669,7 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 ````
 
-### Text 49: ISC License
+### Text 50: ISC License
 
 Used by: hyper-rustls 0.27.10, rustls 0.23.46, rustls-native-certs 0.8.5
 
@@ -7583,7 +7690,7 @@ ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ````
 
-### Text 50: ISC License
+### Text 51: ISC License
 
 Used by: libloading 0.8.9, ring 0.17.14
 
@@ -7600,7 +7707,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ````
 
-### Text 51: ISC License
+### Text 52: ISC License
 
 Used by: rustls-webpki 0.103.17
 
@@ -7626,7 +7733,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ````
 
-### Text 52: ISC License
+### Text 53: ISC License
 
 Used by: untrusted 0.9.0
 
@@ -7646,7 +7753,7 @@ Used by: untrusted 0.9.0
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Text 53: Inno Setup License
+### Text 54: Inno Setup License
 
 Used by: Inno Setup
 
@@ -7685,7 +7792,7 @@ jr-2020 AT jrsoftware.org
 https://jrsoftware.org/
 ````
 
-### Text 54: LICENSE of ring
+### Text 55: LICENSE of ring
 
 Used by: ring 0.17.14
 
@@ -7701,7 +7808,7 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 ````
 
-### Text 55: LICENSE of ring
+### Text 56: LICENSE of ring
 
 Used by: ring 0.17.14
 
@@ -7723,7 +7830,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 56: LICENSE of rustls-native-certs
+### Text 57: LICENSE of rustls-native-certs
 
 Used by: rustls-native-certs 0.8.5
 
@@ -7739,7 +7846,7 @@ respectively.  You may use this software under the terms of any
 of these licenses, at your option.
 ````
 
-### Text 57: LICENSE of two-face
+### Text 58: LICENSE of two-face
 
 Used by: two-face 0.4.5
 
@@ -7759,7 +7866,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 58: LICENSE of two-face
+### Text 59: LICENSE of two-face
 
 Used by: two-face 0.4.5
 
@@ -7781,7 +7888,7 @@ Used by: two-face 0.4.5
    limitations under the License.
 ````
 
-### Text 59: LICENSE of typenum
+### Text 60: LICENSE of typenum
 
 Used by: typenum 1.20.1
 
@@ -7789,7 +7896,7 @@ Used by: typenum 1.20.1
 MIT OR Apache-2.0
 ````
 
-### Text 60: LICENSE-THIRD-PARTY of parking
+### Text 61: LICENSE-THIRD-PARTY of parking
 
 Used by: parking 2.2.1
 
@@ -7805,9 +7912,49 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ````
 
-### Text 61: MIT License
+### Text 62: LICENSE.md of block2
 
-Used by: adler2 2.0.1, ahash 0.8.12, allocator-api2 0.2.21, ambient-authority 0.0.2, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, anyhow 1.0.104, arc-swap 1.9.5, arrayvec 0.7.8, ash 0.38.0+1.3.281, atomic-waker 1.1.2, axum 0.8.9, base62 2.2.6, bit-set 0.8.0, bit-set 0.9.1, bit-vec 0.8.0, bit-vec 0.9.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.10.4, block-buffer 0.12.1, brotli 7.0.0, bumpalo 3.20.4, bytes 1.12.1, cairo-rs 0.22.11, cairo-sys-rs 0.22.9, cap-primitives 4.0.3, cap-std 4.0.3, cfg-if 1.0.5, chacha20 0.10.2, colorchoice 1.0.5, const-oid 0.10.3, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core\_detect 1.0.0, cpufeatures 0.2.17, cpufeatures 0.3.1, crypto-common 0.1.7, crypto-common 0.2.2, data-url 0.3.2, digest 0.10.7, digest 0.11.3, dirs 6.0.0, dirs-sys 0.5.0, dlib 0.5.3, dyn-clone 1.0.20, ed25519 2.2.3, either 1.19.0, encoding\_rs 0.8.44, env\_filter 2.1.0, env\_logger 0.11.12, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, fastrand 2.5.0, filetime 0.2.30, flate2 1.1.11, float-cmp 0.9.0, flume 0.11.1, fnv 1.0.7, form\_urlencoded 1.2.2, fs-set-times 0.20.3, futf 0.1.5, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-intrusive 0.5.0, futures-io 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, gdk-pixbuf 0.22.11, gdk-pixbuf-sys 0.22.9, gdk4 0.11.5, gdk4-sys 0.11.5, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.3, gio 0.22.11, gio-sys 0.22.11, glib 0.22.11, glib-sys 0.22.11, glow 0.17.0, gobject-sys 0.22.9, gpu-allocator 0.28.0, graphene-rs 0.22.8, graphene-sys 0.22.9, gsk4 0.11.5, gsk4-sys 0.11.5, gstreamer 0.25.4, gstreamer-app 0.25.2, gstreamer-app-sys 0.25.4, gstreamer-audio 0.25.4, gstreamer-audio-sys 0.25.4, gstreamer-base 0.25.4, gstreamer-base-sys 0.25.4, gstreamer-sys 0.25.4, gtk4 0.11.5, gtk4-sys 0.11.5, h2 0.4.20, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1, html5ever 0.27.0, http 1.5.0, http-body 1.1.0, http-body-util 0.1.5, httparse 1.10.1, httpdate 1.0.3, hybrid-array 0.4.15, hyper 1.12.0, hyper-rustls 0.27.10, hyper-util 0.1.21, iana-time-zone 0.1.65, idna 1.1.0, idna\_adapter 1.2.2, indexmap 2.14.2, io-extras 0.19.0, io-lifetimes 2.0.4, io-lifetimes 3.0.1, ipnet 2.12.2, is\_terminal\_polyfill 1.70.2, itertools 0.15.0, itoa 1.0.19, khronos-egl 6.0.0, kstring 2.0.5, kurbo 0.13.1, lazy\_static 1.5.1, lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-util 1.0.7, lexical-write-float 1.0.6, lexical-write-integer 1.0.6, libc 0.2.191, libsqlite3-sys 0.30.1, linux-raw-sys 0.12.1, lock\_api 0.4.14, log 0.4.35, markup5ever 0.12.1, markup5ever\_rcdom 0.3.0, matchers 0.2.0, maybe-owned 0.3.4, memmap2 0.9.12, memoffset 0.9.1, mime 0.3.18, mio 1.2.5, new\_debug\_unreachable 1.0.6, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, once\_cell 1.21.4, once\_cell\_polyfill 1.70.2, openssl-probe 0.2.2, option-operations 0.6.1, ordered-float 2.10.1, ordered-float 5.5.1, pango 0.22.9, pango-sys 0.22.11, pangocairo 0.22.9, pangocairo-sys 0.22.9, parking 2.2.1, parking\_lot 0.12.5, parking\_lot\_core 0.9.12, percent-encoding 2.3.2, pico-args 0.5.0, pin-project-lite 0.2.17, png 0.17.16, png 0.18.1, pollster 0.4.0, polycool 0.4.0, ppv-lite86 0.2.21, presser 0.3.1, process-wrap 10.0.1, quick-error 2.0.1, rand 0.10.4, rand 0.9.5, rand\_chacha 0.9.0, rand\_core 0.10.1, rand\_core 0.9.5, raw-window-metal 1.1.0, ref-cast 1.0.27, regex 1.13.1, regex-automata 0.4.18, regex-lite 0.1.9, regex-syntax 0.8.11, relative-path 2.0.3, renderdoc-sys 1.1.0, reqwest 0.13.5, resvg 0.46.0, ropey 1.6.1, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 1.1.6, rustix-linux-procfs 0.1.1, rustls 0.23.46, rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, scopeguard 1.2.0, semver 1.0.28, serde 1.0.229, serde\_core 1.0.229, serde\_json 1.0.154, serde\_path\_to\_error 0.1.20, serde\_urlencoded 0.7.1, sha1 0.10.7, sha2 0.10.9, sha2 0.11.1, sharded-slab 0.1.7, signal-hook-registry 1.4.8, signature 2.2.0, siphasher 1.0.4, slab 0.4.12, smallvec 1.16.5, socket2 0.6.5, sqlx 0.8.6, sqlx-core 0.8.6, sqlx-sqlite 0.8.6, stable\_deref\_trait 1.2.1, strict-num 0.1.1, string\_cache 0.8.9, svgtypes 0.16.2, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tendril 0.4.3, thiserror 1.0.69, thiserror 2.0.21, thread\_local 1.1.10, tinyvec 1.13.3, tokio-rustls 0.26.6, tokio-tungstenite 0.28.0, tower 0.5.3, tower-http 0.6.11, tower-http 0.7.1, tower-layer 0.3.3, tower-service 0.3.3, tracing 0.1.44, tracing-core 0.1.36, tracing-log 0.2.0, tracing-subscriber 0.3.23, try-lock 0.2.5, ttf-parser 0.25.1, tungstenite 0.28.0, two-face 0.4.5, typed-path 0.13.0, unicase 2.10.0, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-properties 0.1.5, unicode-segmentation 1.13.3, unicode-width 0.2.3, ureq-proto 0.7.1, url 2.5.8, usvg 0.46.0, utf-8 0.7.6, utf8-zero 0.8.1, utf8\_iter 1.1.0, utf8parse 0.2.2, utf\_types 1.0.0, uuid 1.29.3, vte 0.15.0, want 0.3.2, wayland-sys 0.31.11, which 8.0.6, xml5ever 0.18.1, zerocopy 0.8.63, zeroize 1.9.1, zmij 1.0.23
+Used by: block2 0.6.2, dispatch2 0.3.1, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-text 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-image-io 0.3.2, objc2-io-kit 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2
+
+````text
+# License
+
+The licensing of these crates is a bit complicated:
+- The crates `objc2`, `block2`, `objc2-foundation` and `objc2-encode` are
+  [currently][#23] licensed under [the MIT license][MIT].
+- All other crates are trio-licensed under the [Zlib], [Apache-2.0] or [MIT]
+  license, at your option.
+
+Furthermore, the crates are (usually automatically) derived from Apple SDKs,
+and that may have implications for licensing, see below for details.
+
+[#23]: https://github.com/madsmtm/objc2/issues/23
+[MIT]: https://opensource.org/license/MIT
+[Zlib]: https://zlib.net/zlib_license.html
+[Apache-2.0]: https://www.apache.org/licenses/LICENSE-2.0
+
+## Apple SDKs
+
+These crates are derived from Apple SDKs shipped with Xcode. You can obtain a
+copy of the Xcode license at:
+
+https://www.apple.com/legal/sla/docs/xcode.pdf
+
+Or by typing `xcodebuild -license` in your terminal.
+
+From reading the license, it is unclear whether distributing derived works
+such as these crates are allowed?
+
+But in any case, to practically use these crates, you will have to link, and
+that only works when you have the correct Xcode SDK available to provide the
+required `.tbd` files, which is why we choose to still use the normal SPDX
+identifiers in the crates (Xcode is required to use the crates, and when using
+Xcode you have already agreed to the Xcode license).
+````
+
+### Text 63: MIT License
+
+Used by: adler2 2.0.1, ahash 0.8.12, allocator-api2 0.2.21, ambient-authority 0.0.2, anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, anyhow 1.0.104, arc-swap 1.9.5, arrayvec 0.7.8, ash 0.38.0+1.3.281, atomic-waker 1.1.2, axum 0.8.9, base62 2.2.6, bit-set 0.8.0, bit-set 0.9.1, bit-vec 0.8.0, bit-vec 0.9.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.10.4, block-buffer 0.12.1, brotli 7.0.0, bumpalo 3.20.4, bytes 1.12.1, cairo-rs 0.22.11, cairo-sys-rs 0.22.9, cap-primitives 4.0.3, cap-std 4.0.3, cfg-if 1.0.5, chacha20 0.10.2, colorchoice 1.0.5, const-oid 0.10.3, core-foundation 0.10.1, core-foundation 0.9.4, core-foundation-sys 0.8.7, core\_detect 1.0.0, cpufeatures 0.2.17, cpufeatures 0.3.1, crypto-common 0.1.7, crypto-common 0.2.2, data-url 0.3.2, digest 0.10.7, digest 0.11.3, dirs 6.0.0, dirs-sys 0.5.0, dlib 0.5.3, dyn-clone 1.0.20, ed25519 2.2.3, either 1.19.0, encoding\_rs 0.8.44, env\_filter 2.1.0, env\_logger 0.11.12, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, fastrand 2.5.0, filetime 0.2.30, flate2 1.1.11, float-cmp 0.9.0, flume 0.11.1, fnv 1.0.7, form\_urlencoded 1.2.2, fs-set-times 0.20.3, futf 0.1.5, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-intrusive 0.5.0, futures-io 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, gdk-pixbuf 0.22.11, gdk-pixbuf-sys 0.22.9, gdk4 0.11.5, gdk4-sys 0.11.5, getrandom 0.2.17, getrandom 0.3.4, getrandom 0.4.3, gio 0.22.11, gio-sys 0.22.11, glib 0.22.11, glib-sys 0.22.11, glow 0.17.0, gobject-sys 0.22.9, gpu-allocator 0.28.0, gpu-descriptor 0.3.2, gpu-descriptor-types 0.2.0, graphene-rs 0.22.8, graphene-sys 0.22.9, gsk4 0.11.5, gsk4-sys 0.11.5, gstreamer 0.25.4, gstreamer-app 0.25.2, gstreamer-app-sys 0.25.4, gstreamer-audio 0.25.4, gstreamer-audio-sys 0.25.4, gstreamer-base 0.25.4, gstreamer-base-sys 0.25.4, gstreamer-sys 0.25.4, gtk4 0.11.5, gtk4-sys 0.11.5, h2 0.4.20, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1, html5ever 0.27.0, http 1.5.0, http-body 1.1.0, http-body-util 0.1.5, httparse 1.10.1, httpdate 1.0.3, hybrid-array 0.4.15, hyper 1.12.0, hyper-rustls 0.27.10, hyper-util 0.1.21, iana-time-zone 0.1.65, idna 1.1.0, idna\_adapter 1.2.2, indexmap 2.14.2, io-extras 0.19.0, io-lifetimes 2.0.4, io-lifetimes 3.0.1, ipnet 2.12.2, is\_terminal\_polyfill 1.70.2, itertools 0.15.0, itoa 1.0.19, khronos-egl 6.0.0, kstring 2.0.5, kurbo 0.13.1, lazy\_static 1.5.1, lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-util 1.0.7, lexical-write-float 1.0.6, lexical-write-integer 1.0.6, libc 0.2.191, libsqlite3-sys 0.30.1, linux-raw-sys 0.12.1, lock\_api 0.4.14, log 0.4.35, markup5ever 0.12.1, markup5ever\_rcdom 0.3.0, matchers 0.2.0, maybe-owned 0.3.4, memmap2 0.9.12, memoffset 0.9.1, mime 0.3.18, mio 1.2.5, new\_debug\_unreachable 1.0.6, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, once\_cell 1.21.4, once\_cell\_polyfill 1.70.2, openssl-probe 0.2.2, option-operations 0.6.1, ordered-float 2.10.1, ordered-float 5.5.1, pango 0.22.9, pango-sys 0.22.11, pangocairo 0.22.9, pangocairo-sys 0.22.9, parking 2.2.1, parking\_lot 0.12.5, parking\_lot\_core 0.9.12, percent-encoding 2.3.2, pico-args 0.5.0, pin-project-lite 0.2.17, png 0.17.16, png 0.18.1, pollster 0.4.0, polycool 0.4.0, ppv-lite86 0.2.21, presser 0.3.1, process-wrap 10.0.1, quick-error 2.0.1, rand 0.10.4, rand 0.9.5, rand\_chacha 0.9.0, rand\_core 0.10.1, rand\_core 0.9.5, raw-window-metal 1.1.0, ref-cast 1.0.27, regex 1.13.1, regex-automata 0.4.18, regex-lite 0.1.9, regex-syntax 0.8.11, relative-path 2.0.3, renderdoc-sys 1.1.0, reqwest 0.13.5, resvg 0.46.0, ropey 1.6.1, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 1.1.6, rustix-linux-procfs 0.1.1, rustls 0.23.46, rustls-native-certs 0.8.5, rustls-pki-types 1.16.0, scopeguard 1.2.0, semver 1.0.28, serde 1.0.229, serde\_core 1.0.229, serde\_json 1.0.154, serde\_path\_to\_error 0.1.20, serde\_urlencoded 0.7.1, sha1 0.10.7, sha2 0.10.9, sha2 0.11.1, sharded-slab 0.1.7, signal-hook-registry 1.4.8, signature 2.2.0, siphasher 1.0.4, slab 0.4.12, smallvec 1.16.5, socket2 0.6.5, sqlx 0.8.6, sqlx-core 0.8.6, sqlx-sqlite 0.8.6, stable\_deref\_trait 1.2.1, strict-num 0.1.1, string\_cache 0.8.9, svgtypes 0.16.2, system-configuration 0.7.0, system-configuration-sys 0.6.0, tar 0.4.46, tendril 0.4.3, thiserror 1.0.69, thiserror 2.0.21, thread\_local 1.1.10, tinyvec 1.13.3, tokio-rustls 0.26.6, tokio-tungstenite 0.28.0, tower 0.5.3, tower-http 0.6.11, tower-http 0.7.1, tower-layer 0.3.3, tower-service 0.3.3, tracing 0.1.44, tracing-core 0.1.36, tracing-log 0.2.0, tracing-subscriber 0.3.23, try-lock 0.2.5, ttf-parser 0.25.1, tungstenite 0.28.0, two-face 0.4.5, typed-path 0.13.0, unicase 2.10.0, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-properties 0.1.5, unicode-segmentation 1.13.3, unicode-width 0.2.3, ureq-proto 0.7.1, url 2.5.8, usvg 0.46.0, utf-8 0.7.6, utf8-zero 0.8.1, utf8\_iter 1.1.0, utf8parse 0.2.2, utf\_types 1.0.0, uuid 1.29.3, vte 0.15.0, want 0.3.2, wayland-sys 0.31.11, which 8.0.6, wuff 0.2.10, xml5ever 0.18.1, zerocopy 0.8.63, zeroize 1.9.1, zmij 1.0.23
 
 ````text
 Permission is hereby granted, free of charge, to any
@@ -7835,9 +7982,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 62: MIT License
+### Text 64: MIT License
 
-Used by: aho-corasick 1.1.5, async-compression 0.4.52, base64 0.22.1, base64 0.23.1, bincode 1.3.3, bstr 1.13.1, byteorder 1.5.0, byteorder-lite 0.1.0, color\_quant 1.1.0, compression-codecs 0.4.47, compression-core 0.4.34, crossbeam-channel 0.5.17, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, csv 1.4.0, csv-core 0.1.13, data-encoding 2.11.1, fontdb 0.23.0, generic-array 0.14.7, gif 0.14.2, globset 0.4.21, jiff 1.0.2, jiff-core 1.0.1, lz4\_flex 0.11.7, memchr 2.8.3, mime\_guess 2.0.5, muldiv 1.0.1, nix 0.31.4, nix 0.32.0, nu-ansi-term 0.50.3, phf 0.11.3, phf 0.13.1, phf\_shared 0.11.3, phf\_shared 0.13.1, roxmltree 0.20.0, roxmltree 0.21.2, rquickjs-sys 0.14.0, rust-embed 8.14.0, rust-embed-utils 8.14.0, rustybuzz 0.20.1, same-file 1.0.6, security-framework 3.7.0, security-framework-sys 2.17.0, simplecss 0.2.2, spin 0.9.9, tracing-core 0.1.36, two-face 0.4.5, twox-hash 1.6.3, twox-hash 2.1.5, typenum 1.20.1, unicode-bidi-mirroring 0.4.0, unicode-ccc 0.4.0, unicode-vo 0.1.0, walkdir 2.5.0, weezl 0.1.12, winapi-util 0.1.11, xmlwriter 0.1.0, zip 9.8.1
+Used by: aho-corasick 1.1.5, async-compression 0.4.52, aws-lc-sys 0.47.0, base64 0.22.1, base64 0.23.1, bincode 1.3.3, bstr 1.13.1, byteorder 1.5.0, byteorder-lite 0.1.0, color\_quant 1.1.0, compression-codecs 0.4.47, compression-core 0.4.34, crossbeam-channel 0.5.17, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, csv 1.4.0, csv-core 0.1.13, data-encoding 2.11.1, fontdb 0.23.0, generic-array 0.14.7, gif 0.14.2, globset 0.4.21, jiff 1.0.2, jiff-core 1.0.1, lz4\_flex 0.11.7, memchr 2.8.3, mime\_guess 2.0.5, muldiv 1.0.1, nix 0.31.4, nix 0.32.0, nu-ansi-term 0.50.3, phf 0.11.3, phf 0.13.1, phf\_shared 0.11.3, phf\_shared 0.13.1, roxmltree 0.20.0, roxmltree 0.21.2, rquickjs-sys 0.14.0, rust-embed 8.14.0, rust-embed-utils 8.14.0, rustybuzz 0.20.1, same-file 1.0.6, security-framework 3.7.0, security-framework-sys 2.17.0, simplecss 0.2.2, spin 0.9.9, tracing-core 0.1.36, two-face 0.4.5, twox-hash 1.6.3, twox-hash 2.1.5, typenum 1.20.1, unicode-bidi-mirroring 0.4.0, unicode-ccc 0.4.0, unicode-vo 0.1.0, walkdir 2.5.0, weezl 0.1.12, winapi-util 0.1.11, xmlwriter 0.1.0, zip 9.8.1, KaTeX font metrics and symbols (in ratex-font), mhchem 3.3.0 (in ratex-parser)
 
 ````text
 The MIT License (MIT)
@@ -7861,9 +8008,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 63: MIT License
+### Text 65: MIT License
 
-Used by: AppImage runtime
+Used by: AppImage runtime (type2-runtime 20251108)
 
 ````text
 MIT License
@@ -7904,9 +8051,9 @@ the following terms:
   https://zlib.net/zlib_license.html
 ````
 
-### Text 64: MIT License
+### Text 66: MIT License
 
-Used by: atoi 2.0.0, atomic\_refcell 0.1.14, axum-core 0.5.6, block2 0.6.2, core\_maths 0.1.1, crc 3.4.0, crc-catalog 2.5.0, crc32fast 1.5.5, dispatch2 0.3.1, fdeflate 0.3.7, field-offset 0.3.6, fontconfig-parser 0.5.8, gpu-descriptor 0.3.2, gpu-descriptor-types 0.2.0, half 2.7.1, image 0.25.10, image-webp 0.2.4, imagesize 0.14.0, imagesize 0.15.0, mac 0.1.1, matchit 0.8.4, miniz\_oxide 0.8.9, miniz\_oxide 0.9.1, multer 3.1.0, naga 29.0.4, nsh-platform-web 0.6.1, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-text 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-image-io 0.3.2, objc2-io-kit 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, precomputed-hash 0.1.1, profiling 1.0.18, range-alloc 0.1.5, ratex-font 0.1.16, ratex-layout 0.1.16, ratex-lexer 0.1.16, ratex-parser 0.1.16, ratex-types 0.1.16, raw-window-handle 0.6.2, rgb 0.8.53, rquickjs 0.14.0, rquickjs-core 0.14.0, rust-i18n 4.2.4, rust-i18n-support 4.2.4, rustls-platform-verifier 0.7.1, schemars 1.2.3, simd-adler32 0.3.10, simdutf8 0.1.5, sse-stream 0.2.6, static\_assertions 1.1.0, str\_indices 0.4.4, syntect 5.3.0, taffy 0.15.1, tokio 1.54.1, tokio-stream 0.1.19, tokio-util 0.7.20, triomphe 0.1.17, two-face 0.4.5, unicode-script 0.5.9, ureq 3.5.2, wgpu 29.0.4, wgpu-core 29.0.4, wgpu-core-deps-apple 29.0.4, wgpu-core-deps-windows-linux-android 29.0.4, wgpu-hal 29.0.4, wgpu-naga-bridge 29.0.4, wgpu-types 29.0.4, wuff 0.2.10, zune-core 0.5.3, zune-jpeg 0.5.15, acorn 8.19.0 (JavaScript)
+Used by: atoi 2.0.0, atomic\_refcell 0.1.14, axum-core 0.5.6, block2 0.6.2, core\_maths 0.1.1, crc 3.4.0, crc-catalog 2.5.0, crc32fast 1.5.5, dispatch2 0.3.1, fdeflate 0.3.7, field-offset 0.3.6, fontconfig-parser 0.5.8, half 2.7.1, image 0.25.10, image-webp 0.2.4, imagesize 0.14.0, imagesize 0.15.0, mac 0.1.1, matchit 0.8.4, miniz\_oxide 0.8.9, miniz\_oxide 0.9.1, multer 3.1.0, naga 29.0.4, nsh-platform-web 0.6.1, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-text 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2, objc2-image-io 0.3.2, objc2-io-kit 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, precomputed-hash 0.1.1, profiling 1.0.18, range-alloc 0.1.5, raw-window-handle 0.6.2, rgb 0.8.53, rquickjs 0.14.0, rquickjs-core 0.14.0, rquickjs-sys 0.14.0, rust-i18n 4.2.4, rust-i18n-support 4.2.4, rustls-platform-verifier 0.7.1, schemars 1.2.3, simd-adler32 0.3.10, simdutf8 0.1.5, sse-stream 0.2.6, static\_assertions 1.1.0, str\_indices 0.4.4, syntect 5.3.0, taffy 0.15.1, tokio 1.54.1, tokio-stream 0.1.19, tokio-util 0.7.20, triomphe 0.1.17, two-face 0.4.5, unicode-script 0.5.9, ureq 3.5.2, wgpu 29.0.4, wgpu-core 29.0.4, wgpu-core-deps-apple 29.0.4, wgpu-core-deps-windows-linux-android 29.0.4, wgpu-hal 29.0.4, wgpu-naga-bridge 29.0.4, wgpu-types 29.0.4, zune-core 0.5.3, zune-jpeg 0.5.15, Rust standard library, acorn 8.19.0 (JavaScript), mimalloc 2.1.7 (in the AppImage runtime)
 
 ````text
 MIT License
@@ -7930,7 +8077,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 65: MIT License
+### Text 67: MIT License
 
 Used by: atomic-waker 1.1.2
 
@@ -7982,36 +8129,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 66: MIT License
-
-Used by: aws-lc-sys 0.47.0
-
-````text
-The MIT License (MIT)
-
-Copyright (c) 2015-2020 the fiat-crypto authors (see
-https://github.com/mit-plv/fiat-crypto/blob/master/AUTHORS).
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-````
-
-### Text 67: MIT License
+### Text 68: MIT License
 
 Used by: bytemuck 1.25.2
 
@@ -8027,7 +8145,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 68: MIT License
+### Text 69: MIT License
 
 Used by: Cloudflare Code Mode 0.5.6 (JavaScript, modified)
 
@@ -8055,7 +8173,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 69: MIT License
+### Text 70: MIT License
 
 Used by: fancy-regex 0.16.2, fancy-regex 0.20.2, two-face 0.4.5
 
@@ -8081,7 +8199,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 70: MIT License
+### Text 71: MIT License
 
 Used by: hashlink 0.10.0
 
@@ -8114,7 +8232,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 71: MIT License
+### Text 72: MIT License
 
 Used by: integer-encoding 3.0.4
 
@@ -8144,7 +8262,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ````
 
-### Text 72: MIT License
+### Text 73: MIT License
 
 Used by: markdown 1.0.0
 
@@ -8173,9 +8291,9 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 73: MIT License
+### Text 74: MIT License
 
-Used by: musl libc (in the AppImage runtime)
+Used by: musl libc 1.2.5 (in the AppImage runtime)
 
 ````text
 musl as a whole is licensed under the following standard MIT license:
@@ -8254,7 +8372,6 @@ Kylie McClain
 Leah Neukirchen
 Luca Barbato
 Luka Perkov
-Lynn Ochs
 M Farkas-Dyck (Strake)
 Mahesh Bodapati
 Markus Wichmann
@@ -8284,6 +8401,7 @@ Stefan O'Rear
 Szabolcs Nagy
 Timo Teräs
 Trutz Behn
+Valentin Ochs
 Will Dietz
 William Haddon
 William Pitcock
@@ -8323,7 +8441,7 @@ domain. The code also comes with a fallback permissive license for use
 in jurisdictions that may not recognize the public domain.
 
 The smoothsort implementation (src/stdlib/qsort.c) is Copyright © 2011
-Lynn Ochs and is licensed under an MIT-style license.
+Valentin Ochs and is licensed under an MIT-style license.
 
 The x86_64 port was written by Nicholas J. Kain and is licensed under
 the standard MIT terms.
@@ -8373,7 +8491,7 @@ permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
 ````
 
-### Text 74: MIT License
+### Text 75: MIT License
 
 Used by: onig 6.5.3
 
@@ -8409,7 +8527,7 @@ under the original license.
 > SOFTWARE.
 ````
 
-### Text 75: MIT License
+### Text 76: MIT License
 
 Used by: onig\_sys 69.9.3
 
@@ -8446,7 +8564,39 @@ information.
 > SOFTWARE.
 ````
 
-### Text 76: MIT License
+### Text 77: MIT License
+
+Used by: ratex-font 0.1.16, ratex-layout 0.1.16, ratex-lexer 0.1.16, ratex-parser 0.1.16, ratex-types 0.1.16
+
+````text
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-party fonts bundled in this repository (KaTeX_* .ttf / .woff / .woff2)
+are not under the MIT License above. They are licensed under the SIL Open Font
+License, Version 1.1. See THIRD_PARTY_NOTICES.txt and the licenses/ directory.
+````
+
+### Text 78: MIT License
 
 Used by: ring 0.17.14
 
@@ -8476,7 +8626,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 77: MIT License
+### Text 79: MIT License
 
 Used by: rustybuzz 0.20.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows\_x86\_64\_msvc 0.52.6
 
@@ -8502,7 +8652,7 @@ Used by: rustybuzz 0.20.1, windows 0.62.2, windows-collections 0.3.2, windows-co
     SOFTWARE
 ````
 
-### Text 78: MIT License
+### Text 80: MIT License
 
 Used by: two-face 0.4.5
 
@@ -8531,7 +8681,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 79: MIT License
+### Text 81: MIT License
 
 Used by: two-face 0.4.5
 
@@ -8557,7 +8707,7 @@ DEALINGS IN THE SOFTWARE.
 This project uses code from other open source projects which may include licenses of their own.
 ````
 
-### Text 80: MIT License
+### Text 82: MIT License
 
 Used by: two-face 0.4.5
 
@@ -8588,7 +8738,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 81: MIT License
+### Text 83: MIT License
 
 Used by: two-face 0.4.5
 
@@ -8618,7 +8768,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 82: MIT License
+### Text 84: MIT License
 
 Used by: two-face 0.4.5
 
@@ -8651,7 +8801,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 83: MIT License
+### Text 85: MIT License
 
 Used by: two-face 0.4.5
 
@@ -8679,7 +8829,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 84: MIT License
+### Text 86: MIT License
 
 Used by: two-face 0.4.5
 
@@ -8710,7 +8860,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 85: MIT No Attribution
+### Text 87: MIT No Attribution
 
 Used by: constant\_time\_eq 0.6.1
 
@@ -8731,7 +8881,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 86: Mozilla Public License 2.0
+### Text 88: Mozilla Public License 2.0
 
 Used by: option-ext 0.2.0
 
@@ -9111,7 +9261,65 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-### Text 87: NOTICE of arrow-array
+### Text 89: NOTICE of Rust standard library
+
+Used by: Rust standard library
+
+````text
+Copyright notices for the Rust Standard Library
+
+Every Rust program contains parts of the Rust Standard Library (std, core, alloc) and of the crates
+it is built from. This is the notice of the Rust 1.100.0 distribution for them
+(share/doc/rust/COPYRIGHT-library.html of the toolchain, and library/Cargo.lock of
+github.com/rust-lang/rust at tag 1.100.0), shortened to the parts compiled into programs for
+Linux, macOS, Windows and WebAssembly (wasm32-unknown-unknown).
+
+Copyrights in the Rust Standard Library are retained by their contributors. No copyright
+assignment is required to contribute to the Rust project. Some files include explicit copyright
+notices and/or license notices. For full authorship information, see the version control history
+or https://thanks.rust-lang.org.
+
+Except as otherwise noted (below and/or in individual files), the Rust Standard Library is
+licensed under the Apache License, Version 2.0 or the MIT license, at your option.
+
+In-tree files
+
+- The library: Apache-2.0 OR MIT.
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+- library/core/src/unicode: Unicode-3.0.
+  Copyright: 1991-2024 Unicode, Inc
+- Files the distribution's notice lists without a path (code from LLVM): Apache-2.0 WITH
+  LLVM-exception AND (Apache-2.0 OR MIT).
+  Copyright: 2003-2019 University of Illinois at Urbana-Champaign
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+- library/backtrace: Apache-2.0 OR MIT.
+  Copyright: 2014 Alex Crichton
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+- library/std/src/sync/mpmc: Apache-2.0 OR MIT.
+  Copyright: 2019 The Crossbeam Project Developers
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+
+Crates from crates.io that the standard library links (Rust 1.100.0)
+
+| Crate | Version | License | Copyright (from its license file) |
+| --- | --- | --- | --- |
+| addr2line | 0.27.1 | Apache-2.0 OR MIT | Copyright (c) 2016-2018 The gimli Developers |
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | Copyright (C) Jonas Schievink <jonasschievink@gmail.com> |
+| cfg-if | 1.0.4 | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton |
+| dlmalloc (WebAssembly only) | 0.2.14 | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton |
+| gimli | 0.34.0 | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers |
+| hashbrown | 0.17.1 | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras |
+| libc | 0.2.189 | MIT OR Apache-2.0 | Copyright (c) The Rust Project Developers |
+| memchr | 2.8.3 | Unlicense OR MIT | Copyright (c) 2015 Andrew Gallant |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln |
+| object | 0.39.1 | Apache-2.0 OR MIT | Copyright (c) 2015 The Gimli Developers |
+| rustc-demangle | 0.1.28 | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton |
+
+They are used here under the MIT license (memchr, miniz_oxide too); the MIT License and the
+Apache License 2.0 texts are printed with this notice.
+````
+
+### Text 90: NOTICE of arrow-array
 
 Used by: arrow-array 54.3.1, arrow-buffer 54.3.1, arrow-cast 54.3.1, arrow-data 54.3.1, arrow-ipc 54.3.1, arrow-json 54.3.1, arrow-schema 54.3.1, arrow-select 54.3.1, parquet 54.3.1
 
@@ -9202,7 +9410,62 @@ its NOTICE file:
   (c) Copyright [2014-2015] Hewlett-Packard Development Company, L.P
 ````
 
-### Text 88: Notice in the source of libsqlite3-sys
+### Text 91: NOTICE of mhchem 3.3.0 (in ratex-parser)
+
+Used by: mhchem 3.3.0 (in ratex-parser)
+
+````text
+From the comment at the top of contrib/mhchem/mhchem.js in KaTeX 0.16.25
+(github.com/KaTeX/KaTeX), from which ratex-parser's mhchem module is ported:
+
+KaTeX mhchem.js
+
+This file implements a KaTeX version of mhchem version 3.3.0.
+It is adapted from MathJax/extensions/TeX/mhchem.js
+It differs from the MathJax version as follows:
+  1. The interface is changed so that it can be called from KaTeX, not MathJax.
+  2. \rlap and \llap are replaced with \mathrlap and \mathllap.
+  3. Four lines of code are edited in order to use \raisebox instead of \raise.
+  4. The reaction arrow code is simplified. All reaction arrows are rendered
+     using KaTeX extensible arrows instead of building non-extensible arrows.
+  5. \tripledash vertical alignment is slightly adjusted.
+
+  This code, as other KaTeX code, is released under the MIT license.
+
+MathJax/extensions/TeX/mhchem.js
+
+Implements the \ce command for handling chemical formulas
+from the mhchem LaTeX package.
+
+Copyright (c) 2011-2015 The MathJax Consortium
+Copyright (c) 2015-2018 Martin Hensel
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+````
+
+### Text 92: NOTICE of thrift
+
+Used by: thrift 0.17.0
+
+````text
+Apache Thrift
+Copyright (C) 2006 - 2019, The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+````
+
+### Text 93: Notice in the source of libsqlite3-sys
 
 Used by: libsqlite3-sys 0.30.1
 
@@ -9215,7 +9478,7 @@ a legal notice, here is a blessing:
    May you share freely, never taking more than you give.
 ````
 
-### Text 89: SIL Open Font License 1.1
+### Text 94: SIL Open Font License 1.1
 
 Used by: Inter (font)
 
@@ -9314,7 +9577,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### Text 90: SIL Open Font License 1.1
+### Text 95: SIL Open Font License 1.1
 
 Used by: nsh-base 0.6.1
 
@@ -9416,7 +9679,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### Text 91: SIL Open Font License 1.1
+### Text 96: SIL Open Font License 1.1
 
 Used by: Roboto Mono (font)
 
@@ -9516,7 +9779,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### Text 92: Several licenses: Apache License 2.0, BSD 3-Clause License, ISC License, MIT License
+### Text 97: Several licenses: Apache License 2.0, BSD 3-Clause License, ISC License, MIT License
 
 Used by: aws-lc-sys 0.47.0
 
@@ -9822,7 +10085,7 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 93: Several licenses: Apache License 2.0, BSD 3-Clause License, MIT License
+### Text 98: Several licenses: Apache License 2.0, BSD 3-Clause License, MIT License
 
 Used by: crossbeam-channel 0.5.17
 
@@ -10422,7 +10685,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 94: Several licenses: Apache License 2.0, Boost Software License 1.0, BSD 3-Clause License, MIT License
+### Text 99: Several licenses: Apache License 2.0, Boost Software License 1.0, BSD 3-Clause License, MIT License
 
 Used by: lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-write-float 1.0.6, lexical-write-integer 1.0.6
 
@@ -10759,7 +11022,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 95: Several licenses: Apache License 2.0, ISC License
+### Text 100: Several licenses: Apache License 2.0, ISC License
 
 Used by: aws-lc-rs 1.19.0
 
@@ -10968,7 +11231,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Text 96: Several licenses: Apache License 2.0, MIT License
+### Text 101: Several licenses: Apache License 2.0, MIT License
 
 Used by: chrono 0.4.45
 
@@ -11214,7 +11477,7 @@ limitations under the License.
 ~~~~
 ````
 
-### Text 97: Several licenses: Apache License 2.0, MIT License
+### Text 102: Several licenses: Apache License 2.0, MIT License
 
 Used by: libm 0.2.16
 
@@ -11479,7 +11742,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ````
 
-### Text 98: Several licenses: Apache License 2.0, MIT License
+### Text 103: Several licenses: Apache License 2.0, MIT License
 
 Used by: rmcp 3.11.0
 
@@ -11702,7 +11965,7 @@ CC-BY-4.0. See https://creativecommons.org/licenses/by/4.0/legalcode for
 the full license text.
 ````
 
-### Text 99: Several licenses: BSD 3-Clause License, MIT License
+### Text 104: Several licenses: BSD 3-Clause License, MIT License
 
 Used by: nsh-platform-web 0.6.1
 
@@ -11769,7 +12032,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 100: Several licenses: BSD 3-Clause License, MIT License
+### Text 105: Several licenses: BSD 3-Clause License, MIT License
 
 Used by: nsh-platform-web 0.6.1
 
@@ -11859,7 +12122,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 101: Several licenses: ISC License, MIT License
+### Text 106: Several licenses: ISC License, MIT License
 
 Used by: Lucide (icons)
 
@@ -11909,7 +12172,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 102: Several licenses: Unicode License v3, MIT License
+### Text 107: Several licenses: Unicode License v3, MIT License
 
 Used by: nsh-base 0.6.1
 
@@ -11984,7 +12247,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-### Text 103: The Unlicense
+### Text 108: The Unlicense
 
 Used by: aho-corasick 1.1.5, byteorder 1.5.0, byteorder-lite 0.1.0, csv 1.4.0, csv-core 0.1.13, globset 0.4.21, jiff 1.0.2, jiff-core 1.0.1, memchr 2.8.3, same-file 1.0.6, walkdir 2.5.0, winapi-util 0.1.11
 
@@ -12015,7 +12278,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ````
 
-### Text 104: Unicode License v3
+### Text 109: Unicode License v3
 
 Used by: icu\_collections 2.4.0, icu\_locale\_core 2.4.0, icu\_normalizer 2.4.0, icu\_normalizer\_data 2.4.0, icu\_properties 2.4.0, icu\_properties\_data 2.4.0, icu\_provider 2.4.0, litemap 0.8.3, potential\_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, zerofrom 0.1.8, zerotrie 0.2.5, zerovec 0.11.9
 
@@ -12066,7 +12329,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ````
 
-### Text 105: Unicode License v3
+### Text 110: Unicode License v3
 
 Used by: regex-syntax 0.8.11
 
@@ -12130,9 +12393,9 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 ````
 
-### Text 106: Unicode License v3
+### Text 111: Unicode License v3
 
-Used by: unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-properties 0.1.5
+Used by: unicode-ident 1.0.27, unicode-normalization 0.1.26, unicode-properties 0.1.5, Rust standard library
 
 ````text
 UNICODE LICENSE V3
@@ -12174,7 +12437,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-### Text 107: zlib License
+### Text 112: zlib License
 
 Used by: bytemuck 1.25.2, foldhash 0.1.5, foldhash 0.2.0, glow 0.17.0, miniz\_oxide 0.8.9, miniz\_oxide 0.9.1, raw-window-handle 0.6.2, slotmap 1.1.1, tinyvec 1.13.3, zlib-rs 0.6.8
 
@@ -12190,14 +12453,14 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-### Text 108: zlib License
+### Text 113: zlib License
 
-Used by: zlib (in the AppImage runtime)
+Used by: zlib 1.3.1 (in the AppImage runtime)
 
 ````text
 Copyright notice:
 
- (C) 1995-2026 Jean-loup Gailly and Mark Adler
+ (C) 1995-2022 Jean-loup Gailly and Mark Adler
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages
@@ -12219,7 +12482,7 @@ Copyright notice:
   jloup@gzip.org          madler@alumni.caltech.edu
 ````
 
-### Text 109: zlib License
+### Text 114: zlib License
 
 Used by: zune-core 0.5.3, zune-jpeg 0.5.15
 

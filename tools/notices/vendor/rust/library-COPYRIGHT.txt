@@ -1,0 +1,51 @@
+Copyright notices for the Rust Standard Library
+
+Every Rust program contains parts of the Rust Standard Library (std, core, alloc) and of the crates
+it is built from. This is the notice of the Rust 1.100.0 distribution for them
+(share/doc/rust/COPYRIGHT-library.html of the toolchain, and library/Cargo.lock of
+github.com/rust-lang/rust at tag 1.100.0), shortened to the parts compiled into programs for
+Linux, macOS, Windows and WebAssembly (wasm32-unknown-unknown).
+
+Copyrights in the Rust Standard Library are retained by their contributors. No copyright
+assignment is required to contribute to the Rust project. Some files include explicit copyright
+notices and/or license notices. For full authorship information, see the version control history
+or https://thanks.rust-lang.org.
+
+Except as otherwise noted (below and/or in individual files), the Rust Standard Library is
+licensed under the Apache License, Version 2.0 or the MIT license, at your option.
+
+In-tree files
+
+- The library: Apache-2.0 OR MIT.
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+- library/core/src/unicode: Unicode-3.0.
+  Copyright: 1991-2024 Unicode, Inc
+- Files the distribution's notice lists without a path (code from LLVM): Apache-2.0 WITH
+  LLVM-exception AND (Apache-2.0 OR MIT).
+  Copyright: 2003-2019 University of Illinois at Urbana-Champaign
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+- library/backtrace: Apache-2.0 OR MIT.
+  Copyright: 2014 Alex Crichton
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+- library/std/src/sync/mpmc: Apache-2.0 OR MIT.
+  Copyright: 2019 The Crossbeam Project Developers
+  Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+
+Crates from crates.io that the standard library links (Rust 1.100.0)
+
+| Crate | Version | License | Copyright (from its license file) |
+| --- | --- | --- | --- |
+| addr2line | 0.27.1 | Apache-2.0 OR MIT | Copyright (c) 2016-2018 The gimli Developers |
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | Copyright (C) Jonas Schievink <jonasschievink@gmail.com> |
+| cfg-if | 1.0.4 | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton |
+| dlmalloc (WebAssembly only) | 0.2.14 | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton |
+| gimli | 0.34.0 | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers |
+| hashbrown | 0.17.1 | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras |
+| libc | 0.2.189 | MIT OR Apache-2.0 | Copyright (c) The Rust Project Developers |
+| memchr | 2.8.3 | Unlicense OR MIT | Copyright (c) 2015 Andrew Gallant |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln |
+| object | 0.39.1 | Apache-2.0 OR MIT | Copyright (c) 2015 The Gimli Developers |
+| rustc-demangle | 0.1.28 | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton |
+
+They are used here under the MIT license (memchr, miniz_oxide too); the MIT License and the
+Apache License 2.0 texts are printed with this notice.

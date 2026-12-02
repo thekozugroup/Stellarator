@@ -8,9 +8,14 @@ Each version's section is copied into its GitHub release under "What's new".
 
 - `THIRD-PARTY-NOTICES.md` lists the third-party code in everything Stellarator ships, with the
   license texts: the 519 Rust packages compiled into the Docker image (amd64, arm64), the app
-  (macOS, Windows, Linux) and the web UI, and 14 other items (fonts, icons, code mode's JavaScript,
-  the macOS sandbox profile, the AppImage runtime, Inno Setup). `tools/notices/notices.py` writes it
-  from the lock files; CI fails when a dependency changes and the file does not.
+  (macOS, Windows, Linux) and the web UI, and 18 other items (the Rust standard library, fonts,
+  icons, code mode's JavaScript, the macOS sandbox profile, KaTeX's data and mhchem in the math
+  renderer, the AppImage runtime and the six libraries it links, Inno Setup).
+  `tools/notices/notices.py` writes it from the lock files; CI fails when a dependency changes and
+  the file does not, or when a font, icon or script that ships is not in it.
+- The AppImage starts with a pinned AppImage runtime (type2-runtime 20251108, checked by its
+  sha256 and in the built AppImage), and each release carries the source of that runtime and of
+  libfuse, which it links (LGPL-2.1), beside the AppImage.
 - Settings > About > Licenses shows it in the app and the web UI: Stellarator's own license, the
   packages grouped by license or found by a search, and each one's license texts.
 - The installers put it beside the app (macOS `Contents/Resources`, the Windows install folder,

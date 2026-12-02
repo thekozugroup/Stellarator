@@ -366,6 +366,7 @@ JavaScript and installer parts that are not Rust packages. Where to read it:
 | macOS | `Stellarator.app/Contents/Resources/THIRD-PARTY-NOTICES.md` |
 | Windows | `%LOCALAPPDATA%\Programs\Stellarator\THIRD-PARTY-NOTICES.md` (both installers) |
 | Linux | `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md` (the `.deb`; the AppImage has it at the same path inside) |
+| The AppImage's runtime | The release's `Stellarator_<version>_AppImage-runtime-source.tar.gz`: the source of the runtime at the start of the AppImage and of libfuse, which it links (LGPL-2.1) |
 | The Docker image, a server | `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md`; `stellarator-server notices` prints it |
 
 `tools/notices/notices.py` (Python 3, nothing to install) writes the file from `Cargo.lock`,
@@ -381,9 +382,18 @@ python3 tools/notices/notices.py --check   # what CI runs: fails when the file i
 The app's executable is the runner `nsh package` builds around `app/`, which links more of nsh than
 `app/` does. `app/packaging/runner` declares the runner's dependencies so that `app/Cargo.lock` pins
 them; after an nsh update, copy the dependency lines of `app/.nsh/rust/rust-*/Cargo.toml` there.
-The packaging jobs check the runner nsh really built against the file
-(`notices.py --verify-runner`). Material outside Cargo is listed in `OTHER` in the script, with its
-license files in the repository (`tools/notices/vendor/` for the installers' parts).
+The packaging jobs check that the runner nsh really built links the same crates
+(`notices.py --verify-runner`), and the web job that every file of the web package is accounted for
+(`--web-package`, the list `WEB_PACKAGE` in the script).
+
+Material outside Cargo is listed in `OTHER` in the script, with its license files in the repository
+(`tools/notices/vendor/`, whose README says where each came from). That includes the Rust standard
+library and the AppImage runtime with the libraries it links. The runtime is pinned in
+`app/packaging/linux/build-appimage.sh` (a release of type2-runtime and its sha256), and the script
+fails when that pin and the one it describes differ. A file under `app/assets/` or `crates/*/js/`,
+or one a crate includes with `include_str!` or `include_bytes!`, must be in an `OTHER` entry's
+`paths` or in `OWN` (Stellarator's own files), or the script fails: add a new font, icon set or
+script there with its license file.
 
 ## Troubleshooting
 
