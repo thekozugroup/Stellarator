@@ -63,6 +63,12 @@ impl Tracker {
 /// started it (same start time), or is gone: a session's number cannot be given to a new process
 /// while any process is in the session.
 ///
+/// A process that still runs Stellarator's own program is not taken for one that uses `folder`:
+/// that is a command of another slot between its sandbox setup and its `exec`, which still holds a
+/// copy of each descriptor Stellarator has open (marked close-on-exec by then, closed at the
+/// `exec`), those of other slots' folders included. Taking it for this slot's killed other
+/// samples' commands now and then.
+///
 /// Always `true`: the slot may be used again whatever is left, since a process that outlived this
 /// cannot reach the new folder: Landlock holds the folder it was given, not its path.
 pub(crate) fn kill_leftovers(folder: &Path, record: &Path) -> bool {
@@ -88,7 +94,8 @@ pub(crate) fn kill_leftovers(folder: &Path, record: &Path) -> bool {
             if pid == own || matches!(stat.state, b'Z' | b'X') || !procfs::sandboxed_as(pid, uid) {
                 continue;
             }
-            if ours(stat.session) || (in_use && procfs::uses_folder(pid, folder.as_os_str().as_bytes())) {
+            let uses = || !procfs::runs_this_program(pid) && procfs::uses_folder(pid, folder.as_os_str().as_bytes());
+            if ours(stat.session) || (in_use && uses()) {
                 found += 1;
                 // SAFETY: a signal to one process, found to be the slot's a moment ago.
                 unsafe { libc::kill(pid, libc::SIGKILL) };

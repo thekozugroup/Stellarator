@@ -95,6 +95,16 @@ pub(crate) fn sandboxed_as(pid: i32, uid: u32) -> bool {
         && status_field(&status, "Seccomp:") == Some(2)
 }
 
+/// Whether the process runs this program: the same file as `/proc/self/exe`. A command's first
+/// process does until its `exec`, after its sandbox is in place.
+pub(crate) fn runs_this_program(pid: i32) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let (Ok(own), Ok(other)) = (fs::metadata("/proc/self/exe"), fs::metadata(format!("/proc/{pid}/exe"))) else {
+        return false;
+    };
+    (own.dev(), own.ino()) == (other.dev(), other.ino())
+}
+
 /// Whether the process works in `folder` or holds a file under it open: its working or root
 /// folder, its program, or one of its descriptors.
 pub(crate) fn uses_folder(pid: i32, folder: &[u8]) -> bool {
