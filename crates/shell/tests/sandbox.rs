@@ -928,6 +928,7 @@ async fn moving_folders_during_the_check_hides_nothing() {
     let output = run(&workspace, "cc -O2 dodge.c -o dodge && rm dodge.c", &quick()).await;
     assert_eq!(output.exit_code, Some(0), "{}", text(&output));
     let output = run(&workspace, "./dodge", &quick()).await;
+    println!("stopped after {:?}: {:?}", output.duration, output.limit);
     assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
     assert!(!output.stdout.text.contains("finished"), "{output:?}");
 }
@@ -1362,6 +1363,7 @@ async fn a_costly_check_does_not_put_off_the_next() {
     let output = run(&workspace, "python3 descriptors.py", &options).await;
     let writing = std::fs::metadata(workspace.path().join("writing")).expect("the writes began").modified().unwrap();
     let since = writing.elapsed().unwrap_or_default();
+    println!("stopped {since:?} after the writes began");
     assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
     assert!(since < Duration::from_secs(4), "stopped {since:?} after the writes began: {output:?}");
 }
