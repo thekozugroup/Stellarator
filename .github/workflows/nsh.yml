@@ -11,7 +11,8 @@
 # logs and packages as artifacts. The app prints `probe:` lines with STELLARATOR_PROBE=1
 # (app/src/platform/mod.rs).
 #
-# Triggered only by app/ and this file, so it never starts the Desktop workflow.
+# Triggered by app/, this file, THIRD-PARTY-NOTICES.md and tools/notices/ (whose script checks the
+# runner each job builds), so it never starts the Desktop workflow.
 
 name: nsh app
 
@@ -21,6 +22,7 @@ on:
     paths:
       - "app/**"
       - "THIRD-PARTY-NOTICES.md"
+      - "tools/notices/**"
       - ".github/workflows/nsh.yml"
   workflow_dispatch:
 

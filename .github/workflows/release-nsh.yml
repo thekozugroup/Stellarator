@@ -41,6 +41,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "THIRD-PARTY-NOTICES.md"
+      - "tools/notices/**"
       - ".github/workflows/release-nsh.yml"
   workflow_dispatch:
     inputs:
