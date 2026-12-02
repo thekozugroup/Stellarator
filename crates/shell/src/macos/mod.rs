@@ -182,6 +182,12 @@ impl Mark {
         }
     }
 
+    /// The mark every command of every Stellarator carries: the process ceiling counts the user's
+    /// processes without these ([`process_ceiling`]).
+    fn for_commands() -> Self {
+        Self { allowed: c"stellarator.command".to_owned(), refused: c"stellarator.command.not".to_owned() }
+    }
+
     fn rule(&self) -> String {
         format!(
             "\n; This command's processes are found by this name when it ends.\n\
@@ -259,8 +265,11 @@ fn profile(spec: &Spec<'_>, mark: Option<&Mark>) -> Result<(String, Vec<OsString
     }
     text.push_str(&format!(
         "\n; Every command of this sample's folder: found by this name if Stellarator dies.\n\
+         (allow mach-lookup (global-name \"{}\"))\n\
+         ; Every command of every Stellarator: left out of the user's processes for the process ceiling.\n\
          (allow mach-lookup (global-name \"{}\"))\n",
-        Mark::for_folder(spec.folder).allowed.to_string_lossy()
+        Mark::for_folder(spec.folder).allowed.to_string_lossy(),
+        Mark::for_commands().allowed.to_string_lossy()
     ));
     Ok((text, definitions))
 }
@@ -310,29 +319,44 @@ pub(crate) fn kill_group(pid: u32) {
 }
 
 // libproc, part of libSystem.
+const PROC_ALL_PIDS: u32 = 1;
 const PROC_UID_ONLY: u32 = 4;
 extern "C" {
     fn proc_listpids(kind: u32, info: u32, buffer: *mut libc::c_void, size: libc::c_int) -> libc::c_int;
 }
 
-/// `RLIMIT_NPROC` of every command. The kernel compares it with the number of processes of the
-/// whole user, so it cannot be one command's limit (the commands of other samples would use it up);
-/// it bounds what the commands start in the half second between two counts of their processes
+/// `RLIMIT_NPROC` of a command. The kernel compares it with the number of processes of the whole
+/// user, so it cannot be one command's limit (the commands of other samples would use it up); it
+/// bounds what the commands start in the half second between two counts of their processes
 /// ([`Tracker::over_limit`]).
 ///
-/// It is the same for every command: the user's process count when the first command started, plus
-/// 4 times `processes` (at least 1,024), and at most seven eighths of the user's own limit, so that
-/// the user's other programs, and Stellarator's own starts of `sandbox-exec`, keep the last eighth.
-/// A count taken per command would include what the commands running at that moment have started,
-/// and the ceiling would climb with each command that starts while others run.
+/// It is the number of the user's own processes when the command starts, plus 4 times `processes`
+/// (at least 1,024), and at most seven eighths of the user's limit, so that the user's other
+/// programs, and Stellarator's own starts of `sandbox-exec`, keep the last eighth. "Own" leaves out
+/// the processes of every command of every Stellarator ([`Mark::for_commands`]): counted, they
+/// would raise the ceiling of each command that starts while others run. Taken per command, the
+/// count follows the user's programs as they start and end. Where the mark cannot be read, the
+/// count is the one taken when the first command started.
 fn process_ceiling(processes: u64) -> u64 {
-    static AT_FIRST: OnceLock<(u64, u64)> = OnceLock::new();
-    let (running, user_limit) = *AT_FIRST.get_or_init(|| {
-        // SAFETY: geteuid cannot fail.
-        let uid = unsafe { libc::geteuid() };
-        (user_processes(uid), user_limit())
-    });
-    running.saturating_add(processes.saturating_mul(4).max(1024)).min(user_limit - user_limit / 8)
+    static USER_LIMIT: OnceLock<u64> = OnceLock::new();
+    let user_limit = *USER_LIMIT.get_or_init(user_limit);
+    ceiling(users_own_processes(), processes, user_limit)
+}
+
+fn ceiling(own_processes: u64, processes: u64, user_limit: u64) -> u64 {
+    own_processes.saturating_add(processes.saturating_mul(4).max(1024)).min(user_limit - user_limit / 8)
+}
+
+/// The user's processes that are not commands of a Stellarator.
+fn users_own_processes() -> u64 {
+    // SAFETY: geteuid cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    if !MARKS_WORK.load(Ordering::Relaxed) {
+        static AT_FIRST: OnceLock<u64> = OnceLock::new();
+        return *AT_FIRST.get_or_init(|| user_pids(uid).len() as u64);
+    }
+    let commands = Mark::for_commands();
+    user_pids(uid).into_iter().filter(|pid| !commands.is_on(*pid)).count() as u64
 }
 
 /// The most processes the user may have: this process's `RLIMIT_NPROC`, and `kern.maxprocperuid`,
@@ -363,89 +387,148 @@ fn user_limit() -> u64 {
     }
 }
 
-/// How many processes `uid` runs: what the kernel compares `RLIMIT_NPROC` with.
-fn user_processes(uid: u32) -> u64 {
+/// The processes of `uid`, the newest first. A command's processes are the user's: Seatbelt
+/// refuses set-user-ID programs, so none of them can change its user.
+fn user_pids(uid: u32) -> Vec<libc::pid_t> {
     // SAFETY: a null buffer asks for a size that fits every process; then a buffer of that size,
     // which the kernel fills with the user's processes and returns the bytes written.
     unsafe {
         let room = proc_listpids(PROC_UID_ONLY, uid, std::ptr::null_mut(), 0);
         if room <= 0 {
-            return 0;
+            return Vec::new();
         }
         let mut pids = vec![0 as libc::pid_t; room as usize / size_of::<libc::pid_t>() + 64];
         let bytes = (pids.len() * size_of::<libc::pid_t>()) as libc::c_int;
         let filled = proc_listpids(PROC_UID_ONLY, uid, pids.as_mut_ptr().cast(), bytes);
-        (filled.max(0) as u64) / size_of::<libc::pid_t>() as u64
-    }
-}
-
-/// Every process on the machine, the newest first: the order in which the kernel keeps them.
-fn all_pids() -> Vec<libc::pid_t> {
-    // SAFETY: a null buffer asks for the count; then a buffer of the size given.
-    unsafe {
-        let count = libc::proc_listallpids(std::ptr::null_mut(), 0);
-        if count <= 0 {
-            return Vec::new();
-        }
-        let mut pids = vec![0 as libc::pid_t; count as usize + 64];
-        let bytes = (pids.len() * size_of::<libc::pid_t>()) as libc::c_int;
-        let filled = libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes);
-        pids.truncate(filled.max(0) as usize);
+        pids.truncate(filled.max(0) as usize / size_of::<libc::pid_t>());
         pids
     }
 }
 
-/// Scans of the process list in a row that must find none of a command's processes before they
-/// count as gone. macOS gives no signal for "the last one ended", and one scan is a snapshot: a
-/// process that started another and ended between the snapshot and its check is not seen, and
-/// neither is the one it started.
+/// The `count` newest processes on the machine, the newest first. The kernel puts each process it
+/// makes at the head of its list, and fills a buffer from the head, so a small buffer holds the
+/// newest.
+fn newest_pids(count: usize) -> Vec<libc::pid_t> {
+    let mut pids = vec![0 as libc::pid_t; count];
+    let bytes = (pids.len() * size_of::<libc::pid_t>()) as libc::c_int;
+    // SAFETY: a buffer of the size given, which the kernel fills and returns the bytes written.
+    let filled = unsafe { proc_listpids(PROC_ALL_PIDS, 0, pids.as_mut_ptr().cast(), bytes) };
+    pids.truncate(filled.max(0) as usize / size_of::<libc::pid_t>());
+    pids
+}
+
+/// The newest processes looked at in each scan, before and after the list of all.
+const NEWEST: usize = 16;
+/// The process numbers tried above the newest process: the kernel gives the next process it makes
+/// the next free number, so a process made after a list was taken has one of these.
+const FRONTIER: i32 = 32;
+/// The kernel's process numbers end below this and start again at 100.
+const PID_MAX: i32 = 99_999;
+
+/// The number `step` places after `pid` in the order the kernel hands numbers out.
+fn number_after(pid: libc::pid_t, step: i32) -> libc::pid_t {
+    let next = pid.saturating_add(step);
+    if next >= PID_MAX {
+        next - PID_MAX + 100
+    } else {
+        next
+    }
+}
+
+/// Scans in a row that must find none of a command's processes before they count as gone.
+/// macOS gives no signal for "the last one ended", and one scan is not a snapshot of one moment:
+/// a process can end between the list and its check, after starting the next.
 const QUIET_SCANS: u32 = 3;
 /// The pause between two scans that found nothing.
 const QUIET_PAUSE: Duration = Duration::from_millis(2);
+/// How long the kill at the end of a command keeps finding processes before it gives up.
+const GIVE_UP: Duration = Duration::from_secs(2);
+/// How long no process under a folder's profile may be seen, scan after scan, before the folder is
+/// deleted and its slot given to another sample ([`kill_leftovers`]): some 40 scans. A process
+/// missed by the three scans at the end of a command (a chain of processes that each start the next
+/// and end) is looked for this long once more, twice: when the workspace is closed, and when its
+/// slot is taken again.
+const SLOT_QUIET: Duration = Duration::from_millis(100);
 
-/// Kills every process that `is_member` accepts, scan after scan, until [`QUIET_SCANS`] scans in a
-/// row find none; `false` when that did not happen within `rounds` scans. `spared` is left alone
-/// (a shell that was killed and not yet waited for).
+/// One look for the processes `is_member` accepts; each is killed the moment it is found, with its
+/// process group. Returns how many were found.
 ///
-/// A process is killed the moment it is found, newest first, and its process group with it. The
-/// group holds the command's processes only (a group belongs to one session, and the command
-/// started every session its processes are in), and one signal to it also reaches a process
-/// that the scan has not seen yet: the next one of a chain of processes that each start the next
-/// and end.
-fn kill_until_quiet(rounds: u64, spared: Option<libc::pid_t>, is_member: impl Fn(libc::pid_t) -> bool) -> bool {
+/// A list of processes is not taken in one moment: a process can end between the list and its
+/// check, after it started another that is not in the list. So each scan looks at the newest
+/// processes and the numbers the next ones get ([`FRONTIER`]), then at every process of the user,
+/// then at the newest again: a chain of processes that each start the next and end is found by the
+/// one alive at the moment.
+///
+/// The group holds the command's processes only (a group belongs to one session, and the command
+/// started every session its processes are in), and one signal to it also reaches a process the
+/// scan has not seen yet: the next one of such a chain, until it starts a session of its own.
+fn scan(spared: Option<libc::pid_t>, is_member: &impl Fn(libc::pid_t) -> bool) -> usize {
     let own = std::process::id() as libc::pid_t;
-    // SAFETY: getpgrp cannot fail.
-    let own_group = unsafe { libc::getpgrp() };
-    let mut quiet = 0;
-    for round in 0..rounds {
-        let mut found = 0;
-        for pid in all_pids() {
-            if pid <= 0 || pid == own || Some(pid) == spared || !is_member(pid) {
-                continue;
-            }
-            found += 1;
-            // SAFETY: signals to one process, found to be the command's a moment ago, and to its
-            // process group, read before the process could end.
-            unsafe {
-                let group = libc::getpgid(pid);
-                libc::kill(pid, libc::SIGKILL);
-                if group > 1 && group != own_group {
-                    libc::kill(-group, libc::SIGKILL);
-                }
+    // SAFETY: getpgrp and geteuid cannot fail.
+    let (own_group, uid) = unsafe { (libc::getpgrp(), libc::geteuid()) };
+    let mut found = 0;
+    let mut check = |pid: libc::pid_t| {
+        if pid <= 0 || pid == own || Some(pid) == spared || !is_member(pid) {
+            return;
+        }
+        found += 1;
+        // SAFETY: signals to one process, found to be the command's a moment ago, and to its
+        // process group, read before the process could end.
+        unsafe {
+            let group = libc::getpgid(pid);
+            libc::kill(pid, libc::SIGKILL);
+            if group > 1 && group != own_group {
+                libc::kill(-group, libc::SIGKILL);
             }
         }
-        if found == 0 {
+    };
+    let newest = |check: &mut dyn FnMut(libc::pid_t)| {
+        let pids = newest_pids(NEWEST);
+        for pid in &pids {
+            check(*pid);
+        }
+        if let Some(top) = pids.first() {
+            for step in 1..=FRONTIER {
+                check(number_after(*top, step));
+            }
+        }
+    };
+    newest(&mut check);
+    for pid in user_pids(uid) {
+        check(pid);
+    }
+    newest(&mut check);
+    found
+}
+
+/// Kills every process that `is_member` accepts, scan after scan ([`scan`]), until [`QUIET_SCANS`]
+/// scans in a row, over `quiet_for` at least, find none. `false` when processes were still found
+/// after [`GIVE_UP`]. `spared` is left alone (a shell that was killed and not yet waited for).
+fn kill_until_quiet(quiet_for: Duration, spared: Option<libc::pid_t>, is_member: impl Fn(libc::pid_t) -> bool) -> bool {
+    let started = Instant::now();
+    let mut quiet = 0;
+    let mut quiet_since = started;
+    let mut round = 0u64;
+    loop {
+        let began = Instant::now();
+        if scan(spared, &is_member) == 0 {
+            if quiet == 0 {
+                quiet_since = began;
+            }
             quiet += 1;
-            if quiet >= QUIET_SCANS {
+            if quiet >= QUIET_SCANS && quiet_since.elapsed() >= quiet_for {
                 return true;
             }
             std::thread::sleep(QUIET_PAUSE);
         } else {
             quiet = 0;
-            std::thread::sleep(Duration::from_millis((1 + round).min(10)));
+            if started.elapsed() >= GIVE_UP {
+                return false;
+            }
+            round += 1;
+            std::thread::sleep(Duration::from_millis(round.min(10)));
         }
     }
-    false
 }
 
 /// The processes of one command: those under its profile (by the mark), and those in the session
@@ -464,7 +547,9 @@ impl Tracker {
 
     fn members(&self) -> Vec<libc::pid_t> {
         let own = std::process::id() as libc::pid_t;
-        all_pids().into_iter().filter(|pid| *pid > 0 && *pid != own && self.is_member(*pid)).collect()
+        // SAFETY: geteuid cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        user_pids(uid).into_iter().filter(|pid| *pid > 0 && *pid != own && self.is_member(*pid)).collect()
     }
 
     /// Nothing to answer on macOS: Seatbelt decides in the kernel.
@@ -492,14 +577,15 @@ impl Tracker {
     }
 
     /// Kills every process of the command. Returns whether none is left: [`QUIET_SCANS`] scans in a
-    /// row found none within about two seconds.
+    /// row found none within about two seconds. What these scans miss is looked for again, by the
+    /// folder's mark, before the slot goes to another sample ([`kill_leftovers`]).
     pub(crate) fn kill(&self, root_running: bool) -> bool {
         if root_running {
             // SAFETY: the group is the shell's (it called setsid), and the shell is unreaped.
             unsafe { libc::kill(-self.root, libc::SIGKILL) };
         }
         // The shell itself stays a member until it is waited for.
-        kill_until_quiet(200, root_running.then_some(self.root), |pid| self.is_member(pid))
+        kill_until_quiet(Duration::ZERO, root_running.then_some(self.root), |pid| self.is_member(pid))
     }
 
     /// Bytes on the file system `device` that the command's processes hold in files they deleted
@@ -590,12 +676,12 @@ fn vnode_descriptors(pid: libc::pid_t) -> Vec<libc::c_int> {
 /// Kills what the commands of a sample's folder left running, before the folder is deleted or
 /// used again: every process whose profile carries the folder's mark ([`Mark::for_folder`]). Such
 /// a process would reach a new folder at the same path, since the profile names the folder by its
-/// path. Returns whether [`QUIET_SCANS`] scans in a row then found none; when not, the slot must not
-/// be given to another sample yet. Where the sandbox library does not answer as expected
-/// (`support()` reports `process_tree_killed: false`), none is found.
+/// path. Returns whether scans then found none for [`SLOT_QUIET`]; when not, the slot must not be
+/// given to another sample yet. Where the sandbox library does not answer as expected (`support()`
+/// reports `process_tree_killed: false`), none is found.
 pub(crate) fn kill_leftovers(folder: &Path, _record: &Path) -> bool {
     let mark = Mark::for_folder(folder);
-    kill_until_quiet(200, None, |pid| mark.is_on(pid))
+    kill_until_quiet(SLOT_QUIET, None, |pid| mark.is_on(pid))
 }
 
 fn sandbox_exec(extra: &str, program: &[&str]) -> Command {
@@ -669,7 +755,7 @@ pub(crate) fn probe() -> Support {
     let mut notes = vec![
         "Apple marks sandbox-exec deprecated; a macOS release without it would leave Stellarator without a sandbox.".to_string(),
         "Memory and the number of processes are checked twice a second, not held by the kernel: a command can pass either limit for up to half a second.".to_string(),
-        "Unix sockets are not available to commands, except, with the network on, the system resolver's (mDNSResponder), which also browses and registers Bonjour services; with the network off there are no sockets at all.".to_string(),
+        "Unix sockets are not available to commands, except, with the network on, the system resolver's (mDNSResponder), which also browses and registers Bonjour services. With the network off, only socket pairs between a command's own processes work.".to_string(),
         "A command can read the command line and environment of every process of the user, Stellarator's own as it started included, and the name and user of every process: the kernel answers these whatever the profile says. Start Stellarator without tokens in its environment.".to_string(),
     ];
     if !marks {
@@ -708,5 +794,28 @@ pub(crate) fn probe() -> Support {
             open_files: true,
         },
         notes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ceiling, number_after};
+
+    #[test]
+    fn the_process_ceiling_leaves_the_user_an_eighth() {
+        // The user's own processes plus 4 times the command's limit, at least 1,024.
+        assert_eq!(ceiling(300, 256, 10_000), 1324);
+        assert_eq!(ceiling(300, 1000, 10_000), 4300);
+        // Never more than seven eighths of the user's limit, however many the user runs.
+        assert_eq!(ceiling(2000, 256, 2784), 2436);
+        assert_eq!(ceiling(u64::MAX, u64::MAX, 2784), 2436);
+    }
+
+    #[test]
+    fn process_numbers_start_again_at_100() {
+        assert_eq!(number_after(500, 1), 501);
+        assert_eq!(number_after(99_997, 1), 99_998);
+        assert_eq!(number_after(99_998, 1), 100);
+        assert_eq!(number_after(99_998, 3), 102);
     }
 }

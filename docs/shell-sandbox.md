@@ -102,7 +102,7 @@ the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens o
 | "The command's own processes", for the two rows above | the caller's own session, or a session the command started that a process it was seen with (number and start time) is still in. A session's number alone is not enough: the kernel hands it out again once the session is empty | Seatbelt | |
 | System V shared memory, semaphores and message queues | refused by seccomp | refused by number in the profile: Seatbelt's "refuse everything" does not cover them | |
 | Named POSIX semaphores, which every program of the user shares by name and which outlive the command | Landlock: `/dev/shm` is not writable | Seatbelt: refused. On macOS they are shared by every user, from one table of 10,000 for the machine | |
-| The user's names (login name, account name, full name) are not readable | `/etc/passwd`, `/etc/group` and the login records (`/run/utmp`) are not readable | the directory service is not reachable; `getlogin` (the login name, which the kernel keeps per session and `setsid` copies) is refused by number in the profile; the configuration daemon, whose store holds the name of the user at the console, is not reachable, with the network on too | |
+| The user's names (login name, account name, full name) are not readable | `/etc/passwd`, `/etc/group` and the login records (`/run/utmp`) are not readable | the directory service is not reachable; `getlogin` (the login name, which the kernel keeps per session and `setsid` copies) is refused by number in the profile; the configuration daemon, whose store holds the name of the user at the console, is not reachable, with the network on too. **Not** the account name in the environments of the user's processes (`USER`, `LOGNAME`, `HOME=/Users/<name>`), which the kernel gives any command ([What is not enforced](#what-is-not-enforced)) | |
 | Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | **no**: the kernel's record of any process is readable by its number ([What is not enforced](#what-is-not-enforced)). The list of all processes is refused, and `ps` is set-user-ID and refused | |
 | No driver of the computer is reached | only `/dev/null`, `zero`, `full`, `random` and `urandom` open | Seatbelt: no IOKit client. Codex allows the power manager's, through which the computer can be put to sleep | |
 | The environment is the fixed list | yes | yes | |
@@ -151,7 +151,8 @@ These hold on every platform:
   32,000 on a computer with 8 GB of memory). The crate has no cap on commands at once; runs in
   the REPL format have one: 2 per processor (at least 4) per run, and 4 per processor (at least
   8, `STELLARATOR_MAX_COMMANDS`) in the whole Stellarator ([tools.md](tools.md#shell-commands-)).
-- **A command sees the computer's host name**, the user's number (not name), the kernel version,
+- **A command sees the computer's host name**, the user's number (not name; on macOS the account
+  name too, in other processes' environments, below), the kernel version,
   the hardware and the time zone the computer is set to (`uname -a`, `hostname`, `id`,
   `readlink /etc/localtime`). On many Macs the host name holds the owner's first name. Output
   goes into training data, so a run that exports it should replace the host name.
@@ -226,22 +227,34 @@ macOS:
   profile, whose rules name the sample's folder by its path, so it reaches the folder of the next
   sample given the same slot.
 - **Finding a command's processes is a scan**, and macOS reports nothing when the last one ends.
-  A scan is a snapshot of the process list: a process that starts the next and ends can be
-  missing from it, and so can the one it started. So a command counts as ended only after three
-  scans in a row find none of its processes, each process found is killed at once, newest first,
-  together with its process group (which also reaches a process the scan has not seen), and a
-  slot is not given to another sample until three scans in a row find no process under its
-  folder's profile: `Workspaces::create` takes the next free slot meanwhile. A chain of processes
-  that keeps starting the next one could still be missed by every scan for as long as it runs.
-  The run then returns `all_processes_ended: false` after about two seconds, and the slot stays
-  out of use until a later scan finds it empty; the chain runs until a scan kills it or it ends.
-- **The kernel's process limit is one ceiling for all commands.** `RLIMIT_NPROC` counts every
+  A list of processes is not taken in one moment: a process can end between the list and its
+  check, after starting the next, which is then not in the list. So each scan looks at the newest
+  processes and at the numbers the kernel gives the next processes it makes (one more each time),
+  then at every process of the user, then at the newest again; each process found is killed at
+  once, together with its process group (which also reaches a process the scan has not seen). A
+  command counts as ended, `all_processes_ended: true`, after three scans in a row, 2 ms apart,
+  find none of its processes; `false` when processes are still found after 2 seconds. A chain of
+  processes that each start the next and end could be missed by those three scans: the run then
+  says `true` wrongly. Such a process keeps its profile, which names the sample's folder by its
+  path, so the folder is looked at once more, twice, before another sample gets it: when the
+  workspace is closed or dropped, and when `Workspaces::create` takes the slot again. Each time
+  Stellarator scans for processes under the folder's profile until none has been seen for 100 ms
+  (some 40 scans), killing those it finds; when processes are still found after 2 seconds, the
+  slot is not given out (`create` takes the next free one) until a later look finds none. The
+  next sample of the slot is reached only by a chain that every scan of the three looks missed.
+- **The kernel's process limit is a ceiling the commands share.** `RLIMIT_NPROC` counts every
   process of the user, so it cannot be a command's limit; it bounds what the commands start in
-  the half second between two counts. It is the user's process count when Stellarator started
-  its first command, plus 4 times `processes` (at least 1,024), and at most seven eighths of the
+  the half second between two counts. Each command's is the number of the user's own processes
+  when it starts, plus 4 times `processes` (at least 1,024), and at most seven eighths of the
   user's own limit (`ulimit -u`, and `kern.maxprocperuid`): the commands that run at once share
-  it, and the user's other programs, and Stellarator's own starts of `sandbox-exec`, keep the last
-  eighth. Where the user already runs more processes than the ceiling, a command cannot start one.
+  the room above the user's own processes, and the user's other programs, and Stellarator's own
+  starts of `sandbox-exec`, keep the last eighth. "Own" leaves out every process under the
+  profile of a command of any Stellarator, so the commands running when the next one starts do
+  not give it more room; and the count is taken for each command, so the room follows the
+  programs the user starts and ends. Where the user already runs more processes than the
+  ceiling, a command cannot start one. Where the profile's mark cannot be read (`support()`
+  reports `process_tree_killed: false`), the count is the one taken when the first command
+  started.
 - **With `network: true` the system resolver's Unix socket is open**
   (`/private/var/run/mDNSResponder`). Besides name lookups it serves the rest of DNS-SD: a command
   can browse and register Bonjour services on the local network. Most of that is also possible by
@@ -302,7 +315,7 @@ that take microseconds on small files.
 | One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 80 ms on `macos-26-intel` (the medians of CI runs: 30, 41, 45 and 59 ms in November 2026; 51 to 78 ms in December), most of it `sandbox-exec` reading the profile |
 | Held per running command | one thread (256 KiB stack), three descriptors | one thread, two descriptors |
 | While it runs | the supervisor answers `chmod`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, and one pass over the process list |
-| When it ends | the kernel reports the last process gone | three passes over the process list that find none of its processes, 2 ms apart; the same when a workspace is created or deleted, for its folder's processes |
+| When it ends | the kernel reports the last process gone | three passes over the process list that find none of its processes, 2 ms apart. When a workspace is created or deleted: passes for its folder's processes until none has been seen for 100 ms |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
 ## Linux
@@ -414,7 +427,7 @@ of the same sample.
 | Platform | How the processes are found | `Output::all_processes_ended` is `false` when |
 | --- | --- | --- |
 | Linux | The shell's process group, then every process in a session the command started. The kernel reports when the last process under the command's filter is gone | a process could not be killed within about 2 seconds |
-| macOS | The shell's process group, then every process in the shell's session or under the command's profile. Each command's profile allows one name of its own, and the sandbox library says which processes run under a profile that allows it. Each process found is killed at once with its process group; the command counts as ended after three scans in a row find none | the same |
+| macOS | The shell's process group, then every process in the shell's session or under the command's profile. Each command's profile allows one name of its own, and the sandbox library says which processes run under a profile that allows it. Each scan also looks at the newest processes and the numbers the next ones get. Each process found is killed at once with its process group; the command counts as ended after three scans in a row find none | processes were still found after 2 seconds. A chain of processes that each start the next and end, missed by the three scans, makes it `true` wrongly; its slot is looked at again before another sample gets it ([What is not enforced](#what-is-not-enforced)) |
 
 Dropping the future that `run` returns (a cancelled sample) kills the command the same way.
 
@@ -427,7 +440,7 @@ command's processes are not in a cgroup or a PID namespace that the kernel would
 | --- | --- | --- |
 | At once | The shell (the command's first process) gets SIGKILL: `PR_SET_PDEATHSIG`, set before it starts. Processes it started keep running. | Nothing: macOS has no such signal. |
 | Meanwhile | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot: the slot is not given to a sample while one is found (the row below). |
-| When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in the slot's `.sessions` file during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark, with its process group, until three scans in a row find none: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. When one is still found after about a second, the slot is skipped and the next free one taken. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
+| When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in the slot's `.sessions` file during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark, with its process group, until none has been seen for 100 ms: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. When processes are still found after 2 seconds, the slot is skipped and the next free one taken. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
 
 A session in the file is taken as the command's while its first process is still the one noted
 (same start time) or is gone: a session's number is not given to a new process while any process
@@ -495,10 +508,12 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | Shared memory | `system_v_shared_memory_is_closed` | `shmget` |
 | Named semaphores | `named_semaphores_are_closed` | a semaphore made with Python's `_multiprocessing.SemLock` and left behind: refused, and not there afterwards |
 | The user's names | `the_users_names_are_not_readable` | `logname`, Perl's `getlogin`, and the configuration daemon's store through `scutil`, network off and on, against the login name, account name and full name the test process sees |
+| The computer's name | `the_computers_name_is_not_readable` (macOS) | `scutil --get ComputerName` and `LocalHostName`, and the configuration's preferences file, network off and on, against the names `scutil` gives outside |
 | A chain of processes | `a_chain_of_processes_does_not_outlive_its_command` | a process that starts the next and ends, without pause, left by a command that exits 0: killed, and the next sample of the slot does not get what it writes |
+| A fast chain of processes | `a_fast_chain_of_processes_does_not_reach_the_next_sample`, `a_chain_of_sessions_does_not_reach_the_next_sample` | a C program that forks the next process and ends, as fast as the system allows, each in a session of its own in the second test, left by a command that exits 0: the run does not say all ended while it writes; the next sample, at the slot's path or the next slot's, finds none of the last sample's files, and the chain neither writes there nor reads its files |
 | The power manager | `the_power_manager_is_out_of_reach` (macOS) | `IOPMFindPowerManagement`, which opens its client; also tried from outside, where it opens |
 | Process records | `process_records_are_as_documented` (macOS) | `sysctl` for the list of all processes: refused; for launchd's command line: refused by the kernel (another user's); `KERN_PROC_PID` for launchd and a process outside, and the command line and environment of the process outside, with a token in it: answered. It asserts the leaks this page states, so that the page is corrected when macOS closes them |
-| The process ceiling | `the_process_ceiling_is_the_same_for_every_command` (macOS) | `ulimit -u` in a command that starts while another holds 100 processes; at most seven eighths of the user's limit |
+| The process ceiling | `the_process_ceiling_follows_the_users_own_processes` (macOS) | `ulimit -u` in a command that starts while another holds 200 processes: not 200 higher; then while the user's other programs run 200 more: higher by them; at most seven eighths of the user's limit. Unit test: the cap |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
 | Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (2,000 on macOS, which records the whole path of each folder made or deleted, so each takes longer the deeper it is) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
 

@@ -136,8 +136,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
+      # --show-output: what passing tests print (a test that proved nothing here says SKIPPED).
       - name: Tests of crates/shell
-        run: cargo test -p stellarator-shell --locked
+        run: cargo test -p stellarator-shell --locked -- --show-output
 
       # For the log: which sandbox this runner has, and what a command sees inside it.
       - name: Shell sandbox report
