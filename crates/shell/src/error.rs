@@ -35,12 +35,13 @@ pub enum Error {
 
     /// The workspace would grow over its size cap. `size` is `u64::MAX` when a folder in it
     /// cannot be read, which counts as over the cap.
-    #[error("The workspace is full: {size} of {limit} bytes used")]
+    #[error("The workspace is full: {}", size_used(*.size, *.limit))]
     WorkspaceFull { size: u64, limit: u64 },
 
     /// The workspace would have more files, folders and symlinks than its cap
-    /// (`WorkspaceOptions::max_entries`).
-    #[error("The workspace is full: it has {entries} files and folders; the limit is {limit}")]
+    /// (`WorkspaceOptions::max_entries`). `entries` is `u64::MAX` when there were more than twice
+    /// the cap, where counting stops.
+    #[error("The workspace is full: it has {}; the limit is {limit}", entries_used(*.entries, *.limit))]
     TooManyEntries { entries: u64, limit: u64 },
 
     /// `edit`: the text to replace is not in the file.
@@ -69,6 +70,22 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+}
+
+fn size_used(size: u64, limit: u64) -> String {
+    if size == u64::MAX {
+        format!("a folder in it cannot be read, which counts as over its {limit} bytes")
+    } else {
+        format!("{size} of {limit} bytes used")
+    }
+}
+
+fn entries_used(entries: u64, limit: u64) -> String {
+    if entries == u64::MAX {
+        format!("more than {} files and folders", limit.saturating_mul(2))
+    } else {
+        format!("{entries} files and folders")
+    }
 }
 
 impl Error {

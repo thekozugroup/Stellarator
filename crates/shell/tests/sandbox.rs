@@ -781,6 +781,75 @@ async fn data_moved_out_of_the_checks_way_still_counts() {
     assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{}", text(&output));
 }
 
+/// Hides `x` from the size check, as a command that wants to pass the cap would: when a check
+/// opens `f` to list it (inotify tells), `x` moves from `f` to the folder the check has listed
+/// already, and back once the check is past `f`. `f` holds 20,000 empty files, so that listing it
+/// takes a while. Meanwhile a process writes 1 MB every 100 ms into `x`, 15 MB in all.
+#[cfg(target_os = "linux")]
+const DODGE: &str = r#"#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/inotify.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+int main(void) {
+    char name[64];
+    mkdir("f", 0755);
+    for (int i = 0; i < 20000; i++) { snprintf(name, sizeof name, "f/p%d", i); close(open(name, O_CREAT | O_WRONLY, 0644)); }
+    mkdir("f/x", 0755);
+    int x = open("f/x", O_RDONLY | O_DIRECTORY);
+    int in = inotify_init1(IN_NONBLOCK);
+    inotify_add_watch(in, "f", IN_OPEN);
+    pid_t writer = fork();
+    if (writer == 0) {
+        static char block[1 << 20];
+        memset(block, 1, sizeof block);
+        for (int i = 0; i < 15; i++) {
+            snprintf(name, sizeof name, "d%d", i);
+            int out = openat(x, name, O_CREAT | O_WRONLY, 0644);
+            if (write(out, block, sizeof block) < 0) return 1;
+            close(out);
+            usleep(100000);
+        }
+        sleep(2);
+        printf("finished\n");
+        return 0;
+    }
+    char events[4096];
+    for (;;) {
+        struct pollfd ready = { in, POLLIN, 0 };
+        int status;
+        if (waitpid(writer, &status, WNOHANG) == writer) return WEXITSTATUS(status);
+        if (poll(&ready, 1, 100) <= 0) continue;
+        ssize_t got = read(in, events, sizeof events);
+        int listed = 0;
+        for (char *at = events; at < events + got; at += sizeof(struct inotify_event) + ((struct inotify_event *)at)->len)
+            if (((struct inotify_event *)at)->len == 0) listed = 1;
+        if (listed && rename("f/x", "x") == 0) {
+            usleep(30000);
+            rename("x", "f/x");
+        }
+    }
+}
+"#;
+
+/// A command cannot hide what it writes from the size check by moving folders while the check
+/// walks: a move waits until the check is over, as `chmod` does.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_folders_during_the_check_hides_nothing() {
+    require_sandbox();
+    let workspace = workspaces().create(&WorkspaceOptions { max_bytes: 5_000_000, ..WorkspaceOptions::default() }).unwrap();
+    std::fs::write(workspace.path().join("dodge.c"), DODGE).unwrap();
+    let output = run(&workspace, "cc -O2 dodge.c -o dodge && rm dodge.c", &quick()).await;
+    assert_eq!(output.exit_code, Some(0), "{}", text(&output));
+    let output = run(&workspace, "./dodge", &quick()).await;
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
+    assert!(!output.stdout.text.contains("finished"), "{output:?}");
+}
+
 /// Empty files and short symlinks take no disk blocks but use an inode each: their number is
 /// capped like the folder's size.
 #[tokio::test(flavor = "multi_thread")]
@@ -808,45 +877,74 @@ async fn the_number_of_entries_is_capped() {
     // Far under the size cap: the entries are what stopped it.
     assert!(bytes < 100 << 20, "{bytes} bytes");
     assert!(matches!(refused, Err(stellarator_shell::Error::TooManyEntries { .. })));
-    // A command may delete its way back under.
-    let output = run(&workspace, "rm -rf d*; echo freed", &quick()).await;
+
+    // More than twice the cap, where a check stops counting (made here, from outside, so that
+    // the folder surely gets there): a command that adds nothing is not stopped, and one that
+    // deletes its way back under is not either, however long it takes.
+    let extra = workspace.path().join("extra");
+    std::fs::create_dir(&extra).unwrap();
+    for i in 0..45_000 {
+        std::fs::File::create(extra.join(i.to_string())).unwrap();
+    }
+    let full = workspace.write("more.txt", "x").unwrap_err().to_string();
+    assert!(full.contains("more than 40000 files and folders; the limit is 20000"), "{full}");
+    let output = run(&workspace, "sleep 1.2; echo slept", &quick()).await;
+    assert_eq!((output.stdout.text.as_str(), output.limit), ("slept\n", None), "{}", text(&output));
+    let output = run(&workspace, "sleep 0.6; rm -rf d* extra; echo freed", &quick()).await;
     println!("the cleanup: {:?}, {:?}", output.duration, output.limit);
     assert_eq!((output.stdout.text.as_str(), output.limit), ("freed\n", None), "{}", text(&output));
     workspace.write("more.txt", "x").unwrap();
+
+    // A command that ends before the first check is measured when it ends: past the cap, the
+    // limit is reported (what it made stays, and the next command that adds to it is stopped).
+    for i in 0..19_990 {
+        std::fs::File::create(extra_file(&workspace, i)).unwrap();
+    }
+    let output = run(&workspace, "touch new{1..20}; echo made", &quick()).await;
+    assert_eq!((output.stdout.text.as_str(), output.limit), ("made\n", Some(LimitHit::WorkspaceEntries)), "{}", text(&output));
+    let output = run(&workspace, "rm new*; echo freed", &quick()).await;
+    assert_eq!((output.stdout.text.as_str(), output.limit), ("freed\n", None), "{}", text(&output));
+}
+
+/// A file of the workspace's `many` folder, made from outside.
+fn extra_file(workspace: &stellarator_shell::Workspace, index: u32) -> std::path::PathBuf {
+    let many = workspace.path().join("many");
+    let _ = std::fs::create_dir(&many);
+    many.join(index.to_string())
 }
 
 /// When Stellarator dies without its destructors (killed, out of memory, a panic in a release
-/// build), the command's first process dies with it on Linux, and the next Stellarator that opens
-/// the folder kills the rest before it deletes the folder: by the sessions the supervisor noted on
+/// build), the command's first process dies with it on Linux. On Linux the reaper, a helper process
+/// the first command started, then kills the rest at once and deletes the folder. Where the reaper
+/// is gone too (it was killed with Stellarator), and on macOS, the next Stellarator that opens the
+/// folder kills the rest before it deletes the folder: by the sessions the supervisor noted on
 /// Linux, and by the folder's mark in the profile on macOS.
 #[tokio::test(flavor = "multi_thread")]
 async fn processes_left_by_a_dead_stellarator_are_killed() {
     require_sandbox();
+    if cfg!(target_os = "linux") {
+        let own = common::OwnBase::new("reaped");
+        let marks: Vec<String> = (0..4).map(|_| marker()).collect();
+        let (mut helper, root) = dead_stellarator(&own, &marks);
+        helper.kill().unwrap();
+        helper.wait().unwrap();
+        // No Stellarator opens the base: the reaper kills and deletes.
+        for (index, mark) in marks.iter().enumerate() {
+            assert!(survivors(mark).await.is_empty(), "process {index} outlived Stellarator and its reaper");
+        }
+        let began = Instant::now();
+        while root.exists() {
+            assert!(began.elapsed() < Duration::from_secs(10), "the reaper did not delete the folder");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     let own = common::OwnBase::new("orphans");
     let marks: Vec<String> = (0..4).map(|_| marker()).collect();
-    let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "dead_stellarator_helper", "--ignored", "--nocapture", "--test-threads=1"])
-        .env("STELLARATOR_SHELL_TEST_DEAD", &own.0)
-        .env("STELLARATOR_SHELL_TEST_MARKS", marks.join(","))
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .expect("the helper starts");
-    // The helper prints the slot's folder, then runs the command there.
-    let mut lines = std::io::BufReader::new(helper.stdout.take().unwrap());
-    let root = loop {
-        let mut line = String::new();
-        assert!(std::io::BufRead::read_line(&mut lines, &mut line).unwrap() > 0, "the helper ended early");
-        // On the line where the test harness names the test.
-        if let Some((_, root)) = line.trim().split_once("ROOT ") {
-            break std::path::PathBuf::from(root);
-        }
-    };
-    let started = root.join("workspace").join("started");
-    let began = Instant::now();
-    while !started.exists() {
-        assert!(began.elapsed() < Duration::from_secs(20), "the command did not start");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let (mut helper, root) = dead_stellarator(&own, &marks);
+    // Linux: the reaper goes first, as when Stellarator's whole cgroup is killed.
+    #[cfg(target_os = "linux")]
+    kill_the_reaper_of(helper.id());
     helper.kill().unwrap();
     helper.wait().unwrap();
 
@@ -874,6 +972,91 @@ async fn processes_left_by_a_dead_stellarator_are_killed() {
     }
     // The slot is free again.
     assert_eq!(workspaces.create(&WorkspaceOptions::default()).unwrap().path(), root.join("workspace"));
+}
+
+/// Starts a Stellarator (`dead_stellarator_helper`) that runs a command which leaves `marks` running,
+/// and returns it with the slot's folder once the command has started.
+fn dead_stellarator(own: &common::OwnBase, marks: &[String]) -> (std::process::Child, std::path::PathBuf) {
+    let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "dead_stellarator_helper", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("STELLARATOR_SHELL_TEST_DEAD", &own.0)
+        .env("STELLARATOR_SHELL_TEST_MARKS", marks.join(","))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the helper starts");
+    // The helper prints the slot's folder, then runs the command there.
+    let mut lines = std::io::BufReader::new(helper.stdout.take().unwrap());
+    let root = loop {
+        let mut line = String::new();
+        assert!(std::io::BufRead::read_line(&mut lines, &mut line).unwrap() > 0, "the helper ended early");
+        // On the line where the test harness names the test.
+        if let Some((_, root)) = line.trim().split_once("ROOT ") {
+            break std::path::PathBuf::from(root);
+        }
+    };
+    let started = root.join("workspace").join("started");
+    let began = Instant::now();
+    while !started.exists() {
+        assert!(began.elapsed() < Duration::from_secs(20), "the command did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    (helper, root)
+}
+
+/// Kills the reaper that the Stellarator numbered `parent` started: its child named
+/// `stellarator-shell-reaper`.
+#[cfg(target_os = "linux")]
+fn kill_the_reaper_of(parent: u32) {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir("/proc").unwrap().flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else { continue };
+        let (Ok(arguments), Ok(stat)) = (std::fs::read(format!("/proc/{pid}/cmdline")), std::fs::read_to_string(format!("/proc/{pid}/stat")))
+        else {
+            continue;
+        };
+        let ppid = stat[stat.rfind(')').unwrap() + 2..].split(' ').nth(1).and_then(|p| p.parse::<u32>().ok());
+        if ppid == Some(parent) && arguments.starts_with(b"stellarator-shell-reaper\0") {
+            found.push(pid);
+        }
+    }
+    assert_eq!(found.len(), 1, "the reaper of {parent}: {found:?}");
+    // SAFETY: a signal to the helper's reaper, found a moment ago.
+    unsafe { libc_kill(found[0]) };
+}
+
+/// A command keeps running when the runtime thread that started it stops being one. `block_in_place`
+/// (the engine's file helpers use it) hands the worker's place to a new thread and sends the old one
+/// to the blocking pool, where it ends after the runtime's keep-alive. On Linux the shell's
+/// parent-death signal follows the thread that forked it, so with commands forked on the caller's
+/// thread the shell was killed then.
+#[test]
+fn a_command_outlives_the_thread_that_started_it() {
+    require_sandbox();
+    let workspace = std::sync::Arc::new(workspace());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_keep_alive(Duration::from_millis(100))
+        .enable_all()
+        .build()
+        .unwrap();
+    let output = runtime.block_on(async {
+        // Spawned, so that it starts on the one worker thread.
+        let command = tokio::spawn({
+            let workspace = workspace.clone();
+            async move { workspace.run("echo > started; sleep 2; echo finished", &quick()).await }
+        });
+        let started = workspace.path().join("started");
+        let began = Instant::now();
+        while !started.exists() {
+            assert!(began.elapsed() < Duration::from_secs(20), "the command did not start");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // That worker leaves its place to another thread and joins the blocking pool.
+        tokio::spawn(async { tokio::task::block_in_place(|| std::thread::sleep(Duration::from_millis(50))) }).await.unwrap();
+        command.await.unwrap()
+    });
+    let output = output.expect("the command ran");
+    assert_eq!((output.stdout.text.as_str(), output.signal, output.exit_code), ("finished\n", None, Some(0)), "{output:?}");
 }
 
 /// For `processes_left_by_a_dead_stellarator_are_killed`: a Stellarator that starts a command and
@@ -941,6 +1124,46 @@ async fn the_workspace_cap_holds_while_the_supervisor_is_busy() {
     assert!(output.all_processes_ended);
 }
 
+/// 249 processes that hold 1,000 descriptors each, then 30 MB written against a 20 MB cap.
+#[cfg(target_os = "linux")]
+const DESCRIPTORS: &str = "import os, time
+ready, told = os.pipe()
+for _ in range(249):
+    if os.fork() == 0:
+        held = [os.open('/dev/null', os.O_RDONLY) for _ in range(1000)]
+        os.write(told, b'.')
+        time.sleep(60)
+        os._exit(0)
+got = 0
+while got < 249:
+    got += len(os.read(ready, 249))
+open('writing', 'w').close()
+with open('big', 'wb') as out:
+    for _ in range(30):
+        out.write(b'x' * (1 << 20))
+        out.flush()
+        time.sleep(0.01)
+time.sleep(30)
+print('finished')
+";
+
+/// A check looks through the descriptors of the command's processes (for files they deleted but
+/// keep open), so a command decides how long it takes; that time does not put off the next check.
+/// Before, the next check waited twenty times as long as the last one took: 12 to 14 s here.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_costly_check_does_not_put_off_the_next() {
+    require_sandbox();
+    let workspace = workspaces().create(&WorkspaceOptions { max_bytes: 20 << 20, ..WorkspaceOptions::default() }).unwrap();
+    std::fs::write(workspace.path().join("descriptors.py"), DESCRIPTORS).unwrap();
+    let options = RunOptions { timeout: Duration::from_secs(60), ..RunOptions::default() };
+    let output = run(&workspace, "python3 descriptors.py", &options).await;
+    let writing = std::fs::metadata(workspace.path().join("writing")).expect("the writes began").modified().unwrap();
+    let since = writing.elapsed().unwrap_or_default();
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
+    assert!(since < Duration::from_secs(4), "stopped {since:?} after the writes began: {output:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_signals_its_own_processes_only() {
     require_sandbox();
@@ -969,6 +1192,11 @@ async fn a_command_signals_its_own_processes_only() {
             );
             let output = run(&workspace, &command, &options).await;
             assert!(!output.stdout.text.contains("=0"), "{name}: {}", text(&output));
+            // Nor every process of the user at once: `who` 0 with PRIO_USER is the caller's user.
+            let command = "renice -n 5 -u $(id -u); echo user=$?; \
+                           python3 -c 'import os; os.setpriority(os.PRIO_USER, 0, 19)'; echo own-user=$?";
+            let output = run(&workspace, command, &options).await;
+            assert!(output.stdout.text.contains("own-user=") && !output.stdout.text.contains("=0"), "{name}: {}", text(&output));
             tokio::time::sleep(Duration::from_millis(1200)).await;
             assert!(victim.alive(), "{name}: the outside process was ended by a limit");
             assert_eq!(nice(), nice_before, "{name}: the outside process was reniced");
@@ -1059,7 +1287,8 @@ async fn a_reused_session_number_does_not_make_another_process_the_commands() {
     }
     let workspaces = workspaces();
     for (name, options) in variants() {
-        let (first, sibling) = (workspaces.create(&WorkspaceOptions::default()).unwrap(), workspaces.create(&WorkspaceOptions::default()).unwrap());
+        let first = std::sync::Arc::new(workspaces.create(&WorkspaceOptions::default()).unwrap());
+        let sibling = std::sync::Arc::new(workspaces.create(&WorkspaceOptions::default()).unwrap());
         // A process of the command starts a session and ends; its number is then free. The command
         // waits for the test, then tries its number, and leaves a process behind so that the kill
         // at its end has something to look for.
@@ -1067,17 +1296,14 @@ async fn a_reused_session_number_does_not_make_another_process_the_commands() {
              while [ ! -e go ]; do sleep 0.05; done; p=$(cat number); \
              prlimit --pid $p --cpu=7:7; echo prlimit=$?; renice -n 5 -p $p; echo renice=$?; taskset -p 1 $p; echo taskset=$?; \
              kill -STOP $p; echo stop=$?; kill -9 -$p; echo group=$?; sleep 300 & echo done";
-        let mut first_run = Box::pin(first.run(command, &options));
-        // The first poll starts the command.
-        tokio::select! { biased; output = &mut first_run => panic!("{name}: ended at once: {output:?}"), () = std::future::ready(()) => {} }
+        let mut first_run = Started::new(&first, command, &options);
         let number = wait_for_file(&first.path().join("number")).await.trim().parse::<i32>().expect("a number");
 
         // Another sample's shell gets that number, and with it the session number.
         let mut held = None;
         for _ in 0..200 {
             std::fs::write("/proc/sys/kernel/ns_last_pid", (number - 1).to_string()).expect("ns_last_pid");
-            let mut run = Box::pin(sibling.run("echo $$ > shell; exec sleep 60", &options));
-            tokio::select! { biased; output = &mut run => panic!("{name}: ended at once: {output:?}"), () = std::future::ready(()) => {} }
+            let run = Started::new(&sibling, "echo $$ > shell; exec sleep 60", &options);
             let shell: i32 = wait_for_file(&sibling.path().join("shell")).await.trim().parse().expect("a number");
             let _ = std::fs::remove_file(sibling.path().join("shell"));
             if shell == number {
@@ -1088,7 +1314,7 @@ async fn a_reused_session_number_does_not_make_another_process_the_commands() {
         let Some(sibling_run) = held else { panic!("{name}: the number {number} was not handed out again") };
         let limits_before = std::fs::read_to_string(format!("/proc/{number}/limits")).expect("the sibling's limits");
         std::fs::write(first.path().join("go"), "").unwrap();
-        let output = tokio::time::timeout(Duration::from_secs(30), &mut first_run).await.expect("the command ends").unwrap();
+        let output = tokio::time::timeout(Duration::from_secs(30), &mut first_run.0).await.expect("the command ends").unwrap().unwrap();
         let out = &output.stdout.text;
         assert!(out.ends_with("done\n") && !out.contains("=0"), "{name}: {}", text(&output));
         // From outside: the sibling's shell is untouched, and alive after the command's kill.
@@ -1098,6 +1324,26 @@ async fn a_reused_session_number_does_not_make_another_process_the_commands() {
         let fields: Vec<&str> = stat[stat.rfind(')').unwrap() + 2..].split(' ').collect();
         assert_eq!((fields[0], fields[16]), ("S", "0"), "{name}: state and nice of the sibling: {stat}");
         drop(sibling_run);
+    }
+}
+
+/// A command run on a task of its own, so that it goes on while the test waits for something
+/// else; dropping it stops the run, which kills the command.
+#[cfg(target_os = "linux")]
+struct Started(tokio::task::JoinHandle<Result<stellarator_shell::Output, stellarator_shell::Error>>);
+
+#[cfg(target_os = "linux")]
+impl Started {
+    fn new(workspace: &std::sync::Arc<stellarator_shell::Workspace>, command: &str, options: &RunOptions) -> Self {
+        let (workspace, command, options) = (workspace.clone(), command.to_string(), options.clone());
+        Self(tokio::spawn(async move { workspace.run(&command, &options).await }))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Started {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -1182,7 +1428,61 @@ close R; select(undef, undef, undef, 0.3); close W; sleep 4;
         // perl (the shell's process: bash runs it in its place), 30 workers, and the rest children.
         assert_eq!(children, 9, "{name}: {}", text(&output));
     }
+
+    // 200 threads of one process that each start a process at the same moment, by the bare
+    // system call (glibc's fork takes locks that would put them in a row). Each new process lives
+    // 3 s, so every start that worked is there at once.
+    std::fs::write(workspace.path().join("clones.c"), CLONES).unwrap();
+    let output = run(&workspace, "cc -O2 -pthread clones.c -o clones && rm clones.c", &quick()).await;
+    assert_eq!(output.exit_code, Some(0), "{}", text(&output));
+    for (name, mut options) in variants() {
+        options.limits = Limits { processes: Some(40), ..Limits::default() };
+        let output = run(&workspace, "./clones 200", &options).await;
+        let started: u32 = output.stdout.text.trim().strip_prefix("started ").and_then(|n| n.parse().ok()).expect("a count");
+        // The program itself and 39 more.
+        println!("{name}: {started} of 200 started");
+        assert!((30..=39).contains(&started), "{name}: {}", text(&output));
+    }
 }
+
+/// `clones <n>`: n threads wait for a signal to go, then each starts a process with the bare
+/// `clone` call; each process sleeps 3 s. Prints how many starts worked.
+#[cfg(target_os = "linux")]
+const CLONES: &str = r#"#define _GNU_SOURCE
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+static atomic_int go, started;
+static void *start(void *unused) {
+    while (!atomic_load(&go)) {}
+    long pid = syscall(SYS_clone, SIGCHLD, 0, 0, 0, 0);
+    if (pid == 0) {
+        struct timespec three = { 3, 0 };
+        syscall(SYS_nanosleep, &three, 0);
+        syscall(SYS_exit_group, 0);
+    }
+    if (pid > 0) atomic_fetch_add(&started, 1);
+    return unused;
+}
+int main(int argc, char **argv) {
+    int n = atoi(argv[1]);
+    pthread_t *threads = calloc(n, sizeof *threads);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 64 * 1024);
+    for (int i = 0; i < n; i++) pthread_create(&threads[i], &attr, start, 0);
+    usleep(300000);
+    atomic_store(&go, 1);
+    for (int i = 0; i < n; i++) pthread_join(threads[i], 0);
+    printf("started %d\n", atomic_load(&started));
+    return 0;
+}
+"#;
 
 /// Memory that the per-process limit (RLIMIT_DATA) does not count cannot be had: shared anonymous
 /// mappings, memfd files, and a shared mapping of /dev/zero opened for writing.
@@ -1207,9 +1507,11 @@ attempt(\"shared\", lambda: mmap.mmap(-1, size, mmap.MAP_SHARED))
 attempt(\"memfd\", lambda: (lambda fd: (os.ftruncate(fd, size), mmap.mmap(fd, size))[1])(os.memfd_create(\"m\")))
 attempt(\"zero\", lambda: mmap.mmap(os.open(\"/dev/zero\", os.O_RDWR), size, mmap.MAP_SHARED))
 attempt(\"private\", lambda: mmap.mmap(-1, 64 << 20, mmap.MAP_PRIVATE))
+attempt(\"growing down\", lambda: mmap.mmap(-1, size, mmap.MAP_PRIVATE | 0x100))
 '";
     let output = run(&workspace, script, &options).await;
     let out = &output.stdout.text;
+    assert!(out.contains("growing down refused: Operation not permitted"), "{}", text(&output));
     assert!(out.contains("shared refused: Operation not permitted"), "{}", text(&output));
     assert!(out.contains("memfd refused: Function not implemented"), "{}", text(&output));
     assert!(out.contains("zero refused: Permission denied"), "{}", text(&output));
@@ -1217,6 +1519,17 @@ attempt(\"private\", lambda: mmap.mmap(-1, 64 << 20, mmap.MAP_PRIVATE))
     // Reading /dev/zero stays.
     let output = run(&workspace, "head -c 5 /dev/zero | wc -c", &options).await;
     assert_eq!(output.stdout.text.trim(), "5", "{}", text(&output));
+
+    // The stack, which the limit does not count either: its limit cannot be raised, and memory
+    // had by moving part of it elsewhere (`mremap`) stops the command at the next check.
+    let output = run(&workspace, "ulimit -s unlimited; echo raised=$?; ulimit -s", &options).await;
+    assert!(output.stdout.text.contains("raised=1") && !output.stdout.text.contains("unlimited"), "{}", text(&output));
+    std::fs::write(workspace.path().join("stack.c"), STACK).unwrap();
+    let output = run(&workspace, "cc -O1 stack.c -o stack && rm stack.c", &quick()).await;
+    assert_eq!(output.exit_code, Some(0), "{}", text(&output));
+    let output = run(&workspace, "./stack", &options).await;
+    assert_eq!(output.limit, Some(LimitHit::Memory), "{output:?}");
+    assert!(!output.timed_out && !output.stdout.text.contains("kept"), "{output:?}");
 
     // Runtimes start: python, and node where there is one (its folder made readable, as a user
     // would for a toolchain outside the system's folders).
@@ -1227,20 +1540,66 @@ attempt(\"private\", lambda: mmap.mmap(-1, 64 << 20, mmap.MAP_PRIVATE))
         options.read_paths.push(node.parent().and_then(|bin| bin.parent()).unwrap().to_path_buf());
         command.push_str(&format!("; {} -e 'console.log(\"node\", 6 * 7)'", node.display()));
     }
+    if std::path::Path::new("/usr/bin/java").exists() {
+        command.push_str("; java -version 2>&1 | head -n 1 | grep -q version && echo java");
+    }
     let output = run(&workspace, &command, &options).await;
     assert!(output.stdout.text.starts_with("python 42\n") && output.exit_code == Some(0), "{}", text(&output));
     if command.contains("node") {
-        assert!(output.stdout.text.ends_with("node 42\n"), "{}", text(&output));
+        assert!(output.stdout.text.contains("node 42\n"), "{}", text(&output));
+    }
+    if command.contains("java") {
+        assert!(output.stdout.text.ends_with("java\n"), "{}", text(&output));
     }
 }
 
+/// Moves a page of its stack's mapping elsewhere and grows it to 512 MiB (`mremap`): a mapping of
+/// the stack's kind, which `RLIMIT_DATA` does not count.
+#[cfg(target_os = "linux")]
+const STACK: &str = r#"#define _GNU_SOURCE
+#include <stdio.h>
+#include <sys/mman.h>
+#include <unistd.h>
+static void deepen(void) { volatile char pad[256 * 1024]; pad[0] = 1; pad[sizeof pad - 1] = 1; }
+int main(void) {
+    deepen();
+    char here;
+    unsigned long page = ((unsigned long)&here - 128 * 1024) & ~4095UL;
+    unsigned long size = 512UL << 20;
+    char *grown = mremap((void *)page, 4096, size, MREMAP_MAYMOVE);
+    if (grown == MAP_FAILED) { perror("mremap"); return 1; }
+    for (unsigned long i = 0; i < size; i += 4096) grown[i] = 1;
+    sleep(15);
+    printf("kept\n");
+    return 0;
+}
+"#;
+
 /// When the kernel's call that marks Stellarator's descriptors close-on-exec is refused (an outer
 /// seccomp policy, a container's), the command still inherits none: they are found one by one, or
-/// the command does not start. The policy is put on one thread of the test, and the command is
-/// started from that thread.
+/// the command does not start. The policy is put on every thread of a helper process (it cannot be
+/// taken off again), after its sandbox's self-test.
 #[cfg(target_os = "linux")]
 #[test]
 fn stellarators_descriptors_never_reach_a_command() {
+    require_sandbox();
+    for refuse in ["close_range", "listing"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "descriptors_helper", "--ignored", "--nocapture", "--test-threads=1"])
+            .env("STELLARATOR_SHELL_TEST_REFUSE", refuse)
+            .output()
+            .expect("the helper runs");
+        let out = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(output.status.success() && out.contains("HELPER DONE"), "{refuse}: {out}");
+    }
+}
+
+/// For `stellarators_descriptors_never_reach_a_command`. Does nothing unless that test runs it.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "run by stellarators_descriptors_never_reach_a_command"]
+fn descriptors_helper() {
+    let Ok(refuse) = std::env::var("STELLARATOR_SHELL_TEST_REFUSE") else { return };
     require_sandbox();
     let workspace = workspace();
     let outside = Outside::new(false);
@@ -1250,39 +1609,29 @@ fn stellarators_descriptors_never_reach_a_command() {
     let fd = file.as_raw_fd();
     // SAFETY: clearing a flag on a descriptor this test owns.
     unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
-    let command = format!("cat <&{fd}; echo read=$?");
-    for refuse_listing in [false, true] {
-        let workspace = &workspace;
-        let command = &command;
-        let result = std::thread::scope(|scope| {
-            scope
-                .spawn(move || {
-                    refuse_on_this_thread(refuse_listing);
-                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-                    runtime.block_on(workspace.run(command, &quick()))
-                })
-                .join()
-                .unwrap()
-        });
-        match (refuse_listing, result) {
-            (false, Ok(output)) => {
-                assert!(!text(&output).contains(SECRET), "{}", text(&output));
-                assert!(output.stdout.text.contains("read=1"), "{}", text(&output));
-            }
-            (true, Err(stellarator_shell::Error::Sandbox(message))) => {
-                assert!(message.contains("closing Stellarator's descriptors failed"), "{message}");
-            }
-            (_, other) => panic!("refuse_listing {refuse_listing}: {other:?}"),
+    refuse_in_this_process(refuse == "listing");
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let result = runtime.block_on(workspace.run(&format!("cat <&{fd}; echo read=$?"), &quick()));
+    match (refuse.as_str(), result) {
+        ("close_range", Ok(output)) => {
+            assert!(!text(&output).contains(SECRET), "{}", text(&output));
+            assert!(output.stdout.text.contains("read=1"), "{}", text(&output));
         }
+        ("listing", Err(stellarator_shell::Error::Sandbox(message))) => {
+            assert!(message.contains("closing Stellarator's descriptors failed"), "{message}");
+        }
+        (_, other) => panic!("{refuse}: {other:?}"),
     }
     drop(file);
+    println!("HELPER DONE");
 }
 
-/// A seccomp filter on the calling thread only: close_range (and with `listing`, getdents64)
-/// return "not implemented".
+/// A seccomp filter on every thread of this process, and every thread started later:
+/// close_range (and with `listing`, getdents64) return "not implemented".
 #[cfg(target_os = "linux")]
-fn refuse_on_this_thread(listing: bool) {
+fn refuse_in_this_process(listing: bool) {
     const CLOSE_RANGE: u32 = 436;
+    const TSYNC: libc::c_ulong = 1; // SECCOMP_FILTER_FLAG_TSYNC
     let enosys = 0x0005_0000 | libc::ENOSYS as u32;
     let mut filter = vec![
         libc::sock_filter { code: 0x20, jt: 0, jf: 0, k: 0 }, // the call's number
@@ -1295,10 +1644,11 @@ fn refuse_on_this_thread(listing: bool) {
     }
     filter.push(libc::sock_filter { code: 0x06, jt: 0, jf: 0, k: 0x7fff_0000 });
     let program = libc::sock_fprog { len: filter.len() as u16, filter: filter.as_mut_ptr() };
-    // SAFETY: prctl on this thread with a valid program.
+    // SAFETY: prctl and seccomp with a valid program.
     unsafe {
         assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong), 0);
-        assert_eq!(libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER as libc::c_ulong, &program as *const _), 0);
+        let installed = libc::syscall(libc::SYS_seccomp, libc::SECCOMP_SET_MODE_FILTER as libc::c_ulong, TSYNC, &program as *const libc::sock_fprog);
+        assert_eq!(installed, 0, "{}", std::io::Error::last_os_error());
     }
 }
 

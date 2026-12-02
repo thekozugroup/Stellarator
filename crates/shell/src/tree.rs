@@ -26,8 +26,8 @@ use std::path::Path;
 pub(crate) struct Usage {
     /// Bytes on disk. `u64::MAX`: a folder in it could not be read, so it counts as over any cap.
     pub(crate) bytes: u64,
-    /// Files, folders, symlinks and other entries. `u64::MAX`: more than twice the cap the walk was
-    /// given, where it stopped counting.
+    /// Files, folders, symlinks and other entries. `u64::MAX`: more than the walk was to count,
+    /// where it stopped.
     pub(crate) entries: u64,
 }
 
@@ -511,10 +511,10 @@ fn split(path: &Path) -> io::Result<(OwnedFd, CString)> {
 /// once) and how many entries it has. A folder its owner may not read is made readable for the
 /// moment the walk is in it, then given its mode back; one that cannot be read even so makes the
 /// bytes [`Usage::UNREADABLE`]. Entries that vanish while it walks are skipped; the walk stops
-/// counting past `2 * max_entries`.
+/// counting past `count_to` entries, and `entries` is then `u64::MAX`.
 ///
 /// `Err` is Stellarator's own trouble (no descriptor or memory left): no answer this time.
-pub(crate) fn measure(path: &Path, max_entries: u64) -> io::Result<Usage> {
+pub(crate) fn measure(path: &Path, count_to: u64) -> io::Result<Usage> {
     let (top, name) = match split(path) {
         Ok(split) => split,
         Err(e) if replaced(&e) => return Ok(Usage::default()),
@@ -530,7 +530,7 @@ pub(crate) fn measure(path: &Path, max_entries: u64) -> io::Result<Usage> {
     let mut walk = Walk { top, frames: vec![frame], here: entered.fd };
     let mut usage = Usage::default();
     let mut linked = HashSet::new();
-    let stop_at = max_entries.saturating_mul(2);
+    let stop_at = count_to;
     let result = (|| -> io::Result<()> {
         loop {
             let here = walk.here.as_raw_fd();

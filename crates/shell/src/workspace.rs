@@ -522,14 +522,22 @@ impl Meter {
         Self { root, max_entries, walking: Mutex::new(()), bytes: AtomicU64::new(0), entries: AtomicU64::new(0) }
     }
 
-    /// Walks the folder. `None` when Stellarator itself is out of descriptors or memory: no
-    /// answer this time.
+    /// Walks the folder, counting entries up to twice the cap. `None` when Stellarator itself is
+    /// out of descriptors or memory: no answer this time.
     pub(crate) fn try_measure(&self) -> Option<Usage> {
+        self.try_measure_within(self.max_entries.saturating_mul(2))
+    }
+
+    /// [`Self::try_measure`], counting entries up to `count_to`: past it, `entries` is `u64::MAX`.
+    pub(crate) fn try_measure_within(&self, count_to: u64) -> Option<Usage> {
         let _one = self.walking.lock().unwrap_or_else(|e| e.into_inner());
         #[cfg(unix)]
-        let usage = tree::measure(&self.root, self.max_entries).ok()?;
+        let usage = tree::measure(&self.root, count_to).ok()?;
         #[cfg(not(unix))]
-        let usage = measure_by_path(&self.root);
+        let usage = {
+            let _ = count_to;
+            measure_by_path(&self.root)
+        };
         self.bytes.store(usage.bytes, Ordering::Relaxed);
         self.entries.store(usage.entries, Ordering::Relaxed);
         Some(usage)

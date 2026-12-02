@@ -7,7 +7,8 @@
 //! - the supervisor (`notify.rs`), for the calls whose answer depends on which file or process
 //!   they name, or on how many the command has: `chmod`, `chown` and `utimes` (Landlock does not
 //!   cover them), `setsid` (so that every session of the command is known when it is killed), new
-//!   processes and threads (counted), and, before Landlock ABI 6, signals;
+//!   processes and threads (counted), and, before Landlock ABI 6, signals; and `rename` and `link`,
+//!   which it lets through, but not while the folder is being measured;
 //! - allowed, for everything else.
 //!
 //! Unix sockets are closed off entirely, not only with the network off: Landlock does not check
@@ -132,6 +133,19 @@ pub(crate) fn metadata_calls() -> Vec<c_long> {
     calls
 }
 
+/// The calls that move a file or folder, or give a file another name: the supervisor lets each
+/// through as it comes (Landlock decides whether it may), but not while the monitor thread, which
+/// answers them, walks the folder to measure it. A command that moved what it wrote out of the
+/// walk's way, from a folder not yet listed into one listed already, could otherwise hide it from
+/// every check.
+pub(crate) fn move_calls() -> Vec<c_long> {
+    #[allow(unused_mut)]
+    let mut calls = vec![libc::SYS_renameat2, libc::SYS_linkat];
+    #[cfg(target_arch = "x86_64")]
+    calls.extend([libc::SYS_rename, libc::SYS_renameat, libc::SYS_link]);
+    calls
+}
+
 /// The calls that send a signal to a process named by number.
 pub(crate) fn signal_calls() -> Vec<c_long> {
     vec![
@@ -174,6 +188,10 @@ pub(crate) fn process_calls() -> Vec<c_long> {
 
 /// `CLONE_THREAD`: the new task is a thread of the caller, not a process.
 pub(crate) const CLONE_THREAD: u32 = 0x0001_0000;
+/// `CLONE_FILES`: the new task shares the caller's table of open files.
+const CLONE_FILES: u32 = 0x0000_0400;
+/// `CLONE_PARENT`: the new process is a child of the caller's parent, not of the caller.
+const CLONE_PARENT: u32 = 0x0000_8000;
 
 const SYS_MEMFD_SECRET: c_long = 447;
 
@@ -326,6 +344,10 @@ pub(crate) fn program(rules: Rules) -> Vec<sock_filter> {
     // are counted by the supervisor when the command has a limit on them. The kernel's own limit
     // (RLIMIT_NPROC) counts every process and thread of the user, so one command's would use up
     // another's allowance, and the user's own programs'.
+    // Refused too: a process made a child of the caller's parent (CLONE_PARENT), which the count
+    // could take for another start of that parent; and a thread with a table of open files of its
+    // own (CLONE_THREAD without CLONE_FILES), whose files the size check would not see. Thread
+    // libraries (glibc, musl, Go, Java) share the table.
     let ask = stmt(RET, USER_NOTIF);
     let new_thread = if count_threads { ask } else { allow };
     let new_process = if count_processes || count_threads { ask } else { allow };
@@ -333,9 +355,11 @@ pub(crate) fn program(rules: Rules) -> Vec<sock_filter> {
         libc::SYS_clone,
         vec![
             stmt(LD_ABS, arg(0)),
-            jump(JSET, CLONE_NAMESPACES, 0, 1),
+            jump(JSET, CLONE_NAMESPACES | CLONE_PARENT, 0, 1),
             deny,
-            jump(JSET, CLONE_THREAD, 0, 1),
+            jump(JSET, CLONE_THREAD, 0, 3),
+            jump(JSET, CLONE_FILES, 1, 0),
+            deny,
             new_thread,
             new_process,
         ],
@@ -409,6 +433,7 @@ pub(crate) fn program(rules: Rules) -> Vec<sock_filter> {
         libc::ENOTSUP,
     );
     p.notify(&metadata_calls());
+    p.notify(&move_calls());
 
     // ---- Memory the memory limit does not count ---------------------------------------------
     // RLIMIT_DATA counts a process's private memory only. Shared anonymous memory and memfd files
@@ -416,11 +441,14 @@ pub(crate) fn program(rules: Rules) -> Vec<sock_filter> {
     // limit holds. ("Not implemented" for memfd, where libraries fall back on a file.) Shared
     // file mappings stay: their pages are the file's, in the workspace, counted by its size cap.
     p.deny(&[libc::SYS_memfd_create, SYS_MEMFD_SECRET], libc::ENOSYS);
+    // A mapping that grows down like a stack (MAP_GROWSDOWN) is not counted either.
     const MAP_SHARED: u32 = 0x01; // MAP_SHARED_VALIDATE (0x03) has the bit too
     const MAP_ANONYMOUS: u32 = 0x20;
+    const MAP_GROWSDOWN: u32 = 0x0100;
     p.block(
         libc::SYS_mmap,
         Block::load(arg(3))
+            .test(JSET, MAP_GROWSDOWN, To::Deny, To::Next)
             .test(JSET, MAP_ANONYMOUS, To::Next, To::Allow)
             .test(JSET, MAP_SHARED, To::Deny, To::Allow)
             .finish(deny),
@@ -452,6 +480,10 @@ pub(crate) fn program(rules: Rules) -> Vec<sock_filter> {
 
     // ---- Processes --------------------------------------------------------------------------
     p.notify(&[libc::SYS_setsid]);
+    // A process that takes its descendants' orphans as its own children (PR_SET_CHILD_SUBREAPER)
+    // would have children it did not start, which the process count could take for its own starts.
+    const PR_SET_CHILD_SUBREAPER: u32 = 36;
+    p.block(libc::SYS_prctl, Block::load(arg(0)).test(JEQ, PR_SET_CHILD_SUBREAPER, To::Deny, To::Allow).finish(deny));
     // On itself (process 0) a process may set what it likes; any other number is asked about.
     for nr in [
         libc::SYS_prlimit64,
@@ -624,20 +656,43 @@ mod tests {
             assert_eq!(mmap(PRIVATE | ANONYMOUS), ALLOW);
             assert_eq!(mmap(SHARED), ALLOW, "a file's pages are the file's");
             assert_eq!(mmap(PRIVATE), ALLOW);
+            assert_eq!(mmap(PRIVATE | ANONYMOUS | 0x0100), REFUSED, "MAP_GROWSDOWN");
             assert_eq!(answer(rules, libc::SYS_memfd_create, [0; 6]), 0x0005_0000 | libc::ENOSYS as u32);
+        }
+    }
+
+    #[test]
+    fn moves_go_to_the_supervisor() {
+        for rules in every_rules() {
+            for nr in move_calls() {
+                assert_eq!(answer(rules, nr, [0; 6]), USER_NOTIF, "{rules:?} {nr}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_process_takes_orphans_as_its_children() {
+        for rules in every_rules() {
+            assert_eq!(answer(rules, libc::SYS_prctl, [36, 1, 0, 0, 0, 0]), REFUSED, "{rules:?} PR_SET_CHILD_SUBREAPER");
+            // PR_SET_NAME, PR_SET_PDEATHSIG and the others stay.
+            assert_eq!(answer(rules, libc::SYS_prctl, [15, 0, 0, 0, 0, 0]), ALLOW, "{rules:?}");
+            assert_eq!(answer(rules, libc::SYS_prctl, [1, 9, 0, 0, 0, 0]), ALLOW, "{rules:?}");
         }
     }
 
     #[test]
     fn new_threads_and_processes_go_to_the_supervisor_when_counted() {
         const SIGCHLD: u64 = 17;
-        let thread = (CLONE_THREAD | 0x0000_0100 | 0x0000_0800) as u64 | SIGCHLD; // with CLONE_VM, CLONE_SIGHAND
+        // As glibc makes a thread: CLONE_VM, CLONE_FILES, CLONE_SIGHAND, CLONE_THREAD.
+        let thread = (CLONE_THREAD | 0x0000_0100 | CLONE_FILES | 0x0000_0800) as u64 | SIGCHLD;
         for rules in every_rules() {
             let clone = |flags: u64| answer(rules, libc::SYS_clone, [flags, 0, 0, 0, 0, 0]);
             let counted = |yes: bool| if yes { USER_NOTIF } else { ALLOW };
             assert_eq!(clone(thread), counted(rules.count_threads), "{rules:?}");
             assert_eq!(clone(SIGCHLD), counted(rules.count_processes || rules.count_threads), "{rules:?}");
             assert_eq!(clone(0x1000_0000 | SIGCHLD), REFUSED, "{rules:?} CLONE_NEWUSER");
+            assert_eq!(clone(u64::from(CLONE_PARENT) | SIGCHLD), REFUSED, "{rules:?} CLONE_PARENT");
+            assert_eq!(clone(thread & !u64::from(CLONE_FILES)), REFUSED, "{rules:?} a thread without the files");
         }
     }
 }

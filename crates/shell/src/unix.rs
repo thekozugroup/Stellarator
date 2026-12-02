@@ -30,15 +30,28 @@ pub(crate) fn errno() -> i32 {
 /// The resource limits of a command, ready to apply in the child.
 #[derive(Clone, Copy)]
 pub(crate) struct Rlimits {
-    entries: [(libc::c_int, u64, u64); 6],
+    entries: [(libc::c_int, u64, u64); 7],
     count: usize,
+}
+
+/// Linux: the stack limit of a command's processes, soft and hard alike, with a memory limit of
+/// `memory`: Stellarator's own soft limit (8 MiB where it has none), at most `memory`.
+/// `RLIMIT_DATA` does not count the stack, so a stack the command could raise without end would
+/// be memory past the limit.
+#[cfg(target_os = "linux")]
+pub(crate) fn stack_bytes(memory: u64) -> u64 {
+    let mut current = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit fills the struct.
+    let read = unsafe { libc::getrlimit(libc::RLIMIT_STACK, &mut current) } == 0;
+    let soft = if read && current.rlim_cur != libc::RLIM_INFINITY { current.rlim_cur as u64 } else { 8 << 20 };
+    soft.min(memory)
 }
 
 impl Rlimits {
     /// `user_processes`: the value for `RLIMIT_NPROC`, which the kernel compares with the number
     /// of processes of the whole user; `None` to leave it as it is.
     pub(crate) fn new(limits: &Limits, user_processes: Option<u64>) -> Self {
-        let mut list = Self { entries: [(0, 0, 0); 6], count: 0 };
+        let mut list = Self { entries: [(0, 0, 0); 7], count: 0 };
         // A core file would be written into the workspace.
         list.push(libc::RLIMIT_CORE as libc::c_int, 0, 0);
         if let Some(seconds) = limits.cpu_seconds {
@@ -60,6 +73,8 @@ impl Rlimits {
         #[cfg(target_os = "linux")]
         if let Some(bytes) = limits.memory_bytes {
             list.push(libc::RLIMIT_DATA as libc::c_int, bytes, bytes);
+            let stack = stack_bytes(bytes);
+            list.push(libc::RLIMIT_STACK as libc::c_int, stack, stack);
         }
         list
     }

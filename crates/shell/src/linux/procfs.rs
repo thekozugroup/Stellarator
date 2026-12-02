@@ -18,6 +18,15 @@ pub(crate) struct Stat {
     pub(crate) start: u64,
 }
 
+impl Stat {
+    /// The process has ended: dead, or a zombie with no thread left. A process whose first thread
+    /// ended while others run also shows as a zombie (`Z`), with more than one thread: it still
+    /// runs, holds its files, and is ended by a signal to its number.
+    pub(crate) fn ended(&self) -> bool {
+        self.state == b'X' || (self.state == b'Z' && self.threads <= 1)
+    }
+}
+
 /// `/proc/<pid>/stat` of a process or thread, or `None` when it is gone.
 pub(crate) fn stat(pid: i32) -> Option<Stat> {
     let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -39,6 +48,35 @@ fn parse_stat(text: &str) -> Option<Stat> {
         threads: number(17)?.max(0) as u64,
         start: number(19)?.max(0) as u64,
     })
+}
+
+/// The folder in `/proc` that shows the process through a thread that still runs: its own, or,
+/// when its first thread has ended while others run (it shows as a zombie, with no open files and
+/// no memory), one of its other threads'. A process's threads share its files and memory.
+pub(crate) fn live_view(pid: i32) -> std::path::PathBuf {
+    let own = std::path::PathBuf::from(format!("/proc/{pid}"));
+    if stat(pid).is_some_and(|s| s.state == b'Z') {
+        let first = pid.to_string();
+        if let Ok(tasks) = fs::read_dir(own.join("task")) {
+            if let Some(task) = tasks.flatten().find(|t| t.file_name().to_str() != Some(first.as_str())) {
+                return task.path();
+            }
+        }
+    }
+    own
+}
+
+/// The system call a thread is in now, as `/proc/<tid>/syscall` shows it: `None` while it runs,
+/// or where Stellarator may not look (the thread is not its descendant and `ptrace_scope` is 1).
+pub(crate) fn current_call(tid: i32) -> Option<libc::c_long> {
+    let text = fs::read_to_string(format!("/proc/{tid}/syscall")).ok()?;
+    text.split_ascii_whitespace().next()?.parse().ok().filter(|nr| *nr >= 0)
+}
+
+/// The process's resident anonymous memory (its heap and stacks), in bytes.
+pub(crate) fn anonymous_bytes(pid: i32) -> Option<u64> {
+    let status = fs::read_to_string(live_view(pid).join("status")).ok()?;
+    status_field(&status, "RssAnon:").map(|kib| kib.saturating_mul(1024))
 }
 
 /// Every process number in `/proc`.

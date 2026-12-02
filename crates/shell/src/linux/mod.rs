@@ -5,7 +5,9 @@
 mod landlock;
 mod notify;
 mod procfs;
+pub(crate) mod reaper;
 mod seccomp;
+pub(crate) mod spawner;
 
 use std::io;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
@@ -26,10 +28,17 @@ impl Tracker {
         self.is_empty()
     }
 
-    /// Nothing to watch from outside on Linux: the kernel keeps the memory limit
-    /// (`RLIMIT_DATA`) and the supervisor the process limit.
-    pub(crate) fn over_limit(&self, _limits: &Limits) -> Option<LimitHit> {
-        None
+    /// The memory a process holds past the limit, which `RLIMIT_DATA` does not count: a stack
+    /// grown or moved past it (`mremap` of the stack's mapping). The kernel refuses allocations
+    /// past `memory_bytes`; a process whose resident anonymous memory is over `memory_bytes` plus
+    /// its stack limit got it another way, and the command is stopped.
+    pub(crate) fn over_limit(&self, limits: &Limits) -> Option<LimitHit> {
+        let memory = limits.memory_bytes?;
+        let most = memory.saturating_add(unix::stack_bytes(memory));
+        self.members()
+            .into_iter()
+            .any(|pid| procfs::anonymous_bytes(pid).is_some_and(|bytes| bytes > most))
+            .then_some(LimitHit::Memory)
     }
 
     /// Bytes on the file system `device` that the command's processes hold in files they deleted
@@ -41,7 +50,7 @@ impl Tracker {
         let mut seen = std::collections::HashSet::new();
         let mut total = 0u64;
         for pid in self.members() {
-            let Ok(descriptors) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { continue };
+            let Ok(descriptors) = std::fs::read_dir(procfs::live_view(pid).join("fd")) else { continue };
             for entry in descriptors.flatten() {
                 // stat follows the descriptor's link to the file itself, also one with no name.
                 let Ok(meta) = std::fs::metadata(entry.path()) else { continue };
@@ -91,7 +100,7 @@ pub(crate) fn kill_leftovers(folder: &Path, record: &Path) -> bool {
         let mut found = 0;
         for pid in procfs::pids() {
             let Some(stat) = procfs::stat(pid) else { continue };
-            if pid == own || matches!(stat.state, b'Z' | b'X') || !procfs::sandboxed_as(pid, uid) {
+            if pid == own || stat.ended() || !procfs::sandboxed_as(pid, uid) {
                 continue;
             }
             let uses = || !procfs::runs_this_program(pid) && procfs::uses_folder(pid, folder.as_os_str().as_bytes());
@@ -287,8 +296,8 @@ impl ChildSetup {
         // prctl is variadic and reads unsigned longs.
         const ZERO: libc::c_ulong = 0;
         unix::detach()?;
-        // The shell dies with Stellarator (with the thread that started it: a runtime's worker,
-        // which lives as long as the runtime); what it started is killed by the next sweep.
+        // The shell dies with Stellarator (with the thread that forked it, strictly: every
+        // command is forked on one thread that lives as long as the process, `spawner.rs`).
         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, ZERO, ZERO, ZERO) != 0 || libc::getppid() != self.parent {
             return Err(libc::ESRCH);
         }

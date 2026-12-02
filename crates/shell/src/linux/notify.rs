@@ -12,6 +12,9 @@
 //!   process can leave its process group but not its session without this call, so the recorded
 //!   sessions hold every process of the command, and killing them leaves none.
 //! - **New processes and threads.** Counted against the command's limits.
+//! - **`rename` and `link`.** Allowed (Landlock decides), each as it comes; but this thread also
+//!   measures the folder, and answers nothing while it does, so no file or folder moves during a
+//!   walk and none is missed by it.
 //! - **Another process's limits, priority and processors**, and signals where the kernel's
 //!   Landlock is older than ABI 6: allowed to the command's own processes only.
 //!
@@ -45,10 +48,6 @@ const _: () = assert!(size_of::<seccomp_notif>() == 80 && size_of::<seccomp_noti
 
 /// `SECCOMP_USER_NOTIF_FLAG_CONTINUE`: run the call in the process that made it.
 const FLAG_CONTINUE: u32 = 1;
-
-/// How long a start the supervisor allowed counts as on its way when its process or thread is not
-/// in `/proc` yet and the thread that asked has made no call since.
-const START_EXPIRES: Duration = Duration::from_secs(1);
 
 /// The anchors kept per session (see [`Session`]).
 const MAX_ANCHORS: usize = 32;
@@ -210,19 +209,25 @@ struct Counts {
     /// Starts allowed that may not be in `/proc` yet: the kernel makes the process or thread only
     /// after the answer, so a count made meanwhile would miss it.
     starting: Vec<Start>,
+    /// The command's processes at the last count, by number and start time: a process seen once
+    /// cannot stand for a start again.
+    seen: std::collections::HashSet<(i32, u64)>,
 }
 
 /// A start the supervisor allowed.
 struct Start {
-    /// The thread that asked, and its process.
+    /// The thread that asked, the call it made, and its process.
     tid: i32,
+    nr: c_long,
     process: i32,
-    at: Instant,
-    /// `at` in the clock ticks of `procfs::Stat::start`.
+    /// When it was allowed, in the clock ticks of `procfs::Stat::start`.
     ticks: u64,
     /// The last process number the kernel had handed out before the answer: the new process's
     /// is later in the kernel's order.
     after: Option<i32>,
+    /// Set when the thread that asked made its next call: the start has happened (or failed),
+    /// and the new process's number is at most this one, the last handed out by then.
+    done_by: Option<Option<i32>>,
     /// A process (and its first thread), not a thread only.
     new_process: bool,
 }
@@ -261,6 +266,7 @@ impl Tracker {
                 process_allowance: processes.saturating_sub(1),
                 thread_allowance: threads.saturating_sub(1),
                 starting: Vec::new(),
+                seen: std::collections::HashSet::new(),
             }),
             // SAFETY: geteuid cannot fail.
             privileged: unsafe { libc::geteuid() } == 0,
@@ -359,7 +365,7 @@ impl Tracker {
     pub(crate) fn members(&self) -> Vec<i32> {
         self.processes()
             .into_iter()
-            .filter(|(pid, stat)| !matches!(stat.state, b'Z' | b'X') && procfs::is_sandboxed(*pid))
+            .filter(|(pid, stat)| !stat.ended() && procfs::is_sandboxed(*pid))
             .map(|(pid, _)| pid)
             .collect()
     }
@@ -415,7 +421,7 @@ impl Tracker {
     /// comes through here, so the count is kept without looking: the processes are counted in
     /// `/proc` only when the allowance since the last count is used up, and those that ended
     /// since then are found gone.
-    fn may_start(&self, tid: i32, new_process: bool) -> bool {
+    fn may_start(&self, tid: i32, nr: c_long, new_process: bool) -> bool {
         let mut counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
         if !counts.has_room(new_process) {
             self.recount(&mut counts);
@@ -429,40 +435,98 @@ impl Tracker {
         }
         let process = if new_process { procfs::tgid(tid).unwrap_or(tid) } else { tid };
         let after = if new_process { procfs::last_pid() } else { None };
-        counts.starting.push(Start { tid, process, at: Instant::now(), ticks: procfs::now_ticks(), after, new_process });
+        counts.starting.push(Start { tid, nr, process, ticks: procfs::now_ticks(), after, done_by: None, new_process });
         true
     }
 
-    fn recount(&self, counts: &mut Counts) {
-        let members = self.processes();
-        // Starts still on their way: not too old, the thread that asked still there, and (for a
-        // process) no new child of the asking process in `/proc` to show for it.
-        let now = Instant::now();
-        counts.starting.retain(|s| now.duration_since(s.at) < START_EXPIRES && procfs::stat(s.tid).is_some());
+    /// Thread `tid` makes a call: a start it was allowed has happened. A thread's start no longer
+    /// counts (the thread is in `/proc` if it runs). A process's is kept until the next count, as
+    /// the claim on its child: that child must not be taken for another start still on its way.
+    fn past_call(&self, tid: i32) {
+        let mut counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
+        if !counts.starting.iter().any(|s| s.tid == tid) {
+            return;
+        }
+        counts.starting.retain(|s| s.tid != tid || s.new_process);
         let last = procfs::last_pid();
-        // Handed out after `after`, in the kernel's order: a larger number, or, once the numbers
-        // wrapped around, a number up to the last one.
-        let later = |pid: i32, after: Option<i32>| match (after, last) {
-            (Some(after), Some(last)) if last < after => pid > after || pid <= last,
-            (Some(after), _) => pid > after,
-            (None, _) => true,
+        for start in counts.starting.iter_mut().filter(|s| s.tid == tid && s.done_by.is_none()) {
+            start.done_by = Some(last);
+        }
+    }
+
+    fn recount(&self, counts: &mut Counts) {
+        // Starts that have happened (or failed), though their thread made no call since: the
+        // thread is gone, or is in another system call now. Looked at before the scan, so that
+        // the process each made is in the scan.
+        for start in counts.starting.iter_mut().filter(|s| s.done_by.is_none()) {
+            if procfs::stat(start.tid).is_none() || procfs::current_call(start.tid).is_some_and(|nr| nr != start.nr) {
+                start.done_by = Some(None);
+            }
+        }
+        let by_now = procfs::last_pid();
+        for start in counts.starting.iter_mut() {
+            if start.done_by == Some(None) {
+                start.done_by = Some(by_now);
+            }
+        }
+        let members = self.processes();
+        let last = procfs::last_pid();
+        // `pid` was handed out after `after` (and up to `until`), in the kernel's order: the
+        // numbers grow until they wrap around to the low ones.
+        let rank = |pid: i32| match last {
+            // Numbers above the last one handed out are from before the wrap: earlier.
+            Some(last) if pid > last => i64::from(pid) - i64::from(i32::MAX),
+            _ => i64::from(pid),
         };
-        let mut shown = vec![false; members.len()];
-        counts.starting.retain(|start| {
-            if !start.new_process {
-                return true;
-            }
-            let child = members.iter().enumerate().position(|(i, (pid, m))| {
-                !shown[i] && m.ppid == start.process && m.start >= start.ticks && later(*pid, start.after)
-            });
-            match child {
-                Some(i) => {
-                    shown[i] = true;
-                    false
+        let between = |pid: i32, after: Option<i32>, until: Option<Option<i32>>| {
+            after.is_none_or(|after| rank(pid) > rank(after))
+                && match until {
+                    Some(Some(until)) => rank(pid) <= rank(until),
+                    _ => true,
                 }
-                None => true,
-            }
+        };
+        // A new process, never seen before, stands for at most one start of its parent, made
+        // after the start was allowed. Starts that have happened go first and take what they can
+        // (the earliest last number first: the most there can be). A start still on its way is
+        // then matched only where it is its process's only one: with two on their way, a new
+        // process could be either's, and taking it for the wrong one would leave the other's
+        // uncounted once that start is known to have happened. Until then such a start counts
+        // twice at worst.
+        let mut taken = vec![false; members.len()];
+        let mut matched = vec![false; counts.starting.len()];
+        let processes_only = |i: &usize| counts.starting[*i].new_process;
+        let mut done: Vec<usize> = (0..counts.starting.len()).filter(processes_only).filter(|i| counts.starting[*i].done_by.is_some()).collect();
+        done.sort_by_key(|i| counts.starting[*i].done_by.flatten().map_or(i64::MAX, rank));
+        let on_way: Vec<usize> = (0..counts.starting.len()).filter(processes_only).filter(|i| counts.starting[*i].done_by.is_none()).collect();
+        let alone = on_way.iter().copied().filter(|i| {
+            on_way.iter().filter(|j| counts.starting[**j].process == counts.starting[*i].process).count() == 1
         });
+        let order: Vec<usize> = done.iter().copied().chain(alone).collect();
+        for i in order {
+            let start = &counts.starting[i];
+            let child = members
+                .iter()
+                .enumerate()
+                .filter(|(j, (pid, m))| {
+                    !taken[*j]
+                        && !counts.seen.contains(&(*pid, m.start))
+                        && m.ppid == start.process
+                        && m.start >= start.ticks
+                        && between(*pid, start.after, start.done_by)
+                })
+                .min_by_key(|(_, (pid, _))| rank(*pid));
+            if let Some((j, _)) = child {
+                taken[j] = true;
+                matched[i] = true;
+            }
+        }
+        let mut index = 0;
+        counts.starting.retain(|s| {
+            let keep = !matched[index] && s.done_by.is_none();
+            index += 1;
+            keep
+        });
+        counts.seen = members.iter().map(|(pid, m)| (*pid, m.start)).collect();
         // Zombies count: they hold a process number until their parent waits for them.
         let processes = members.len() as u64 + counts.starting.iter().filter(|s| s.new_process).count() as u64;
         let threads = members.iter().map(|(_, m)| m.threads.max(1)).sum::<u64>() + counts.starting.len() as u64;
@@ -539,7 +603,7 @@ impl Tracker {
             }
             let mut alive = 0;
             for (pid, stat) in self.processes() {
-                if matches!(stat.state, b'Z' | b'X') || !procfs::is_sandboxed(pid) {
+                if stat.ended() || !procfs::is_sandboxed(pid) {
                     continue;
                 }
                 alive += 1;
@@ -589,7 +653,7 @@ impl Tracker {
         let args = request.data.args;
         let tid = request.pid as i32;
         // A thread making a new call is past the one before: a start it was allowed has happened.
-        self.counts.lock().unwrap_or_else(|e| e.into_inner()).starting.retain(|s| s.tid != tid);
+        self.past_call(tid);
         if nr == libc::SYS_setsid {
             // The session's number will be the caller's process number.
             if let Some(process) = procfs::tgid(tid) {
@@ -605,7 +669,12 @@ impl Tracker {
         if seccomp::process_calls().contains(&nr) {
             let new_process = !(nr == libc::SYS_clone && args[0] as u32 & seccomp::CLONE_THREAD != 0);
             // What the kernel answers at its own process limit.
-            return if self.may_start(tid, new_process) { Answer::Continue } else { Answer::Error(libc::EAGAIN) };
+            return if self.may_start(tid, nr, new_process) { Answer::Continue } else { Answer::Error(libc::EAGAIN) };
+        }
+        if seccomp::move_calls().contains(&nr) {
+            // Held only until the walk of the folder is over: this thread answered nothing
+            // meanwhile.
+            return Answer::Continue;
         }
         if seccomp::signal_calls().contains(&nr) {
             return self.may_signal(nr, tid, &args);
@@ -658,9 +727,10 @@ impl Tracker {
     fn may_tune(&self, nr: c_long, tid: i32, args: &[u64; 6]) -> Answer {
         let (first, second) = (args[0] as i32, args[1] as i32);
         // setpriority(which, who) and ioprio_set(which, who): a process, a process group, or
-        // every process of a user (never). `who` 0 is the caller's own.
+        // every process of a user (never: `who` 0 there is the caller's user, so every process of
+        // it, Stellarator's included). For a process or a group, `who` 0 is the caller's own.
         let by_kind = |process: u32, group: u32| match args[0] as u32 {
-            _ if second == 0 => Answer::Continue,
+            kind if (kind == process || kind == group) && second == 0 => Answer::Continue,
             kind if kind == process => self.owner(second, tid).answer(),
             kind if kind == group && second > 0 => self.group_owner(second, tid).answer(),
             _ => Answer::Error(libc::EPERM),
@@ -1091,25 +1161,82 @@ mod tests {
     fn starts_on_their_way_are_counted() {
         let shell = Reaped(session_leader("sleep", &["30"], false));
         let tracker = tracker(shell.0.id() as i32, Some(3), None);
-        let me = this_thread();
-        assert!(tracker.may_start(me, true));
-        assert!(tracker.may_start(me, true));
-        // The shell and two on their way: the limit.
-        assert!(!tracker.may_start(me, true));
-        // Starts that never show up stop counting after a while.
-        std::thread::sleep(START_EXPIRES + Duration::from_millis(100));
-        assert!(tracker.may_start(me, true));
+        // A thread still in its call (the test's own thread, reading /proc, is in another).
+        let busy = Busy::start();
+        let me = busy.0;
+        assert!(tracker.may_start(me, libc::SYS_clone, true));
+        assert!(tracker.may_start(me, libc::SYS_clone, true));
+        // The shell and two on their way: the limit, however long they take.
+        assert!(!tracker.may_start(me, libc::SYS_clone, true));
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(!tracker.may_start(me, libc::SYS_clone, true));
+        // The thread that asked makes its next call: its starts have happened, and made nothing
+        // that is still there.
+        tracker.past_call(me);
+        assert!(tracker.may_start(me, libc::SYS_clone, true));
+    }
+
+    /// A thread of the test that runs without a system call until it is dropped, as one whose
+    /// start of a process has not come back yet would look from outside; its number.
+    struct Busy(i32, std::sync::Arc<AtomicBool>);
+
+    impl Busy {
+        fn start() -> Self {
+            let (number, told) = std::sync::mpsc::channel();
+            let stop = std::sync::Arc::new(AtomicBool::new(false));
+            let stopped = stop.clone();
+            std::thread::spawn(move || {
+                number.send(this_thread()).unwrap();
+                while !stopped.load(Ordering::Relaxed) {
+                    std::hint::spin_loop();
+                }
+            });
+            Self(told.recv().unwrap(), stop)
+        }
+    }
+
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            self.1.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Two threads of one process are allowed a process each. One has made its process and its
+    /// next call; the other's process is still on its way. The new process stands for the first
+    /// start only: before, it was taken for the second one, which then counted no more.
+    #[test]
+    fn a_new_process_stands_for_one_start_only() {
+        let shell = Reaped(session_leader("sleep", &["30"], false));
+        let shell_pid = shell.0.id() as i32;
+        let tracker = tracker(shell_pid, Some(3), None);
+        let busy = Busy::start();
+        let (first, second) = (this_thread(), busy.0);
+        assert!(tracker.may_start(first, libc::SYS_clone, true));
+        assert!(tracker.may_start(second, libc::SYS_clone, true));
+        // The first start's process: a child of this process, in a session the command recorded.
+        let made = Reaped(session_leader("sleep", &["30"], false));
+        let made_pid = made.0.id() as i32;
+        tracker.record_session(Known { pid: made_pid, start: start(made_pid) });
+        tracker.past_call(first);
+        // The shell, the first start's process and the second's on its way: the limit.
+        assert!(!tracker.may_start(first, libc::SYS_clone, true));
+        // The second start happens and makes nothing (its thread is in another call, or gone):
+        // room for one.
+        drop(busy);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(tracker.may_start(first, libc::SYS_clone, true));
     }
 
     #[test]
     fn threads_are_counted_over_the_whole_command() {
         let shell = Reaped(session_leader("sleep", &["30"], false));
         let tracker = tracker(shell.0.id() as i32, None, Some(4));
-        let me = this_thread();
+        let busy = Busy::start();
+        let me = busy.0;
         for _ in 0..3 {
-            assert!(tracker.may_start(me, false));
+            assert!(tracker.may_start(me, libc::SYS_clone, false));
         }
-        assert!(!tracker.may_start(me, false));
-        assert!(!tracker.may_start(me, true));
+        assert!(!tracker.may_start(me, libc::SYS_clone, false));
+        assert!(!tracker.may_start(me, libc::SYS_clone, true));
     }
 }

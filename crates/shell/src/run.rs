@@ -17,9 +17,11 @@ pub struct Limits {
     /// Seconds of processor time one process may use; it is ended with SIGXCPU.
     pub cpu_seconds: Option<u64>,
     /// Bytes of memory one process may use. Linux: its private memory (`RLIMIT_DATA`), so an
-    /// allocation past it fails; shared anonymous memory and memfd files, which that limit does not
-    /// count, are refused. macOS: its footprint is checked twice a second and the command is
-    /// stopped when one process is over.
+    /// allocation past it fails; shared anonymous memory, memfd files and stack-like mappings,
+    /// which that limit does not count, are refused, the stack's limit is fixed, and a process
+    /// whose resident memory is over this and its stack limit anyway (a moved stack) is found by
+    /// the check twice a second, which stops the command. macOS: its footprint is checked twice a
+    /// second and the command is stopped when one process is over.
     pub memory_bytes: Option<u64>,
     /// Processes the command may have at once, the shell included. Linux: starting one more fails
     /// ("Resource temporarily unavailable"). macOS: the processes are counted twice a second and
@@ -28,7 +30,7 @@ pub struct Limits {
     /// Threads the command may have at once, over all its processes (a process's first thread
     /// counts). Linux: starting one more fails ("Resource temporarily unavailable"), as at the
     /// kernel's own limit. macOS: not counted. The default is 2,048, or 64 per processor where
-    /// that is more.
+    /// that is more, and at most a sixteenth of the user's own limit (`ulimit -u`).
     pub threads: Option<u64>,
     /// The largest file a process may write; a write past it fails with "File too large".
     pub file_bytes: Option<u64>,
@@ -51,10 +53,33 @@ impl Default for Limits {
 
 /// [`Limits::threads`]' default: room for the thread pools that runtimes size by the number of
 /// processors (a Java runtime's collectors and compilers, `go build`, `cargo`), well below the
-/// kernel's own per-user limit.
+/// kernel's own per-user limit. The kernel counts every thread of the user against that limit
+/// (`ulimit -u`), the user's own programs' and Stellarator's included, so where it is low (4,096
+/// on some distributions) a sixteenth of it, at least 128: 16 commands at the default then fit.
 fn default_threads() -> u64 {
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
-    processors.saturating_mul(64).max(2048)
+    let room = processors.saturating_mul(64).max(2048);
+    match user_tasks_limit() {
+        Some(limit) => room.min((limit / 16).max(128)),
+        None => room,
+    }
+}
+
+/// The soft limit on the user's processes and threads (`RLIMIT_NPROC`), if there is one.
+fn user_tasks_limit() -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: getrlimit fills the struct.
+        if unsafe { libc::getrlimit(libc::RLIMIT_NPROC, &mut limit) } == 0 && limit.rlim_cur != libc::RLIM_INFINITY {
+            return Some(limit.rlim_cur as u64);
+        }
+        None
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
 }
 
 /// How one command runs.
@@ -134,7 +159,8 @@ pub enum LimitHit {
     /// The sample's folder grew past its cap on files, folders and symlinks
     /// (`WorkspaceOptions::max_entries`).
     WorkspaceEntries,
-    /// macOS: a process was over `memory_bytes`.
+    /// A process was over `memory_bytes`. Linux: its resident memory was over it and its stack
+    /// limit, held in a way `RLIMIT_DATA` does not count. macOS: its footprint.
     Memory,
     /// macOS: the command had more than `processes` processes.
     Processes,
@@ -151,7 +177,9 @@ pub struct Output {
     pub signal: Option<i32>,
     /// The command ran past `timeout` and was killed.
     pub timed_out: bool,
-    /// The command was killed for this limit.
+    /// The command was killed for this limit; or it ended between two checks with the folder
+    /// over a cap it grew past (the folder is measured once more after every command), and what
+    /// it wrote is still there.
     pub limit: Option<LimitHit>,
     pub duration: Duration,
     /// Every process of the command is known to be gone. `false` only when the kill could not be
@@ -179,9 +207,7 @@ impl Workspace {
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
-            let output = imp::run(self, command, options).await;
-            self.measure();
-            output
+            imp::run(self, command, options).await
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
@@ -323,8 +349,13 @@ mod imp {
     use crate::platform::{self, Tracker};
     use crate::workspace::{Meter, Usage, Workspace};
 
-    /// How often the monitor looks at the folder's size and (macOS) the processes' memory.
+    /// How often the monitor looks at the folder's size and the processes' memory.
     const CHECK_EVERY: Duration = Duration::from_millis(500);
+    /// The longest wait between two checks, however long the last walk of the folder took.
+    const MAX_GAP: Duration = Duration::from_secs(2);
+    /// How far the walk before a command counts entries, in caps: past it the folder's count is
+    /// not known, and every later walk of the command finds it over.
+    const START_COUNT: u64 = 64;
     /// How long the pipes may stay open after the last process is gone.
     const DRAIN: Duration = Duration::from_secs(2);
 
@@ -368,6 +399,14 @@ mod imp {
         capture.finish()
     }
 
+    /// How far the walks during a command count the folder's entries: twice the cap, or the cap
+    /// more than the folder had before the command, whichever is more. A walk that counts past it
+    /// finds the folder over its cap and grown since the command started.
+    fn count_to(start: Usage, caps: Usage) -> u64 {
+        let most = caps.entries.saturating_mul(START_COUNT);
+        caps.entries.saturating_mul(2).max(start.entries.saturating_add(caps.entries)).min(most)
+    }
+
     /// The command's thread: answers the sandbox's questions (Linux) and watches the limits that
     /// no kernel setting keeps.
     fn monitor(
@@ -375,32 +414,41 @@ mod imp {
         stop: Arc<AtomicBool>,
         meter: Arc<Meter>,
         caps: Usage,
+        start: Usage,
         limits: Limits,
         hit: tokio::sync::oneshot::Sender<LimitHit>,
     ) {
         let mut hit = Some(hit);
         let device = meter.device();
-        // The folder and what the command's processes hold open in it after deleting it.
-        let usage = |tracker: &Tracker| {
-            // macOS: the command's processes are stopped while their folder is walked.
-            #[cfg(target_os = "macos")]
-            let _paused = tracker.pause();
-            let mut usage = meter.try_measure()?;
-            if let Some(device) = device {
-                usage.bytes = usage.bytes.saturating_add(tracker.held_bytes(device));
-            }
-            Some(usage)
-        };
-        let mut last = usage(&tracker).unwrap_or_default();
+        let count_to = count_to(start, caps);
+        let mut last = start;
         let mut next_check = Instant::now() + CHECK_EVERY;
         while !stop.load(Ordering::Acquire) && !tracker.hung_up() {
             tracker.service(Duration::from_millis(100));
             if hit.is_none() || Instant::now() < next_check {
                 continue;
             }
+            // macOS: the command's processes are stopped while their folder is walked.
+            #[cfg(target_os = "macos")]
+            let paused = tracker.pause();
             let began = Instant::now();
-            // None: Stellarator is short of descriptors itself; the limits wait for the next check.
-            let breach = match usage(&tracker) {
+            let measured = meter.try_measure_within(count_to);
+            // A large folder takes a while to walk: at most a twentieth of the time goes there,
+            // and the next check comes within MAX_GAP whatever the walk took.
+            let gap = (began.elapsed() * 20).clamp(CHECK_EVERY, MAX_GAP);
+            // The files the command's processes hold open after deleting them. Not part of the
+            // wait above: how long this takes is the command's doing (descriptors it opens), and
+            // must not put off the next check.
+            let measured = measured.map(|mut now| {
+                if let Some(device) = device {
+                    now.bytes = now.bytes.saturating_add(tracker.held_bytes(device));
+                }
+                now
+            });
+            #[cfg(target_os = "macos")]
+            drop(paused);
+            // None: Stellarator is short of descriptors itself; the folder waits for the next check.
+            let breach = match measured {
                 Some(now) => {
                     let breach = over_caps(now, last, caps).or_else(|| tracker.over_limit(&limits));
                     last = now;
@@ -408,8 +456,7 @@ mod imp {
                 }
                 None => tracker.over_limit(&limits),
             };
-            // A large folder takes a while to measure: at most a twentieth of the time goes there.
-            next_check = Instant::now() + CHECK_EVERY.max(began.elapsed() * 20);
+            next_check = Instant::now() + gap;
             if let Some(breach) = breach {
                 // The run does the killing: it knows whether the shell has been waited for.
                 if let Some(hit) = hit.take() {
@@ -419,14 +466,14 @@ mod imp {
         }
     }
 
-    /// The cap the folder is over, if any. Over the cap and still growing: a command that deletes
-    /// its way back under is left alone. A folder that could not be read, or had too many entries
-    /// to count, is over whatever it was before.
-    fn over_caps(now: Usage, last: Usage, caps: Usage) -> Option<LimitHit> {
-        if now.bytes == Usage::UNREADABLE || (now.bytes > caps.bytes && now.bytes > last.bytes) {
+    /// The cap the folder is over, if any. Over the cap and grown since `before`: a command that
+    /// deletes its way back under is left alone. A folder that could not be read is over, and so
+    /// is one whose entries were counted past [`count_to`].
+    fn over_caps(now: Usage, before: Usage, caps: Usage) -> Option<LimitHit> {
+        if now.bytes == Usage::UNREADABLE || (now.bytes > caps.bytes && now.bytes > before.bytes) {
             return Some(LimitHit::WorkspaceSize);
         }
-        if now.entries == u64::MAX || (now.entries > caps.entries && now.entries > last.entries) {
+        if now.entries == u64::MAX || (now.entries > caps.entries && now.entries > before.entries) {
             return Some(LimitHit::WorkspaceEntries);
         }
         None
@@ -434,6 +481,11 @@ mod imp {
 
     pub(super) async fn run(workspace: &Workspace, command: &str, options: &RunOptions) -> Result<Output, Error> {
         let started = Instant::now();
+        // Should this process die, what the command leaves is killed at once (`reaper.rs`).
+        #[cfg(target_os = "linux")]
+        if let Some(base) = workspace.root.parent() {
+            platform::reaper::watch(base);
+        }
         let spec = Spec {
             folder: &workspace.root,
             record: Some(&workspace.record),
@@ -444,13 +496,30 @@ mod imp {
         };
         let (mut command, prepared) = platform::prepare(&spec)?;
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // The folder before the command: what "grew" means for the checks while it runs and for
+        // the one after it ends.
+        let caps = Usage { bytes: workspace.max_bytes, entries: workspace.max_entries };
+        let before = {
+            let meter = workspace.meter.clone();
+            let most = caps.entries.saturating_mul(START_COUNT);
+            tokio::task::spawn_blocking(move || meter.try_measure_within(most).unwrap_or_else(|| meter.estimate()))
+                .await
+                .unwrap_or_default()
+        };
         let mut command = tokio::process::Command::from(command);
         command.kill_on_drop(true);
-        let mut child = match command.spawn() {
+        #[cfg(target_os = "linux")]
+        let spawned = platform::spawner::spawn(command).await;
+        #[cfg(not(target_os = "linux"))]
+        let spawned = {
+            let spawned = command.spawn();
+            drop(command);
+            spawned
+        };
+        let mut child = match spawned {
             Ok(child) => child,
             Err(error) => return Err(prepared.spawn_failed(error)),
         };
-        drop(command);
         let pid = child.id().unwrap_or(0);
         let tracker = match prepared.started(pid, &workspace.root) {
             Ok(tracker) => Arc::new(tracker),
@@ -467,12 +536,11 @@ mod imp {
         let (hit_sender, mut hit_receiver) = tokio::sync::oneshot::channel();
         {
             let (tracker, stop, meter) = (tracker.clone(), stop.clone(), workspace.meter.clone());
-            let caps = Usage { bytes: workspace.max_bytes, entries: workspace.max_entries };
             let limits = options.limits.clone();
             std::thread::Builder::new()
                 .name("shell-monitor".into())
                 .stack_size(256 * 1024)
-                .spawn(move || monitor(tracker, stop, meter, caps, limits, hit_sender))
+                .spawn(move || monitor(tracker, stop, meter, caps, before, limits, hit_sender))
                 .map_err(|e| Error::Sandbox(format!("could not start the monitor thread: {e}")))?;
         }
         let cap = options.max_output_bytes;
@@ -514,6 +582,16 @@ mod imp {
         if limit.is_none() {
             limit = hit_receiver.try_recv().ok();
         }
+        // Once more now that it is gone: a command that ended between two checks (or before the
+        // first) and left the folder over a cap it grew past is reported. What it wrote stays.
+        let after = {
+            let meter = workspace.meter.clone();
+            let count_to = count_to(before, caps);
+            tokio::task::spawn_blocking(move || meter.try_measure_within(count_to)).await.ok().flatten()
+        };
+        if let (None, Some(after)) = (limit, after) {
+            limit = over_caps(after, before, caps);
+        }
 
         // With every process gone the pipes are at their end; the wait covers a process that
         // could not be killed.
@@ -545,11 +623,18 @@ mod imp {
         use std::io::Read as _;
         let (mut command, prepared) = platform::prepare(spec)?;
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = match command.spawn() {
+        #[cfg(target_os = "linux")]
+        let spawned = platform::spawner::spawn_blocking(command);
+        #[cfg(not(target_os = "linux"))]
+        let spawned = {
+            let spawned = command.spawn();
+            drop(command);
+            spawned
+        };
+        let mut child = match spawned {
             Ok(child) => child,
             Err(error) => return Err(prepared.spawn_failed(error)),
         };
-        drop(command);
         let tracker = match prepared.started(child.id(), spec.folder) {
             Ok(tracker) => tracker,
             Err(error) => {
