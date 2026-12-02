@@ -436,8 +436,12 @@ jobs:
             if [ -n "$c" ] && [ -f "$c" ]; then iscc=$c; break; fi
           done
           if [ -z "$iscc" ]; then echo "::error::ISCC.exe (Inno Setup 6) not found"; exit 1; fi
-          # Not converted by MSYS: /Q is an option of ISCC, not a path.
-          MSYS_NO_PATHCONV=1 "$iscc" /Q "$(cygpath -w "$iss")"
+          # Where nsh's setup was: the script names no output folder, so ISCC alone would write
+          # Output\setup.exe. MSYS_NO_PATHCONV: the options start with a slash and are not paths.
+          before=$(stat -c %Y app/.nsh/out/Stellarator-setup.exe)
+          MSYS_NO_PATHCONV=1 "$iscc" /Q "/O$(cygpath -w "$PWD/app/.nsh/out")" /FStellarator-setup "$(cygpath -w "$iss")"
+          after=$(stat -c %Y app/.nsh/out/Stellarator-setup.exe)
+          if [ "$after" = "$before" ]; then echo "::error::ISCC did not write app/.nsh/out/Stellarator-setup.exe again"; exit 1; fi
           ls -la app/.nsh/out
 
       - name: MSI (WiX)
@@ -574,6 +578,8 @@ jobs:
           mkdir -p out
           app/packaging/linux/build-deb.sh app/.nsh/out/Stellarator "$VERSION" "out/Stellarator_${VERSION}_amd64.deb"
           app/packaging/linux/build-appimage.sh app/.nsh/out/Stellarator "out/Stellarator_${VERSION}_amd64.AppImage"
+          # The clean container below cannot show it: Ubuntu's images leave /usr/share/doc out.
+          dpkg-deb -c out/*.deb | grep -F ./usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md
           ls -la out
 
       # A clean Ubuntu 24.04: the .deb installs with its dependencies and the app opens; the
@@ -597,7 +603,6 @@ jobs:
             test -x /usr/bin/stellarator
             test -f /usr/share/applications/com.thekozugroup.stellarator.desktop
             test -f /usr/share/metainfo/com.thekozugroup.stellarator.metainfo.xml
-            test -f /usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md
             export STELLARATOR_DATA_DIR=/tmp/data GSK_RENDERER=cairo RUST_LOG=info
             # Stopped by its process id: a pattern would also match the shells around it.
             xvfb-run -a -s "-screen 0 1440x900x24" bash -c "stellarator > deb.log 2>&1 & app=\$!; sleep 15; import -window root shots/deb-ubuntu-24.04.png; kill \$app || true"
