@@ -692,6 +692,95 @@ async fn hidden_data_counts_toward_the_cap() {
     workspace.write("more.txt", "x").unwrap();
 }
 
+/// Writes 80 MB, 1 MB every 100 ms, into `A/F/X`, and moves `X` into the working folder while the
+/// size check is in `A`, back when it has left: the check widens `A`, mode 0300, to read it, which
+/// a kqueue on `A` reports. `A/F` holds 20,000 files, so the check takes a while in it. The
+/// working folder is listed before `A` is entered, so the check never sees `X`.
+#[cfg(target_os = "macos")]
+const DODGE: &str = r#"#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/event.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+int main(void) {
+    char name[64];
+    mkdir("A", 0700); mkdir("A/F", 0700); mkdir("A/F/X", 0700);
+    for (int i = 0; i < 20000; i++) {
+        snprintf(name, sizeof name, "A/F/f%d", i);
+        close(open(name, O_CREAT | O_WRONLY, 0600));
+    }
+    int a = open("A", O_EVTONLY), x = open("A/F/X", O_RDONLY | O_DIRECTORY);
+    chmod("A", 0300);
+    pid_t writer = fork();
+    if (writer == 0) {
+        static char block[1 << 20];
+        memset(block, 7, sizeof block);
+        int out = openat(x, "data", O_CREAT | O_WRONLY | O_APPEND, 0600);
+        for (int i = 0; i < 80; i++) { if (write(out, block, sizeof block) < 0) _exit(1); usleep(100000); }
+        _exit(0);
+    }
+    int kq = kqueue(), out = 0, dodged = 0;
+    struct kevent change;
+    EV_SET(&change, a, EVFILT_VNODE, EV_ADD | EV_CLEAR, NOTE_ATTRIB, 0, NULL);
+    kevent(kq, &change, 1, NULL, 0, NULL);
+    while (waitpid(writer, NULL, WNOHANG) != writer) {
+        struct kevent event;
+        struct timespec wait = { 0, 50 * 1000 * 1000 };
+        struct stat st;
+        if (kevent(kq, NULL, 0, &event, 1, &wait) <= 0 || fstat(a, &st) != 0) continue;
+        int walked = (st.st_mode & 0777) != 0300;
+        if (walked && !out && rename("A/F/X", "X") == 0) { out = 1; dodged++; }
+        else if (!walked && out && rename("X", "A/F/X") == 0) out = 0;
+    }
+    printf("dodged %d checks\n", dodged);
+    return 0;
+}
+"#;
+
+/// macOS: data moved out of the check's way while it walks the folder, every time it does, still
+/// counts: the command's processes are stopped while the check walks. The same program run outside
+/// the sandbox, which the check does not stop, shows that the move hides the data from it.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn data_moved_out_of_the_checks_way_still_counts() {
+    require_sandbox();
+    let options = WorkspaceOptions { max_bytes: 20 << 20, ..WorkspaceOptions::default() };
+    let long = RunOptions { timeout: Duration::from_secs(30), ..RunOptions::default() };
+    let compiled = |here: &std::path::Path| {
+        std::fs::write(here.join("dodge.c"), DODGE).unwrap();
+        let cc = std::process::Command::new("cc").args(["-O2", "-o"]).arg(here.join("dodge")).arg(here.join("dodge.c")).output();
+        let cc = cc.expect("cc runs: the test needs a C compiler");
+        assert!(cc.status.success(), "cc: {}", String::from_utf8_lossy(&cc.stderr));
+    };
+
+    // Outside: while a command runs, the program writes 80 MB that no check sees.
+    let outside = workspaces().create(&options).unwrap();
+    compiled(outside.path());
+    let mut dodge = std::process::Command::new("./dodge")
+        .current_dir(outside.path())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the program starts");
+    let output = run(&outside, "sleep 10", &long).await;
+    let mut dodged = String::new();
+    dodge.wait().unwrap();
+    dodge.stdout.take().unwrap().read_to_string(&mut dodged).unwrap();
+    println!("outside: {:?}, {}", output.limit, dodged.trim());
+    assert_eq!(output.limit, None, "the check saw the data moved out of its way: {dodged}");
+    assert!(!dodged.contains("dodged 0 "), "{dodged}");
+    drop(outside);
+
+    // Inside: stopped while the check walks, it cannot move the data.
+    let inside = workspaces().create(&options).unwrap();
+    compiled(inside.path());
+    let output = run(&inside, "./dodge", &long).await;
+    println!("inside: {:?} after {:?}: {}", output.limit, output.duration, text(&output));
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{}", text(&output));
+}
+
 /// Empty files and short symlinks take no disk blocks but use an inode each: their number is
 /// capped like the folder's size.
 #[tokio::test(flavor = "multi_thread")]
@@ -706,13 +795,18 @@ async fn the_number_of_entries_is_capped() {
                    \x20   for i in range(1000): open(f'd{d}/{i}', 'w').close(); os.symlink('t', f'd{d}/l{i}')\n\"";
     let started = Instant::now();
     let output = run(&workspace, command, &quick()).await;
-    assert_eq!(output.limit, Some(LimitHit::WorkspaceEntries), "{output:?}");
-    assert!(!output.timed_out && started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
-    // Far under the size cap: the entries are what stopped it.
-    assert!(workspace.measure() < 100 << 20, "{} bytes", workspace.measure());
+    let took = started.elapsed();
+    // For the log: how far past the cap the command got (u64::MAX: more than twice the cap), and
+    // how long a walk of the folder takes here (the check after one waits twenty times as long).
+    let walk = Instant::now();
+    let bytes = workspace.measure();
+    let walk = walk.elapsed();
     let refused = workspace.write("more.txt", "x");
-    // For the log: how far past the cap the command got (u64::MAX: more than twice the cap).
-    println!("stopped after {:?}; then the file helper: {refused:?}", started.elapsed());
+    println!("stopped after {took:?} with {:?}; a walk took {walk:?}; then the file helper: {refused:?}", output.limit);
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceEntries), "{output:?}");
+    assert!(!output.timed_out && took < Duration::from_secs(10), "took {took:?}");
+    // Far under the size cap: the entries are what stopped it.
+    assert!(bytes < 100 << 20, "{bytes} bytes");
     assert!(matches!(refused, Err(stellarator_shell::Error::TooManyEntries { .. })));
     // A command may delete its way back under.
     let output = run(&workspace, "rm -rf d*; echo freed", &quick()).await;

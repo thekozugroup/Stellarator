@@ -382,6 +382,9 @@ mod imp {
         let device = meter.device();
         // The folder and what the command's processes hold open in it after deleting it.
         let usage = |tracker: &Tracker| {
+            // macOS: the command's processes are stopped while their folder is walked.
+            #[cfg(target_os = "macos")]
+            let _paused = tracker.pause();
             let mut usage = meter.try_measure()?;
             if let Some(device) = device {
                 usage.bytes = usage.bytes.saturating_add(tracker.held_bytes(device));

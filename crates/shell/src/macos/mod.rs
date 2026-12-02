@@ -588,6 +588,35 @@ impl Tracker {
         kill_until_quiet(Duration::ZERO, root_running.then_some(self.root), |pid| self.is_member(pid))
     }
 
+    /// Stops every process of the command (SIGSTOP) until the value returned is dropped, which
+    /// continues them: while the folder is measured. A process that runs during the walk could
+    /// otherwise move what the walk has not reached yet into a folder it has read, every time (it
+    /// can tell when a walk starts: the walk widens a folder its owner may not read, which a kqueue
+    /// on it reports), or change back a mode the walk widened.
+    pub(crate) fn pause(&self) -> Paused {
+        let mut stopped: Vec<libc::pid_t> = Vec::new();
+        // One found running may start another before it stops: until a look finds no new one.
+        for _ in 0..8 {
+            let found: Vec<libc::pid_t> = self.members().into_iter().filter(|pid| !stopped.contains(pid)).collect();
+            if found.is_empty() {
+                break;
+            }
+            for pid in found {
+                // SAFETY: a signal to one process, found to be the command's a moment ago.
+                unsafe { libc::kill(pid, libc::SIGSTOP) };
+                stopped.push(pid);
+            }
+        }
+        // The signal stops a process at its next return from the kernel: wait for that, briefly.
+        let deadline = Instant::now() + Duration::from_millis(20);
+        for pid in &stopped {
+            while !is_stopped_or_gone(*pid) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        }
+        Paused(stopped)
+    }
+
     /// Bytes on the file system `device` that the command's processes hold in files they deleted
     /// but keep open: no folder lists them, and the disk is not freed until they are closed.
     pub(crate) fn held_bytes(&self, device: u64) -> u64 {
@@ -634,6 +663,28 @@ impl Tracker {
         });
         over.then_some(LimitHit::Memory)
     }
+}
+
+/// The processes [`Tracker::pause`] stopped; continued (SIGCONT) when dropped.
+pub(crate) struct Paused(Vec<libc::pid_t>);
+
+impl Drop for Paused {
+    fn drop(&mut self) {
+        for pid in &self.0 {
+            // SAFETY: a signal to a process this stopped a moment ago; stopped, it cannot end
+            // unless killed, and its number is not given out again so soon.
+            unsafe { libc::kill(*pid, libc::SIGCONT) };
+        }
+    }
+}
+
+/// Whether `pid` is stopped, or no longer there.
+fn is_stopped_or_gone(pid: libc::pid_t) -> bool {
+    // SAFETY: a zeroed struct of plain numbers, filled by the kernel up to its size.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let filled = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
+    filled < size || info.pbi_status == libc::SSTOP || info.pbi_status == libc::SZOMB
 }
 
 /// `PROC_PIDFDVNODEINFO` of `<sys/proc_info.h>`: what an open file is.

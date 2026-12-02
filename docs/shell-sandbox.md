@@ -104,7 +104,7 @@ the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens o
 | Named POSIX semaphores, which every program of the user shares by name and which outlive the command | Landlock: `/dev/shm` is not writable | Seatbelt: refused. On macOS they are shared by every user, from one table of 10,000 for the machine | |
 | The user's names (login name, account name, full name) are not readable | `/etc/passwd`, `/etc/group` and the login records (`/run/utmp`) are not readable | the directory service is not reachable; `getlogin` (the login name, which the kernel keeps per session and `setsid` copies) is refused by number in the profile; the configuration daemon, whose store holds the name of the user at the console, is not reachable, with the network on too. **Not** the account name in the environments of the user's processes (`USER`, `LOGNAME`, `HOME=/Users/<name>`), which the kernel gives any command ([What is not enforced](#what-is-not-enforced)) | |
 | Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | **no**: the kernel's record of any process is readable by its number ([What is not enforced](#what-is-not-enforced)). The lists of all processes and of a process group are refused, and `ps` is set-user-ID and refused | |
-| No driver of the computer is reached | only `/dev/null`, `zero`, `full`, `random` and `urandom` open | Seatbelt: no IOKit client. Codex allows the power manager's, through which the computer can be put to sleep | |
+| No driver of the computer is reached | only `/dev/null`, `zero`, `full`, `random` and `urandom` open | Seatbelt: no IOKit client (Codex allows the power manager's, through which the computer can be put to sleep). Of the devices, the standard ones open, and `/dev/dtracehelper` and `/dev/autofs_nowait`, which system libraries open at start | |
 | The environment is the fixed list | yes | yes | |
 | Stellarator's environment, and other processes' environments and command lines, are not readable | yes: `/proc/<pid>/environ` is never readable; command lines only with `show_processes` | **no**: the kernel answers them for any process of the user, whatever the profile says ([What is not enforced](#what-is-not-enforced)) | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
@@ -133,11 +133,16 @@ These hold on every platform:
   running at once write together is bounded only by each sample's cap.
 - **How the folder is measured.** The check walks the folder by descriptor, at any depth, and
   counts a file with several names once. A folder the user may not read (`chmod 0300`,
-  `mkdir -m 0`) is given read access for the moment the check reads it, then its mode is put back;
-  on macOS a command that changes that folder's mode in the same moment can see its change undone
-  (on Linux its `chmod` waits for the check). A folder that cannot be read even so (on macOS, one
-  flagged immutable) counts as over the cap. A command that renames the folders above the one
-  being read while the check walks them can hide what is under them from that check.
+  `mkdir -m 0`) is given read access for the moment the check reads it, then its mode is put back
+  (on Linux a command's `chmod` waits for the check). A folder that cannot be read even so (on
+  macOS, one flagged immutable, or with an access list that refuses its listing) counts as over
+  the cap. A command that renames the folders above the one being read while the check walks them
+  can hide what is under them from that check, and it can tell when a check starts (the widened
+  mode, or on Linux inotify). On macOS the command's processes are stopped (SIGSTOP) while the
+  check walks, and continued after: none can move or change anything meanwhile. A process the scan
+  for them misses (below, "Finding a command's processes is a scan") is not stopped; a program
+  outside the sandbox that moved the data out of the walk's way at each check hid 80 MB from it
+  in the test.
 - **Files a command deleted but keeps open** still take disk space and no folder lists them. The
   check adds those its processes hold open (Linux: `/proc/<pid>/fd`; macOS: `proc_pidfdinfo`). It
   does not see a file held only by a memory map, a file passed through a Unix socket pair and not
@@ -282,9 +287,9 @@ macOS:
   and by regular expression refused other settings and left these two answered, with nothing in
   the system log. The profile's rule for `kern.proc.pid.` changes nothing either way and is kept,
   for a release that would honor it, where a program's questions about itself would otherwise
-  fail. The kernel itself refuses `KERN_PROCARGS2` for
-  another user's process, so what would close it is a user account of its own for commands (the
-  second mechanism under [Windows](#windows)), which needs an installation step. Until then, on
+  fail. The kernel itself refuses `KERN_PROCARGS2` for another user's process, so what would
+  close it is a user account of its own for commands (the second mechanism under
+  [Windows](#windows)), which needs an installation step. Until then, on
   macOS: start Stellarator without tokens in its environment (enter the Hugging Face token in the
   settings), and know that the command lines and environments of the user's other programs are
   readable. Refused: the list of all processes (`kern.proc.all`), the list of a process group
@@ -338,7 +343,7 @@ that take microseconds on small files.
 | --- | --- | --- |
 | One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 80 ms on `macos-26-intel` (the medians of CI runs: 30, 41, 45 and 59 ms in November 2026; 51 to 78 ms in December), most of it `sandbox-exec` reading the profile |
 | Held per running command | one thread (256 KiB stack), three descriptors | one thread, two descriptors |
-| While it runs | the supervisor answers `chmod`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, and one pass over the process list |
+| While it runs | the supervisor answers `chmod`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, while the command's processes are stopped (two more passes over the process list), and one pass over the process list |
 | When it ends | the kernel reports the last process gone | three passes over the process list that find none of its processes, 2 ms apart. When a workspace is created or deleted: passes for its folder's processes until none has been seen for 100 ms |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
