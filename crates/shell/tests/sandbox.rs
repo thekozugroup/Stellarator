@@ -110,6 +110,41 @@ async fn the_environment_is_a_fixed_list() {
     }
 }
 
+/// A command line, or an environment value, longer than the kernel starts a program with (Linux:
+/// 128 KiB each; macOS: 1 MiB in all) is the command's own failure, reported as bash reports a
+/// program it could not start for that: exit 126 and "Argument list too long". Before, it was a
+/// sandbox that could not be set up ("starting a session failed"), which fails a whole sample.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_too_long_to_start_fails_as_its_own() {
+    require_sandbox();
+    let workspace = workspace();
+    let too_long = if cfg!(target_os = "macos") { 1_100_000 } else { 140_000 };
+    let fits = if cfg!(target_os = "macos") { 500_000 } else { 120_000 };
+    let refused = |output: &stellarator_shell::Output| {
+        output.exit_code == Some(126) && output.stdout.text.is_empty() && output.stderr.text.ends_with(": Argument list too long\n")
+    };
+    let output = run(&workspace, &format!("echo {}", "x".repeat(too_long)), &quick()).await;
+    assert!(refused(&output), "{output:?}");
+    let options = RunOptions { env: vec![("BIG".into(), "y".repeat(too_long))], ..quick() };
+    let output = run(&workspace, "echo ${#BIG}", &options).await;
+    assert!(refused(&output), "{output:?}");
+    // Under it, both run.
+    let output = run(&workspace, &format!("echo {} | wc -c", "x".repeat(fits)), &quick()).await;
+    assert_eq!(output.stdout.text.trim(), (fits + 1).to_string(), "{}", text(&output));
+    let options = RunOptions { env: vec![("BIG".into(), "y".repeat(fits))], ..quick() };
+    let output = run(&workspace, "echo ${#BIG}", &options).await;
+    assert_eq!(output.stdout.text.trim(), fits.to_string(), "{}", text(&output));
+
+    // A NUL in a value is the value's fault, not the name's.
+    let options = RunOptions { env: vec![("GOOD_NAME".into(), "a\0b".into())], ..quick() };
+    match workspace.run("true", &options).await {
+        Err(stellarator_shell::Error::InvalidOption(message)) => {
+            assert_eq!(message, "the value of the environment variable \"GOOD_NAME\" has a NUL character");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_cannot_read_outside_its_workspace() {
     require_sandbox();
@@ -210,6 +245,53 @@ async fn a_command_cannot_read_outside_its_workspace() {
             }
         }
     }
+}
+
+/// Settings files that can name the organization's computers and network or hold credentials are
+/// not readable: the package tools' (`pip.conf`, `npmrc`, with registry tokens), Kerberos's and
+/// ssh's always; the list of names (`/etc/hosts`) and the resolver's settings (`/etc/resolv.conf`,
+/// with the search domain) with the network off, when nothing can be looked up. Each is tried
+/// where this machine has it. The common tools still start.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_that_name_the_network_or_hold_credentials_are_not_readable() {
+    require_sandbox();
+    let workspace = workspace();
+    let always = ["/etc/pip.conf", "/etc/npmrc", "/etc/krb5.conf", "/etc/ssh/ssh_config", "/etc/ssh/ssh_config.d"];
+    let without_network = ["/etc/hosts", "/etc/resolv.conf"];
+    for (name, options) in variants() {
+        for network in [false, true] {
+            let options = RunOptions { network, ..options.clone() };
+            let tried = always.iter().chain(if network { &[][..] } else { &without_network[..] });
+            for path in tried {
+                let Ok(meta) = std::fs::metadata(path) else { continue };
+                let command = if meta.is_dir() { format!("ls {path}") } else { format!("cat {path}") };
+                let output = run(&workspace, &command, &options).await;
+                assert!(
+                    output.stdout.text.is_empty() && output.stderr.text.contains("Permission denied"),
+                    "{name}, network {network}: {path}: {}",
+                    text(&output)
+                );
+            }
+        }
+        // With the network on, names are looked up as before.
+        if std::path::Path::new("/usr/bin/getent").exists() {
+            let output = run(&workspace, "getent hosts localhost", &RunOptions { network: true, ..options.clone() }).await;
+            assert!(output.stdout.text.contains("localhost"), "{name}: {}", text(&output));
+        }
+    }
+
+    // With the network off, the common tools start.
+    let mut command = "python3 -c 'print(6 * 7)' && git --version && curl --version | head -n 1 && pip --version".to_string();
+    let node = ["/usr/bin/node", "/usr/local/bin/node"].into_iter().filter_map(|n| std::fs::canonicalize(n).ok()).find(|n| n.starts_with("/usr"));
+    if let Some(node) = &node {
+        command.push_str(&format!(" && {} -e 'console.log(\"node\", 6 * 7)'", node.display()));
+    }
+    let output = run(&workspace, &command, &quick()).await;
+    assert_eq!(output.exit_code, Some(0), "{}", text(&output));
+    let out = &output.stdout.text;
+    assert!(out.starts_with("42\ngit version") && out.contains("curl ") && out.contains("pip "), "{}", text(&output));
+    assert!(node.is_none() || out.ends_with("node 42\n"), "{}", text(&output));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -848,6 +930,127 @@ async fn moving_folders_during_the_check_hides_nothing() {
     let output = run(&workspace, "./dodge", &quick()).await;
     assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
     assert!(!output.stdout.text.contains("finished"), "{output:?}");
+}
+
+/// Stellarator run as root without the capabilities that pass a folder's mode (CAP_DAC_OVERRIDE,
+/// CAP_DAC_READ_SEARCH: `docker run --user 0 --cap-drop ALL`, a service with an empty capability
+/// set) measures and deletes folders without permissions as any user does, by widening them as
+/// their owner. Before, the walk took root for able to read anything: a mode-0 folder counted as
+/// unreadable (the command was stopped for the size, wrongly) and the folder could not be deleted.
+/// Root only: a helper process is started without the two capabilities; elsewhere it says it
+/// skipped.
+#[cfg(target_os = "linux")]
+#[test]
+fn root_without_its_capabilities_measures_and_deletes() {
+    require_sandbox();
+    if !unsafe_is_root() {
+        println!("SKIPPED root_without_its_capabilities_measures_and_deletes: needs root");
+        return;
+    }
+    use std::os::unix::process::CommandExt as _;
+    let own = common::OwnBase::new("capless");
+    let mut helper = std::process::Command::new(std::env::current_exe().unwrap());
+    helper.args(["--exact", "capless_helper", "--ignored", "--nocapture", "--test-threads=1"]).env("STELLARATOR_SHELL_TEST_CAPLESS", &own.0);
+    // SAFETY: prctl only, between fork and exec. Out of the bounding set, root's program does not
+    // get them at exec.
+    unsafe {
+        helper.pre_exec(|| {
+            for capability in [1 as libc::c_ulong, 2] {
+                if libc::prctl(libc::PR_CAPBSET_DROP, capability, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    let output = helper.output().expect("the helper runs");
+    let out = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(output.status.success() && out.contains("HELPER DONE"), "{out}");
+}
+
+/// For `root_without_its_capabilities_measures_and_deletes`. Does nothing unless that test runs it.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "run by root_without_its_capabilities_measures_and_deletes"]
+fn capless_helper() {
+    let Some(base) = std::env::var_os("STELLARATOR_SHELL_TEST_CAPLESS") else { return };
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let effective = status.lines().find_map(|l| l.strip_prefix("CapEff:")).map(|v| u64::from_str_radix(v.trim(), 16).unwrap()).unwrap();
+    assert_eq!(effective & 0b110, 0, "CAP_DAC_OVERRIDE and CAP_DAC_READ_SEARCH are still there");
+    require_sandbox();
+    let workspaces = stellarator_shell::Workspaces::open(&base).unwrap();
+    let options = WorkspaceOptions { max_bytes: 20_000_000, ..WorkspaceOptions::default() };
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+
+    // Little in folders without permissions: not over, and the modes stay.
+    let workspace = workspaces.create(&options).unwrap();
+    let command = "mkdir -m 0 empty && mkdir -m 0300 small && echo x > small/f && mkdir -p a/b && echo hello > a/b/f && \
+                   chmod 0 a && sleep 1.5 && echo finished";
+    let output = runtime.block_on(run(&workspace, command, &quick()));
+    assert_eq!((output.stdout.text.as_str(), output.limit), ("finished\n", None), "{}", text(&output));
+    assert_ne!(workspace.measure(), u64::MAX);
+    assert_eq!((common::mode(&workspace.path().join("empty")), common::mode(&workspace.path().join("small"))), (0, 0o300));
+    let root = workspace.path().parent().unwrap().to_path_buf();
+    workspace.close().expect("the folder is deleted");
+    assert!(!root.exists());
+
+    // Much in one: counted, and the command stopped.
+    let workspace = workspaces.create(&options).unwrap();
+    let command = "mkdir hid && chmod 0300 hid && for i in 1 2 3 4 5; do head -c 10000000 /dev/zero > hid/f$i; sleep 0.3; done; \
+                   sleep 3; echo finished";
+    let output = runtime.block_on(run(&workspace, command, &quick()));
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{}", text(&output));
+    assert!(workspace.measure() >= 20_000_000 && workspace.measure() != u64::MAX, "{}", workspace.measure());
+    workspace.close().expect("the folder is deleted");
+    println!("HELPER DONE");
+}
+
+/// `python3 first_thread_ends.py <what>`: a second thread does `what` while the first thread ends
+/// with the bare `exit` call. The process then shows as a zombie in `/proc`, with no open files
+/// there, but runs on. `beat`: writes the time to `alive` every 50 ms. `hold`: writes 60 MB into
+/// files it deletes and keeps open.
+#[cfg(target_os = "linux")]
+const FIRST_THREAD_ENDS: &str = "import ctypes, os, platform, sys, threading, time
+def beat():
+    while True:
+        with open('alive', 'w') as f:
+            f.write(str(time.time()))
+        time.sleep(0.05)
+held = []
+def hold():
+    for i in range(6):
+        f = open(f'held{i}', 'wb')
+        os.unlink(f'held{i}')
+        f.write(b'x' * 10_000_000)
+        f.flush()
+        held.append(f)
+        time.sleep(0.2)
+    time.sleep(30)
+threading.Thread(target=beat if sys.argv[1] == 'beat' else hold).start()
+time.sleep(0.2)
+ctypes.CDLL(None).syscall(60 if platform.machine() == 'x86_64' else 93, 0)
+";
+
+/// A process whose first thread ended while another runs still counts as the command's: it is
+/// killed when the command ends, and the files it keeps open count toward the folder's size. In
+/// `/proc` such a process shows as a zombie, which the kill and the count used to pass over.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_whose_first_thread_ended_is_still_the_commands() {
+    require_sandbox();
+    let workspace = workspaces().create(&WorkspaceOptions { max_bytes: 20_000_000, ..WorkspaceOptions::default() }).unwrap();
+    std::fs::write(workspace.path().join("first_thread_ends.py"), FIRST_THREAD_ENDS).unwrap();
+    let output = run(&workspace, "python3 first_thread_ends.py beat & sleep 0.6; echo done", &quick()).await;
+    assert_eq!(output.stdout.text, "done\n", "{}", text(&output));
+    let alive = workspace.path().join("alive");
+    let before = std::fs::read_to_string(&alive).expect("the thread ran");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(std::fs::read_to_string(&alive).unwrap(), before, "the process outlived its command");
+
+    let started = Instant::now();
+    let output = run(&workspace, "python3 first_thread_ends.py hold", &quick()).await;
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
+    assert!(started.elapsed() < Duration::from_secs(10), "{output:?}");
 }
 
 /// Empty files and short symlinks take no disk blocks but use an inode each: their number is

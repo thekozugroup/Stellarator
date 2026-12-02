@@ -198,7 +198,32 @@ fn names(dir: RawFd) -> io::Result<Vec<CString>> {
     result.map(|()| found)
 }
 
-fn is_root() -> bool {
+/// Whether this thread reads (and with `Delete`, changes) a folder whatever its mode. On Linux
+/// that is the capabilities, not the user: root without CAP_DAC_OVERRIDE and CAP_DAC_READ_SEARCH
+/// (a container started with `--cap-drop ALL`, a service with an empty capability set) is held to
+/// the mode like anyone, and widens it as the folder's owner.
+#[cfg(target_os = "linux")]
+fn passes_modes(need: Need) -> bool {
+    const DAC_OVERRIDE: u32 = 1 << 1;
+    const DAC_READ_SEARCH: u32 = 1 << 2;
+    // _LINUX_CAPABILITY_VERSION_3, this thread; two sets of three words (effective, permitted,
+    // inheritable), the first for capabilities 0 to 31.
+    let mut header: [u32; 2] = [0x2008_0522, 0];
+    let mut data = [0u32; 6];
+    // SAFETY: capget fills the two structs the header's version names.
+    if unsafe { libc::syscall(libc::SYS_capget, header.as_mut_ptr(), data.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    let effective = data[0];
+    match need {
+        Need::Read => effective & (DAC_OVERRIDE | DAC_READ_SEARCH) != 0,
+        Need::Delete => effective & DAC_OVERRIDE != 0,
+    }
+}
+
+/// macOS has no capabilities: root reads and changes whatever the mode.
+#[cfg(target_os = "macos")]
+fn passes_modes(_need: Need) -> bool {
     // SAFETY: geteuid cannot fail.
     unsafe { libc::geteuid() == 0 }
 }
@@ -224,8 +249,8 @@ fn enter(dir: RawFd, name: &CStr, need: Need) -> io::Result<Option<Entered>> {
             if need == Need::Delete {
                 clear_dir_flags(fd.as_raw_fd(), &node);
             }
-            // Root reads and deletes whatever the mode.
-            let widened_from = if node.mode & bits != bits && !is_root() {
+            // Root, with its capabilities, reads and deletes whatever the mode.
+            let widened_from = if node.mode & bits != bits && !passes_modes(need) {
                 chmod_fd(fd.as_raw_fd(), node.mode | bits)?;
                 Some(node.mode & 0o7777)
             } else {
@@ -233,7 +258,7 @@ fn enter(dir: RawFd, name: &CStr, need: Need) -> io::Result<Option<Entered>> {
             };
             Ok(Some(Entered { fd, node, widened_from }))
         }
-        Err(e) if errno_is(&e, &[libc::EACCES]) && !is_root() => enter_locked(dir, name, need),
+        Err(e) if errno_is(&e, &[libc::EACCES]) => enter_locked(dir, name, need),
         Err(e) if replaced(&e) => Ok(None),
         Err(e) => Err(e),
     }

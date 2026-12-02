@@ -117,6 +117,59 @@ fn workspaces_made_at_once_are_distinct() {
     assert_eq!(slots, (1..=16).collect::<Vec<u32>>());
 }
 
+/// A template that is a checkout can be copied without its version control: `.git`, `.hg` and
+/// `.svn` at any depth, as folders or files, are neither copied nor counted toward the caps.
+#[test]
+fn a_templates_version_control_can_be_left_out() {
+    let own = OwnBase::new("template-vcs");
+    let template = own.0.with_extension("src");
+    let _ = std::fs::remove_dir_all(&template);
+    for folder in [".git/objects", "src", "vendor/lib/.hg", "vendor/lib/src", "old/.svn"] {
+        std::fs::create_dir_all(template.join(folder)).unwrap();
+    }
+    std::fs::write(template.join(".git/config"), "[remote \"origin\"]\n\turl = https://token@example.com/alice/secret.git\n").unwrap();
+    // More than the caps below, in the history only.
+    std::fs::write(template.join(".git/objects/pack"), vec![0u8; 300_000]).unwrap();
+    for i in 0..60 {
+        std::fs::write(template.join(format!(".git/objects/{i}")), "").unwrap();
+    }
+    std::fs::write(template.join("src/.git"), "gitdir: /home/alice/repo/.git/modules/src\n").unwrap();
+    std::fs::write(template.join("sub.git"), "kept").unwrap();
+    std::fs::write(template.join(".gitignore"), "target\n").unwrap();
+    std::fs::write(template.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+
+    let workspaces = Workspaces::open(&own.0).unwrap();
+    let options = WorkspaceOptions {
+        template: Some(template.clone()),
+        leave_out_version_control: true,
+        max_bytes: 100_000,
+        max_entries: 40,
+        ..WorkspaceOptions::default()
+    };
+    let workspace = workspaces.create(&options).unwrap();
+    let mut left = Vec::new();
+    let mut folders = vec![workspace.path().to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            left.push(entry.path().strip_prefix(workspace.path()).unwrap().display().to_string().replace('\\', "/"));
+            if entry.file_type().unwrap().is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    left.sort();
+    assert_eq!(left, [".gitignore", "old", "src", "src/lib.rs", "sub.git", "vendor", "vendor/lib", "vendor/lib/src"]);
+    assert!(workspace.measure() < 100_000);
+    drop(workspace);
+
+    // Whole, the same template is over both caps.
+    let whole = WorkspaceOptions { leave_out_version_control: false, ..options.clone() };
+    assert!(matches!(workspaces.create(&whole), Err(Error::Template(_))));
+    let whole = WorkspaceOptions { leave_out_version_control: false, max_bytes: 1 << 30, ..options };
+    assert!(matches!(workspaces.create(&whole), Err(Error::Template(_))));
+    let _ = std::fs::remove_dir_all(&template);
+}
+
 #[test]
 fn a_workspace_can_start_from_a_template() {
     let own = OwnBase::new("template");

@@ -85,4 +85,4 @@ pub use error::Error;
 pub use files::{DirEntry, EntryKind, FileLimits, Listing};
 pub use run::{Captured, LimitHit, Limits, Output, RunOptions};
 pub use support::{support, Enforced, Mechanism, Support};
-pub use workspace::{Workspace, WorkspaceOptions, Workspaces};
+pub use workspace::{Workspace, WorkspaceOptions, Workspaces, VERSION_CONTROL};

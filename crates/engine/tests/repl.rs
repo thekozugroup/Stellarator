@@ -767,6 +767,28 @@ async fn a_sample_refuses_what_its_run_turned_off_whatever_the_script_sends() {
     assert_eq!(std::fs::read_to_string(folder.join("a.txt")).unwrap(), "text");
 }
 
+/// A command line, or a value given to `.env()`, longer than the kernel starts a program with
+/// (128 KiB on Linux, 1 MiB in all on macOS) is the command's own failure: `$` throws a ShellError
+/// the script can catch (exit code 126, bash's message), and the sample goes on. Before, it was a
+/// sandbox that could not be set up, which failed the whole sample.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_too_long_to_start_throws_in_the_script() {
+    if !shell_or_skip("a_command_too_long_to_start_throws_in_the_script") {
+        return;
+    }
+    let run = direct_run(json!({"format": "repl"})).await;
+    let sample = run.start_sample().await.unwrap();
+    let size = if cfg!(target_os = "macos") { 1_100_000 } else { 140_000 };
+    let code = format!(
+        "const big = 'x'.repeat({size});\nconst caught = [];\n\
+         try {{ await $`echo ${{big}}` }} catch (e) {{ caught.push([e.name, e.exitCode, e.stderr.trim().endsWith('Argument list too long')]) }}\n\
+         try {{ await $`echo ok`.env({{ BIG: big }}) }} catch (e) {{ caught.push([e.name, e.exitCode]) }}\n\
+         caught.push((await $`echo after`.text()).trim());\ncaught"
+    );
+    let e = direct_script(&sample, &code).await;
+    assert_eq!(result_of(&e), json!([["ShellError", 126, true], ["ShellError", 126], "after"]), "{e:?}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_templates_version_control_folders_stay_out_unless_the_run_keeps_them() {
     let template = project();

@@ -18,7 +18,7 @@
 //! as `read` gave it.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -52,7 +52,7 @@ pub const SHELL_WAYS_OUT: &str = "Turn the shell off (the file helpers and MCP t
      Linux 6.2 or later, or in the Docker image on such a host.";
 
 /// The version-control folders a template's copy leaves out unless the run sets `template_vcs`.
-pub const VCS_FOLDERS: [&str; 3] = [".git", ".hg", ".svn"];
+pub const VCS_FOLDERS: [&str; 3] = stellarator_shell::VERSION_CONTROL;
 
 /// `<lead>: <reason>. <the ways out>`: the reason as one sentence, with its final period.
 pub fn no_sandbox_message(lead: &str, reason: Option<&str>) -> String {
@@ -592,7 +592,7 @@ impl ReplRun {
             return Err(stellarator_core::config::SHELL_NETWORK_BLOCKED.to_string());
         }
         let needs_workspace = setup.shell || setup.read || setup.write || setup.edit;
-        let (shell, check_template) = (setup.shell, template.clone());
+        let (shell, check_template, leave_out_vcs) = (setup.shell, template.clone(), !options.template_vcs);
         let opened = tokio::task::spawn_blocking(move || -> Result<(Option<Workspaces>, Scrub), String> {
             if shell {
                 let support = stellarator_shell::support();
@@ -607,7 +607,8 @@ impl ReplRun {
             let workspaces = Workspaces::open_default().map_err(|e| e.to_string())?;
             if check_template.is_some() {
                 // One copy now: a template that is gone or too large stops the run, not every sample.
-                let options = WorkspaceOptions { template: check_template, ..WorkspaceOptions::default() };
+                let options =
+                    WorkspaceOptions { template: check_template, leave_out_version_control: leave_out_vcs, ..WorkspaceOptions::default() };
                 workspaces.create(&options).map_err(|e| e.to_string())?;
             }
             Ok((Some(workspaces), scrub))
@@ -636,17 +637,9 @@ impl ReplRun {
             Some(workspaces) => {
                 let (workspaces, template, keep_vcs) = (workspaces.clone(), self.template.clone(), self.template_vcs);
                 let made = tokio::task::spawn_blocking(move || -> Result<Workspace, String> {
-                    let copied = template.is_some();
-                    let workspace = workspaces
-                        .create(&WorkspaceOptions { template, ..WorkspaceOptions::default() })
-                        .map_err(|e| format!("The sample's workspace could not be made: {e}"))?;
-                    if copied && !keep_vcs {
-                        // Dropping the workspace on an error deletes it.
-                        leave_out_vcs(workspace.path()).map_err(|e| format!("The sample's workspace could not be made: {e}"))?;
-                        // The size and entries the caps count, without them.
-                        let _ = workspace.measure();
-                    }
-                    Ok(workspace)
+                    // The copy leaves the version control out: never copied, never counted.
+                    let options = WorkspaceOptions { template, leave_out_version_control: !keep_vcs, ..WorkspaceOptions::default() };
+                    workspaces.create(&options).map_err(|e| format!("The sample's workspace could not be made: {e}"))
                 })
                 .await
                 .map_err(|e| format!("The sample's workspace could not be made: {e}."))??;
@@ -665,27 +658,6 @@ impl ReplRun {
             files: Arc::new(Mutex::new(())),
         })
     }
-}
-
-/// Deletes the version-control folders ([`VCS_FOLDERS`]) at every depth of `root`, without
-/// following links. A `.git` that is a file (a worktree's or a submodule's pointer) goes too.
-fn leave_out_vcs(root: &Path) -> Result<(), String> {
-    let mut folders = vec![root.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        let entries = std::fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| format!("{}: {e}", folder.display()))?;
-            let kind = entry.file_type().map_err(|e| format!("{}: {e}", entry.path().display()))?;
-            let path = entry.path();
-            if VCS_FOLDERS.iter().any(|name| entry.file_name() == *name) {
-                let removed = if kind.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-                removed.map_err(|e| format!("the template's {} could not be left out: {e}", path.display()))?;
-            } else if kind.is_dir() {
-                folders.push(path);
-            }
-        }
-    }
-    Ok(())
 }
 
 /// A stream of a command as a script gets it: all of it, or its beginning and its end around a
@@ -994,37 +966,5 @@ mod tests {
     fn file_errors_read_without_the_systems_number() {
         let missing = ShellError::NoMatch { path: "a.txt".into() };
         assert_eq!(file_error(missing), HostError::Thrown("The text to replace was not found in a.txt".into()));
-    }
-
-    #[test]
-    fn version_control_folders_are_left_out_at_every_depth() {
-        let dir = tempfile_dir();
-        for path in [".git/objects", "src", "vendor/lib/.hg", "vendor/lib/src", "old/.svn"] {
-            std::fs::create_dir_all(dir.join(path)).unwrap();
-        }
-        std::fs::write(dir.join(".git/config"), "[remote \"origin\"]\n").unwrap();
-        std::fs::write(dir.join("sub.git"), "kept").unwrap();
-        std::fs::write(dir.join("src/.git"), "gitdir: /home/alice/repo/.git/modules/src\n").unwrap();
-        std::fs::write(dir.join(".gitignore"), "target\n").unwrap();
-        leave_out_vcs(&dir).unwrap();
-        let mut left: Vec<String> = Vec::new();
-        let mut stack = vec![dir.clone()];
-        while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).unwrap().flatten() {
-                left.push(e.path().strip_prefix(&dir).unwrap().display().to_string().replace('\\', "/"));
-                if e.file_type().unwrap().is_dir() {
-                    stack.push(e.path());
-                }
-            }
-        }
-        left.sort();
-        assert_eq!(left, [".gitignore", "old", "src", "sub.git", "vendor", "vendor/lib", "vendor/lib/src"]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    fn tempfile_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("stellarator-repl-test-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
     }
 }

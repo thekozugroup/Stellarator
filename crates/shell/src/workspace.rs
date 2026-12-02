@@ -37,6 +37,12 @@ pub struct WorkspaceOptions {
     /// A folder to copy into the workspace, or `None` to start empty. Symlinks are copied as
     /// symlinks; devices, sockets and pipes are left out.
     pub template: Option<PathBuf>,
+    /// Leave the template's version control out of the copy: every entry named `.git`, `.hg` or
+    /// `.svn`, at any depth, folder or file (a worktree's or a submodule's `.git` file). They hold
+    /// the history, its authors' names and addresses, the remotes' addresses (a token in one
+    /// included) and the path the template was cloned from. What is left out is neither copied
+    /// nor counted toward the caps. Off by default: the copy is the template's, whole.
+    pub leave_out_version_control: bool,
     /// The size cap, in bytes, of the sample's folder (workspace, home and tmp together). A
     /// template over it is refused, the file helpers refuse to write past it, and a command that
     /// grows the folder past it is stopped at the next check (twice a second). Files a command
@@ -54,7 +60,7 @@ pub struct WorkspaceOptions {
 
 impl Default for WorkspaceOptions {
     fn default() -> Self {
-        Self { template: None, max_bytes: 1 << 30, max_entries: 200_000, files: FileLimits::default() }
+        Self { template: None, leave_out_version_control: false, max_bytes: 1 << 30, max_entries: 200_000, files: FileLimits::default() }
     }
 }
 
@@ -240,7 +246,7 @@ impl Workspaces {
             };
             if let Some(template) = &template {
                 // Dropping `workspace` on an error deletes what was copied.
-                copy_tree(template, &workspace.dir, options.max_bytes, options.max_entries)?;
+                copy_tree(template, &workspace.dir, options)?;
             }
             workspace.measure();
             return Ok(workspace);
@@ -639,8 +645,12 @@ pub(crate) fn remove_tree(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The names [`WorkspaceOptions::leave_out_version_control`] leaves out.
+pub const VERSION_CONTROL: [&str; 3] = [".git", ".hg", ".svn"];
+
 /// Copies the template into an empty workspace, refusing one over `max_bytes` or `max_entries`.
-fn copy_tree(from: &Path, to: &Path, max_bytes: u64, max_entries: u64) -> Result<(), Error> {
+fn copy_tree(from: &Path, to: &Path, options: &WorkspaceOptions) -> Result<(), Error> {
+    let (max_bytes, max_entries) = (options.max_bytes, options.max_entries);
     let too_large = || Error::Template(format!("{} is larger than the workspace's {max_bytes} bytes", from.display()));
     let failed = |path: &Path, e: std::io::Error| Error::Template(format!("{}: {e}", path.display()));
     let mut bytes = 0u64;
@@ -649,6 +659,9 @@ fn copy_tree(from: &Path, to: &Path, max_bytes: u64, max_entries: u64) -> Result
     while let Some((source_dir, target_dir)) = pending.pop() {
         for entry in fs::read_dir(&source_dir).map_err(|e| failed(&source_dir, e))? {
             let entry = entry.map_err(|e| failed(&source_dir, e))?;
+            if options.leave_out_version_control && VERSION_CONTROL.iter().any(|name| entry.file_name() == *name) {
+                continue;
+            }
             let source = entry.path();
             let target = target_dir.join(entry.file_name());
             let meta = source.symlink_metadata().map_err(|e| failed(&source, e))?;

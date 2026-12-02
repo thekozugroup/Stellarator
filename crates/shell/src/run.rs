@@ -322,8 +322,11 @@ pub(crate) fn environment(
         ("TZ".into(), "UTC".into()),
     ];
     for (name, value) in extra {
-        if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
+        if name.is_empty() || name.contains(['=', '\0']) {
             return Err(Error::InvalidOption(format!("{name:?} is not a usable environment variable")));
+        }
+        if value.contains('\0') {
+            return Err(Error::InvalidOption(format!("the value of the environment variable {name:?} has a NUL character")));
         }
         if fixed.iter().any(|(fixed, _)| fixed == name) {
             continue;
@@ -518,7 +521,15 @@ mod imp {
         };
         let mut child = match spawned {
             Ok(child) => child,
-            Err(error) => return Err(prepared.spawn_failed(error)),
+            Err(error) => {
+                let too_long = error.raw_os_error() == Some(libc::E2BIG);
+                return match prepared.spawn_failed(error) {
+                    // The sandbox was in place and the shell could not start: the command's own
+                    // failure, as a shell that runs it reports it.
+                    Error::Io { .. } if too_long => Ok(too_long_output(started)),
+                    failed => Err(failed),
+                };
+            }
         };
         let pid = child.id().unwrap_or(0);
         let tracker = match prepared.started(pid, &workspace.root) {
@@ -608,6 +619,27 @@ mod imp {
             duration: started.elapsed(),
             all_processes_ended,
         })
+    }
+
+    /// A command line, or one environment value, too long for the kernel to start the shell with
+    /// (Linux: 128 KiB each; every argument and value together, a quarter of the stack limit;
+    /// macOS: 1 MiB together). Reported as bash reports a program it could not start for that.
+    fn too_long_output(started: Instant) -> Output {
+        let shell = crate::unix::shell();
+        let name = shell.file_name().map_or_else(|| "bash".into(), |n| n.to_string_lossy());
+        let message = format!("{name}: {}: Argument list too long\n", shell.display());
+        let mut stderr = Capture::new(message.len());
+        stderr.push(message.as_bytes());
+        Output {
+            stdout: Captured::default(),
+            stderr: stderr.finish(),
+            exit_code: Some(126),
+            signal: None,
+            timed_out: false,
+            limit: None,
+            duration: started.elapsed(),
+            all_processes_ended: true,
+        }
     }
 
     /// What [`run_blocking`] returns.

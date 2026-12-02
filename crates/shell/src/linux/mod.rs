@@ -149,12 +149,14 @@ const READ_EXEC: &[&str] = &[
 
 /// Files and folders a command may read. `/etc` is a list, not the folder: `passwd`, `group`,
 /// `hostname` and `machine-id` would put the user's name and the computer's identity into the
-/// command's output (`ls -l` then shows owners as numbers).
+/// command's output (`ls -l` then shows owners as numbers). Left out as well, as they can hold the
+/// organization's names and credentials: the package tools' settings (`pip.conf`, `npmrc`, which
+/// hold registry tokens), Kerberos's and ssh's; a caller who wants them adds them to `read_paths`.
 const READ: &[&str] = &[
     // The loader and the C library.
     "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld.so.preload",
     "/etc/ld-musl-x86_64.path", "/etc/ld-musl-aarch64.path",
-    "/etc/nsswitch.conf", "/etc/gai.conf", "/etc/host.conf", "/etc/hosts", "/etc/resolv.conf",
+    "/etc/nsswitch.conf", "/etc/gai.conf", "/etc/host.conf",
     "/etc/protocols", "/etc/services", "/etc/netconfig",
     "/etc/localtime", "/etc/timezone", "/etc/locale.alias", "/etc/locale.conf", "/etc/default/locale",
     // Which program a name stands for (java, python, editor).
@@ -172,8 +174,7 @@ const READ: &[&str] = &[
     "/etc/redhat-release", "/etc/fedora-release", "/etc/arch-release",
     // System-wide settings of common tools.
     "/etc/gitconfig", "/etc/gitattributes", "/etc/mime.types", "/etc/mailcap", "/etc/magic", "/etc/terminfo",
-    "/etc/inputrc", "/etc/shells", "/etc/pip.conf", "/etc/npmrc", "/etc/python3", "/etc/java", "/etc/maven",
-    "/etc/fonts", "/etc/perl", "/etc/krb5.conf", "/etc/xdg", "/etc/ssh/ssh_config", "/etc/ssh/ssh_config.d",
+    "/etc/inputrc", "/etc/shells", "/etc/python3", "/etc/java", "/etc/maven", "/etc/fonts", "/etc/perl", "/etc/xdg",
     // The processors and the memory, as numbers.
     "/proc/cpuinfo", "/proc/meminfo", "/proc/stat", "/proc/uptime", "/proc/loadavg", "/proc/version",
     "/proc/filesystems", "/sys/devices/system/cpu", "/sys/devices/system/node", "/sys/kernel/mm/transparent_hugepage",
@@ -190,6 +191,12 @@ const READ: &[&str] = &[
     "/proc/sys/fs/inotify/max_user_watches", "/proc/sys/fs/inotify/max_user_instances", "/proc/sys/net/core/somaxconn",
     "/proc/sys/net/ipv4/ip_local_port_range", "/proc/sys/crypto/fips_enabled",
 ];
+
+/// Read with the network on only, as name lookups need them: the computer's list of names
+/// (`/etc/hosts`, which can name the other computers of the network and the computer's own full
+/// name) and the resolver's settings (`/etc/resolv.conf`, with the network's search domain). With
+/// the network off nothing can be looked up, and they are left out.
+const READ_NETWORK: &[&str] = &["/etc/hosts", "/etc/resolv.conf"];
 
 /// Device files a command may read and write.
 const DEVICES: &[&str] = &["/dev/null", "/dev/full", "/dev/random", "/dev/urandom"];
@@ -231,6 +238,11 @@ fn ruleset(abi: u32, spec: &Spec<'_>) -> io::Result<landlock::Ruleset> {
     }
     for path in READ {
         ruleset.allow(Path::new(path), landlock::READ)?;
+    }
+    if spec.options.network {
+        for path in READ_NETWORK {
+            ruleset.allow(Path::new(path), landlock::READ)?;
+        }
     }
     if spec.options.show_processes {
         ruleset.allow(Path::new("/proc"), landlock::READ)?;
@@ -352,9 +364,13 @@ impl ChildSetup {
     }
 }
 
+/// The byte that goes with the listener: no step's number, so that a failure after it (the
+/// shell could not be started) is not taken for a step's.
+const LISTENER_SENT: u8 = 0xff;
+
 /// Sends `descriptor` over a Unix socket (`SCM_RIGHTS`).
 unsafe fn send_descriptor(socket: RawFd, descriptor: RawFd) -> Result<(), i32> {
-    let mut byte = 0u8;
+    let mut byte = LISTENER_SENT;
     let mut data = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
     // Room for one descriptor, aligned as a control message header.
     let mut control = [0u64; 4];
@@ -466,14 +482,25 @@ impl Prepared {
     }
 
     /// Why the child did not start: the step of the sandbox setup that failed, if it was one.
+    /// The child writes the listener's byte ([`LISTENER_SENT`]) once that is sent, and a step's
+    /// number when a step fails; the last byte says which. Neither, or the listener's byte last:
+    /// the setup was done and the shell itself did not start (a command line too long, say).
     pub(crate) fn spawn_failed(self, error: io::Error) -> Error {
         drop(self.child_socket);
-        let mut step = [0u8; 1];
-        // SAFETY: a one-byte read into a one-byte buffer; MSG_DONTWAIT keeps it from blocking.
-        let read = unsafe { libc::recv(self.parent_socket.as_raw_fd(), step.as_mut_ptr().cast(), 1, libc::MSG_DONTWAIT) };
-        match STEPS.get(step[0] as usize) {
-            Some(step) if read == 1 => Error::Sandbox(format!("{step} failed: {error}")),
-            _ => Error::io(format!("Starting {}", unix::shell().display()), error),
+        let mut last = None;
+        // A message with a descriptor is read on its own, so one byte at a time.
+        for _ in 0..4 {
+            let mut byte = 0u8;
+            // SAFETY: a one-byte read into a one-byte buffer; MSG_DONTWAIT keeps it from blocking.
+            let read = unsafe { libc::recv(self.parent_socket.as_raw_fd(), (&mut byte as *mut u8).cast(), 1, libc::MSG_DONTWAIT) };
+            if read != 1 {
+                break;
+            }
+            last = Some(byte);
+        }
+        match last.and_then(|step| STEPS.get(step as usize)) {
+            Some(step) => Error::Sandbox(format!("{step} failed: {error}")),
+            None => Error::io(format!("Starting {}", unix::shell().display()), error),
         }
     }
 }
