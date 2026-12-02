@@ -861,6 +861,9 @@ async fn data_moved_out_of_the_checks_way_still_counts() {
     let output = run(&inside, "./dodge", &long).await;
     println!("inside: {:?} after {:?}: {}", output.limit, output.duration, text(&output));
     assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{}", text(&output));
+    // Stopped by a check while it wrote, not found over the cap only when it had ended (the folder
+    // is measured once more then, and the program prints how many checks it dodged).
+    assert!(!output.stdout.text.contains("dodged") && output.signal == Some(9), "{output:?}");
 }
 
 /// Hides `x` from the size check, as a command that wants to pass the cap would: when a check
