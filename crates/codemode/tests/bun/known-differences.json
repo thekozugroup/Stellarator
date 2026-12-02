@@ -102,11 +102,17 @@
       "title": ".env() adds to the sandbox's environment",
       "reason": "In Bun `.env(vars)` replaces the whole environment. A command in the sandbox always has the fixed short list of crates/shell (PATH, HOME, TMPDIR, USER, SHELL, LANG, TERM, TZ, PWD), and `.env(vars)` adds to it: a variable of that list, such as TERM, is still set. HOME, TMPDIR and PWD cannot be changed: a value the script gives them is left out without an error (the trace still records the script's value), where Bun sets them.",
       "cases": [
-        "env/replaces-the-environment"
+        "env/replaces-the-environment",
+        "env/home-is-fixed"
       ],
       "stellarator": {
         "env/replaces-the-environment": {
           "value": "set",
+          "stdout": "",
+          "stderr": ""
+        },
+        "env/home-is-fixed": {
+          "value": "kept",
           "stdout": "",
           "stderr": ""
         }

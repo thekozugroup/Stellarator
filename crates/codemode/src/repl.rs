@@ -163,7 +163,10 @@ pub fn repl_description(options: &CodeModeOptions, has_tools: bool) -> String {
              instead.\n\
              - `${{value}}` in the command is passed as one argument, whatever characters it has. An array is passed as one \
              argument per element. {heredoc}\n\
-             - `.cwd(dir)` runs the command in another folder. `.env({{ NAME: \"value\" }})` adds environment variables.\n\
+             - Builtins that evaluate a value (`test -v`, `printf -v`, `read`, `let`, `declare -i`, `[[ ... -eq ]]`) can run \
+             code in it: pass values to other commands, as plain arguments.\n\
+             - `.cwd(dir)` runs the command in another folder. `.env({{ NAME: \"value\" }})` adds environment variables; \
+             `HOME`, `TMPDIR` and `PWD` cannot be set.\n\
              - Every command starts a new shell: a `cd` or a variable set in one command is gone in the next, and a process \
              left in the background ends with its command.\n\
              - {network}"
@@ -1580,7 +1583,10 @@ mod tests {
         let reach = "Commands can read the system's programs, and write only in the folder of this conversation that holds the working \
                      directory, `~` and `$TMPDIR`. The file helpers cannot leave the working directory.";
         let heredoc = "per element. A value cannot go in the text of a here-document (`<<`): write such a file with `write`.\n";
-        for part in ["Shell: $`command`", "`await read(path)`", "`await write(path, text)`", "`await edit(path, oldText, newText)`", "{{tools}}", "Commands have no network.", "It starts empty.", "stopped after 60 seconds", "`error` in place of `result`. A `result`, `stdout` or `stderr` longer than 24,000 characters is cut in the middle.", reach, heredoc] {
+        let builtins = "\n- Builtins that evaluate a value (`test -v`, `printf -v`, `read`, `let`, `declare -i`, `[[ ... -eq ]]`) can run code \
+                        in it: pass values to other commands, as plain arguments.\n";
+        let env = "adds environment variables; `HOME`, `TMPDIR` and `PWD` cannot be set.\n";
+        for part in ["Shell: $`command`", "`await read(path)`", "`await write(path, text)`", "`await edit(path, oldText, newText)`", "{{tools}}", "Commands have no network.", "It starts empty.", "stopped after 60 seconds", "`error` in place of `result`. A `result`, `stdout` or `stderr` longer than 24,000 characters is cut in the middle.", reach, heredoc, builtins, env] {
             assert!(text.contains(part), "{part}: {text}");
         }
         let bare: CodeModeOptions = serde_json::from_value(json!({

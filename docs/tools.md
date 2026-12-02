@@ -734,7 +734,8 @@ Shell: $`command` runs the command with bash in the working directory.
 - `.text()` gives the standard output as a string, `.json()` parses it, `.lines()` iterates over its lines. With these, and with `.quiet()`, the output is not copied to `stdout` and `stderr`.
 - An exit code other than 0 throws an error with `exitCode`, `stdout` and `stderr`. `.nothrow()` gives the output instead.
 - `${value}` in the command is passed as one argument, whatever characters it has. An array is passed as one argument per element. A value cannot go in the text of a here-document (`<<`): write such a file with `write`.
-- `.cwd(dir)` runs the command in another folder. `.env({ NAME: "value" })` adds environment variables.
+- Builtins that evaluate a value (`test -v`, `printf -v`, `read`, `let`, `declare -i`, `[[ ... -eq ]]`) can run code in it: pass values to other commands, as plain arguments.
+- `.cwd(dir)` runs the command in another folder. `.env({ NAME: "value" })` adds environment variables; `HOME`, `TMPDIR` and `PWD` cannot be set.
 - Every command starts a new shell: a `cd` or a variable set in one command is gone in the next, and a process left in the background ends with its command.
 - Commands have no network.
 
@@ -963,7 +964,7 @@ of computer, or in the Docker image.
 | `.quiet()` | The output is not copied to `stdout` and `stderr` |
 | `.nothrow()`, `.throws(false)` | An exit code other than 0 does not throw |
 | `.cwd(dir)` | Runs `cd './dir' \|\| exit 1` (an absolute folder as it is), then the command on the next line: all of the command runs in the folder, and when the folder cannot be entered none of it runs and the command fails with exit code 1 |
-| `.env({ NAME: "value" })` | Adds the variables to the command's environment |
+| `.env({ NAME: "value" })` | Adds the variables to the command's environment. `HOME`, `TMPDIR` and `PWD` keep the sandbox's values: a value for them is left out |
 | `$.nothrow()`, `$.throws(bool)`, `$.cwd(dir)`, `$.env(vars)` | The same as defaults for later commands of the sample |
 | `$.escape(text)` | The text as one shell word, written as Bun writes it |
 
@@ -1311,7 +1312,7 @@ names, and the result fields above.
 
 ### The `$` of the REPL and Bun's
 
-`crates/codemode/tests/bun` holds a corpus of 175 uses of `$` and what Bun 1.4.5 returns, throws
+`crates/codemode/tests/bun` holds a corpus of 176 uses of `$` and what Bun 1.4.5 returns, throws
 and prints for each (`fixtures.json`, written by `generate.mjs`). The cases use commands that Bun's
 own shell and bash run the same way, on Linux and on macOS. A test
 (`crates/engine/tests/repl_bun.rs`) runs the same source in a sample's REPL and compares the
@@ -1320,9 +1321,9 @@ printed, byte for byte. CI runs it on Linux (bash 5) and on macOS (bash 3.2).
 
 | | Cases |
 | --- | --- |
-| In the corpus | 175 |
+| In the corpus | 176 |
 | The same byte for byte | 162 |
-| Different | 13 |
+| Different | 14 |
 
 Every difference is listed with its cause in `crates/codemode/tests/bun/known-differences.json`,
 with what Stellarator gives for the case (`stellarator`; a text written `{"contains": "..."}`
@@ -1334,7 +1335,7 @@ in another way than recorded.
 | --- | --- | --- | --- |
 | `stdout` and `stderr` are strings | 5 | Buffers: `typeof` is `object`, the JSON form is a list of bytes, `length` counts bytes, `text("base64")` encodes, bytes that are not UTF-8 are kept | Strings, so that a result is readable JSON. `.toString()` and interpolation work on both. Bytes that are not UTF-8 become U+FFFD |
 | bash runs the command line | 3 | A missing command exits with 1 and `bun: command not found`; `.cwd()` of a missing folder, or of `-P`, throws `No such file or directory` | bash's exit code 127 and message; `cd './dir' \|\| exit 1` before the command, so bash's `cd` fails, nothing of the command runs, and the error is a `ShellError` with exit code 1 |
-| `.env()` adds to the environment | 1 | `.env(vars)` replaces the whole environment | The sandbox's fixed variables stay; `vars` are added. `HOME`, `TMPDIR` and `PWD` keep the sandbox's values whatever `vars` says (the corpus has no case of this yet) |
+| `.env()` adds to the environment | 2 | `.env(vars)` replaces the whole environment, `HOME` included | The sandbox's fixed variables stay; `vars` are added. `HOME`, `TMPDIR` and `PWD` keep the sandbox's values whatever `vars` says |
 | `JSON.parse`'s message | 1 | JavaScriptCore's wording | V8's wording, as in every code mode format |
 | `$.escape` of a backspace character | 1 | Closes and reopens the quotes after the character | Leaves the text as it is; bash reads both the same |
 | Not in the sandbox | 2 | `blob()`, `$.braces` | Not defined |

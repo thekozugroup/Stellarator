@@ -431,6 +431,9 @@ echo b`.text(),
   "env/replaces-the-environment": async ($, v) => await $`/bin/sh -c 'test -n "$TERM" && printf set || printf unset'`.env({ FOO: "x" }).text(),
   // Half of a character (a lone surrogate) in a value becomes U+FFFD.
   "env/lone-surrogate": async ($, v) => await $`/bin/sh -c 'printf "[%s]" "$X"'`.env({ X: "a\uD83D" }).text(),
+  // HOME, TMPDIR and PWD are the sandbox's: a value for them is left out.
+  "env/home-is-fixed": async ($, v) =>
+    await $`/bin/sh -c 'test "$HOME" = /elsewhere && printf changed || printf kept'`.env({ HOME: "/elsewhere" }).text(),
 
   // ---------------------------------------------------------------- $.escape
   "escape/documented": async ($, v) => $.escape('$(foo) `bar` "baz"'),

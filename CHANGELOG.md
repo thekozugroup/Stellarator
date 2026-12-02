@@ -152,8 +152,8 @@ Each version's section is copied into its GitHub release under "What's new".
 - `$` follows the documented API of Bun Shell's `$`: `.text()`, `.json()`, `.lines()`, `.quiet()`,
   `.nothrow()`, `.throws()`, `.cwd()`, `.env()`, an error with `exitCode`, `stdout` and `stderr`
   for a failing command, and interpolated values passed as single arguments. It is compared with
-  Bun 1.4.5 over 175 recorded cases (`crates/codemode/tests/bun`): 162 are the same byte for byte,
-  and the 13 that differ are listed by cause (strings where Bun has Buffers, bash running the
+  Bun 1.4.5 over 176 recorded cases (`crates/codemode/tests/bun`): 162 are the same byte for byte,
+  and the 14 that differ are listed by cause (strings where Bun has Buffers, bash running the
   command line, and a few more), each with the outcome Stellarator gives, which the test checks.
 - `$` quotes each value for where bash reads it, here-documents, comments and arithmetic included,
   so no value runs as a command or changes the command's structure. Where quoting cannot keep a

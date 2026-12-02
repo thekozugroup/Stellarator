@@ -1630,6 +1630,15 @@
    }
   },
   {
+   "id": "env/home-is-fixed",
+   "code": "async ($, v) => await $`/bin/sh -c 'test \"$HOME\" = /elsewhere && printf changed || printf kept'`.env({ HOME: \"/elsewhere\" }).text()",
+   "bun": {
+    "value": "changed",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
    "id": "escape/documented",
    "code": "async ($, v) => $.escape('$(foo) `bar` \"baz\"')",
    "bun": {
