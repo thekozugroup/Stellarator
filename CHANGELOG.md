@@ -2,27 +2,7 @@
 
 Each version's section is copied into its GitHub release under "What's new".
 
-## Unreleased
-
-### Third-party notices
-
-- `THIRD-PARTY-NOTICES.md` lists the third-party code in everything Stellarator ships, with the
-  license texts: the 519 Rust packages compiled into the Docker image (amd64, arm64), the app
-  (macOS, Windows, Linux) and the web UI, and 18 other items (the Rust standard library, fonts,
-  icons, code mode's JavaScript, the macOS sandbox profile, KaTeX's data and mhchem in the math
-  renderer, the AppImage runtime and the six libraries it links, Inno Setup).
-  `tools/notices/notices.py` writes it from the lock files; CI fails when a dependency changes and
-  the file does not, or when a font, icon or script that ships is not in it.
-- The AppImage starts with a pinned AppImage runtime (type2-runtime 20251108, checked by its
-  sha256 and in the built AppImage), and each release carries the source of that runtime and of
-  libfuse, which it links (LGPL-2.1), beside the AppImage.
-- Settings > About > Licenses shows it in the app and the web UI: Stellarator's own license, the
-  packages grouped by license or found by a search, and each one's license texts.
-- The installers put it beside the app (macOS `Contents/Resources`, the Windows install folder,
-  `/usr/share/doc/stellarator` for the `.deb` and the AppImage); the Docker image has it in
-  `/usr/share/doc/stellarator`, and `stellarator-server notices` prints it.
-- `app/Cargo.lock` now pins the crates of the runner `nsh package` builds (`app/packaging/runner`),
-  which nsh used to resolve anew at each build.
+## 0.5.0
 
 ### Tool use from MCP servers
 
@@ -230,6 +210,30 @@ Each version's section is copied into its GitHub release under "What's new".
   ("Argument list too long"), which `$` throws as an error the script can catch.
 - The app has no control for the format yet: set it in the API. Run again of a run in this
   format keeps all its settings.
+
+### Third-party notices
+
+- `THIRD-PARTY-NOTICES.md` lists the third-party code in everything Stellarator ships, with the
+  license texts: the 519 Rust packages compiled into the Docker image (amd64, arm64), the app
+  (macOS, Windows, Linux) and the web UI, and 18 other items (the Rust standard library, fonts,
+  icons, code mode's JavaScript, the macOS sandbox profile, KaTeX's data and mhchem in the math
+  renderer, the AppImage runtime and the six libraries it links, Inno Setup).
+  `tools/notices/notices.py` writes it from the lock files; CI fails when a dependency changes and
+  the file does not, or when a font, icon or script that ships is not in it.
+- The AppImage starts with a pinned AppImage runtime (type2-runtime 20251108, checked by its
+  sha256 and in the built AppImage), and each release carries the source of that runtime and of
+  libfuse, which it links (LGPL-2.1), beside the AppImage.
+- Settings > About > Licenses shows it in the app and the web UI: Stellarator's own license, the
+  packages grouped by license or found by a search, and each one's license texts.
+- The installers put it beside the app (macOS `Contents/Resources`, the Windows install folder,
+  `/usr/share/doc/stellarator` for the `.deb` and the AppImage); the Docker image has it in
+  `/usr/share/doc/stellarator`, and `stellarator-server notices` prints it.
+- `app/Cargo.lock` now pins the crates of the runner `nsh package` builds (`app/packaging/runner`),
+  which nsh used to resolve anew at each build.
+
+### Fixes
+
+- The live view lists requests in flight oldest first also when several start at the same moment.
 
 ## 0.4.0
 

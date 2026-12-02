@@ -17,7 +17,7 @@ rquickjs = { version = "0.14.0", default-features = false, features = ["std", "l
 serde = { version = "1.0.229", features = ["derive"] }
 # `preserve_order`: schemas reach the type generator with their properties in order.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-stellarator-api = { version = "0.4.0", path = "../api" }
+stellarator-api = { version = "0.5.0", path = "../api" }
 tokio = { version = "1.53.3", features = ["sync", "time", "macros", "rt"] }
 # The WHATWG URL parser behind the sandbox's URL class.
 url = "2.5.8"

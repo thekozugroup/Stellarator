@@ -93,6 +93,18 @@
   </screenshots>
 
   <releases>
+    <release version="0.5.0" date="2026-12-02">
+      <url type="details">https://github.com/thekozugroup/Stellarator/releases/tag/v0.5.0</url>
+      <description>
+        <p>Tools and code mode.</p>
+        <ul>
+          <li>Runs can give the model tools from MCP servers, and keep every call and result in the trace</li>
+          <li>Code mode: the model calls the tools by writing JavaScript, in Cloudflare's two Code Mode formats</li>
+          <li>A REPL format with shell commands in a sandbox, file edits and MCP tools, set through the API</li>
+          <li>Settings, About, Licenses lists the third-party code in the app</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-11-23">
       <url type="details">https://github.com/thekozugroup/Stellarator/releases/tag/v0.4.0</url>
       <description>

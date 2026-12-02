@@ -18,6 +18,6 @@ serde = { version = "1.0.229", features = ["derive"] }
 # `preserve_order`: pasted servers are imported in the order they were pasted.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "chrono", "json"] }
-stellarator-core = { version = "0.4.0", path = "../core" }
+stellarator-core = { version = "0.5.0", path = "../core" }
 tokio = { version = "1.53.3", features = ["full"] }
 tracing = "0.1.44"

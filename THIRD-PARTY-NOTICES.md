@@ -2,7 +2,7 @@
 
 <!-- Written by tools/notices/notices.py. Do not edit: run `python3 tools/notices/notices.py`. -->
 
-Stellarator 0.4.0 includes code and data that others wrote. This file lists them with their licenses: the Rust packages (crates) compiled into each thing Stellarator ships, the Rust standard library, and the other files that ship (fonts, icons, JavaScript, parts of the installers). Stellarator itself is under the MIT license (`LICENSE`).
+Stellarator 0.5.0 includes code and data that others wrote. This file lists them with their licenses: the Rust packages (crates) compiled into each thing Stellarator ships, the Rust standard library, and the other files that ship (fonts, icons, JavaScript, parts of the installers). Stellarator itself is under the MIT license (`LICENSE`).
 
 The desktop app shows this file in Settings > About > Licenses, and the web UI does the same. `stellarator-server notices` prints it. The Docker image has it at `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md`; the installers put it next to the app (docs/desktop.md, "Third-party notices").
 
