@@ -256,7 +256,8 @@ fn entry_row(entry: &NoticeEntry, index: usize, with_license: bool, indented: bo
                         .flex_wrap()
                         .items_baseline()
                         .gap_x(px(6.0))
-                        .child(label(text(name)))
+                        // A long name (an item outside Cargo) wraps within the row.
+                        .child(label(text(name)).flex_shrink(1.0).min_w(px(0.0)))
                         .child((!entry.version.is_empty()).then(|| mono(text(entry.version.clone())).text_color(muted_ink))),
                 )
                 .child(meta(text(second)).number_of_lines(2)),
@@ -286,7 +287,7 @@ fn entry_sheet(entry: NoticeEntry, notices: Rc<NoticesOut>, texts: Signal<HashMa
                 .flex_wrap()
                 .items_baseline()
                 .gap_x(px(8.0))
-                .child(title(text(entry.name.clone())).role(AccessibilityRole::Header).selectable(true))
+                .child(title(text(entry.name.clone())).role(AccessibilityRole::Header).selectable(true).flex_shrink(1.0).min_w(px(0.0)))
                 .child((!entry.version.is_empty()).then(|| mono(text(entry.version.clone())).text_color(muted_ink))),
         )
         .child(body(text(entry.license.clone())).text_color(muted_ink).selectable(true));

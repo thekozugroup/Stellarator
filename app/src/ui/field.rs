@@ -665,9 +665,11 @@ pub fn form_disclosure(
             icon(icon::CHEVRON_RIGHT, 16.0, move || theme().muted_foreground)
                 .rotate(move || if open.get() { 90.0_f32.to_radians() } else { 0.0 }),
         )
-        .child(body(text(title)).font_weight(FontWeight::SEMIBOLD))
+        // A long title (a license text's runs to 99 characters) wraps to two lines and shrinks with
+        // the summary, so neither runs past the group's edge on a phone.
+        .child(body(text(title)).font_weight(FontWeight::SEMIBOLD).number_of_lines(2).flex_shrink(1.0).min_w(px(0.0)))
         .child(view().flex_1())
-        // The summary gives way first: cut at the group's edge, never past it.
+        // The summary: cut at the group's edge, never past it.
         .child(dynamic(move || {
             (!open.get()).then(|| body(text(summary())).number_of_lines(1).flex_shrink(1.0).min_w(px(0.0)).text_color(muted_ink))
         }));
