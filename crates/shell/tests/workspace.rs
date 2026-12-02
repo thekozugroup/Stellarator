@@ -209,6 +209,37 @@ mod build {
         dir
     }
 
+    /// `count` folders named `name`, each in the one before, beneath `dir`, made from the bottom
+    /// up as a command can, never more than two levels down (`mkdir u; mv d u/d; mv u d`), so that
+    /// each takes the same time on macOS, which takes longer for a folder made deeper. `bottom` is
+    /// given the deepest first.
+    pub fn stack(dir: &OwnedFd, name: &str, count: usize, bottom: impl FnOnce(&OwnedFd)) {
+        let top = CString::new(name).unwrap();
+        let spare = CString::new(format!("{name}.spare")).unwrap();
+        let inside = CString::new(format!("{name}.spare/{name}")).unwrap();
+        let dir = dir.as_raw_fd();
+        let check = |done: libc::c_int| assert_eq!(done, 0, "{}", std::io::Error::last_os_error());
+        // SAFETY: valid descriptors and NUL-terminated names.
+        unsafe {
+            check(libc::mkdirat(dir, top.as_ptr(), 0o700));
+            let fd = libc::openat(dir, top.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC);
+            assert!(fd >= 0, "{}", std::io::Error::last_os_error());
+            bottom(&OwnedFd::from_raw_fd(fd));
+            for _ in 1..count {
+                check(libc::mkdirat(dir, spare.as_ptr(), 0o700));
+                check(libc::renameat(dir, top.as_ptr(), dir, inside.as_ptr()));
+                check(libc::renameat(dir, spare.as_ptr(), dir, top.as_ptr()));
+            }
+        }
+    }
+
+    /// The mode of the entry `path` beneath `dir`.
+    pub fn chmod_at(dir: &OwnedFd, path: &str, mode: u32) {
+        let path = CString::new(path).unwrap();
+        // SAFETY: a valid descriptor and a NUL-terminated path.
+        assert_eq!(unsafe { libc::fchmodat(dir.as_raw_fd(), path.as_ptr(), mode as libc::mode_t, 0) }, 0);
+    }
+
     pub fn write(dir: &OwnedFd, name: &str, bytes: usize) {
         let name = CString::new(name).unwrap();
         // SAFETY: as above; the buffer is `bytes` long.
@@ -228,10 +259,11 @@ mod build {
 }
 
 /// How deep the test trees go. macOS records the whole path of every folder made or deleted (for
-/// FSEvents), so each takes longer the deeper it is; 2,000 levels there are still past 256
-/// descriptors and past its 1,024-byte path limit.
+/// FSEvents), so each takes longer the deeper it is: there the trees are made from the bottom up
+/// (`build::stack`), as a command can make them cheaply; deleted where they stood, 2,000 levels
+/// took 14 s, each level longer than the one above it.
 #[cfg(unix)]
-const DEEP: usize = if cfg!(target_os = "macos") { 2_000 } else { 20_000 };
+const DEEP: usize = 20_000;
 
 /// A command can leave a tree no recursive or path-based delete handles: 20,000 folders deep (one
 /// descriptor and one stack frame per level would run out of both), a path over 4,096 bytes with
@@ -297,16 +329,25 @@ fn deletion_helper() {
         clock = std::time::Instant::now();
     };
 
-    // 20,000 folders deep, the one halfway without permissions, the deepest only writable, with a
-    // file in it: closed.
+    // 20,000 folders deep, one on the way without permissions (halfway; the second on macOS), the
+    // deepest only writable, with a file in it: closed.
     let deep = workspaces.create(&WorkspaceOptions::default()).unwrap();
     let root = deep.path().parent().unwrap().to_path_buf();
-    let halfway = build::nest(build::open(deep.path()), "d", DEEP / 2);
-    let bottom = build::nest(halfway.try_clone().unwrap(), "d", DEEP / 2);
-    build::write(&bottom, "f", 1000);
-    build::chmod(&bottom, 0o300);
-    build::chmod(&halfway, 0);
-    drop((bottom, halfway));
+    if cfg!(target_os = "macos") {
+        let top = build::open(deep.path());
+        build::stack(&top, "d", DEEP, |bottom| {
+            build::write(bottom, "f", 1000);
+            build::chmod(bottom, 0o300);
+        });
+        // Without permissions, on the way down.
+        build::chmod_at(&top, "d/d", 0);
+    } else {
+        let halfway = build::nest(build::open(deep.path()), "d", DEEP / 2);
+        let bottom = build::nest(halfway.try_clone().unwrap(), "d", DEEP / 2);
+        build::write(&bottom, "f", 1000);
+        build::chmod(&bottom, 0o300);
+        build::chmod(&halfway, 0);
+    }
     took(&format!("making {DEEP} folders"));
     on_small_stack(Box::new(move || deep.close().expect("close deletes the deep tree")));
     assert!(!root.exists(), "{} is left", root.display());
@@ -328,7 +369,11 @@ fn deletion_helper() {
     // next open.
     let left = workspaces.base().join("9");
     std::fs::create_dir(&left).unwrap();
-    drop(build::nest(build::open(&left), "d", DEEP));
+    if cfg!(target_os = "macos") {
+        build::stack(&build::open(&left), "d", DEEP, |_| {});
+    } else {
+        drop(build::nest(build::open(&left), "d", DEEP));
+    }
     took(&format!("making {DEEP} more"));
     on_small_stack(Box::new(move || drop(Workspaces::open(&base).unwrap())));
     assert!(!left.exists(), "{} is left", left.display());

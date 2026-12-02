@@ -710,9 +710,13 @@ async fn the_number_of_entries_is_capped() {
     assert!(!output.timed_out && started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
     // Far under the size cap: the entries are what stopped it.
     assert!(workspace.measure() < 100 << 20, "{} bytes", workspace.measure());
-    assert!(matches!(workspace.write("more.txt", "x"), Err(stellarator_shell::Error::TooManyEntries { .. })));
+    let refused = workspace.write("more.txt", "x");
+    // For the log: how far past the cap the command got (u64::MAX: more than twice the cap).
+    println!("stopped after {:?}; then the file helper: {refused:?}", started.elapsed());
+    assert!(matches!(refused, Err(stellarator_shell::Error::TooManyEntries { .. })));
     // A command may delete its way back under.
     let output = run(&workspace, "rm -rf d*; echo freed", &quick()).await;
+    println!("the cleanup: {:?}, {:?}", output.duration, output.limit);
     assert_eq!((output.stdout.text.as_str(), output.limit), ("freed\n", None), "{}", text(&output));
     workspace.write("more.txt", "x").unwrap();
 }
@@ -1306,7 +1310,8 @@ async fn the_users_names_are_not_readable() {
 /// macOS: the computer's name (System Settings, Sharing: "Ann's MacBook Pro") and its local host
 /// name are not readable, network on or off: the configuration daemon that holds them is not
 /// reachable, nor its preferences file. The host name (`hostname`) is, as docs/shell-sandbox.md
-/// says, and is not tried here.
+/// says, and is not tried here. Nor is it through Bonjour with the network off; with it on, the
+/// resolver's socket browses the services this Mac advertises under its name, as the page says.
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_computers_name_is_not_readable() {
@@ -1331,6 +1336,17 @@ async fn the_computers_name_is_not_readable() {
             assert!(!output.stdout.text.contains(name.as_str()), "network {network}: {name} in {}", text(&output));
         }
     }
+    // Remote Login's service, which the CI runners advertise, is named after the computer.
+    let browse = "dns-sd -B _ssh._tcp local. & p=$!; sleep 3; kill $p";
+    let outside = std::process::Command::new("/bin/bash").args(["-c", browse]).output().unwrap();
+    let shown_outside = names.iter().any(|name| String::from_utf8_lossy(&outside.stdout).contains(name.as_str()));
+    for network in [false, true] {
+        let output = run(&workspace, browse, &RunOptions { network, ..quick() }).await;
+        let shown = names.iter().any(|name| output.stdout.text.contains(name.as_str()));
+        assert_eq!(shown, network && shown_outside, "network {network}, shown outside {shown_outside}: {}", text(&output));
+    }
+    let bonjour = if shown_outside { "shown, as documented" } else { "this Mac advertises nothing under its name" };
+    println!("the computer's name through Bonjour with the network on: {bonjour}");
 }
 
 /// A chain of processes, each of which starts the next and ends at once, for up to 40 seconds:
@@ -1388,6 +1404,33 @@ async fn a_chain_of_processes_does_not_outlive_its_command() {
         std::fs::read_to_string(&planted)
     );
     assert!(survivors(&mark).await.is_empty(), "the chain outlived its sample");
+}
+
+/// macOS: access lists a command gives the entries of its folder, refusing their deletion or the
+/// listing of a folder to everyone, the user included, do not keep the folder from being deleted
+/// (the slot would be lost for good).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn access_lists_do_not_keep_a_folder_from_being_deleted() {
+    require_sandbox();
+    let own = common::OwnBase::new("acl");
+    let workspaces = stellarator_shell::Workspaces::open(&own.0).unwrap();
+    let workspace = workspaces.create(&WorkspaceOptions::default()).unwrap();
+    let root = workspace.path().parent().unwrap().to_path_buf();
+    let command = "echo x > f1; chmod +a 'everyone deny delete' f1; \
+                   mkdir d1; echo x > d1/x; chmod +a 'everyone deny delete_child' d1; \
+                   mkdir d2; echo x > d2/x; chmod +a 'everyone deny list,search,delete_child,delete' d2; \
+                   echo x > f2; chmod +a 'everyone deny delete,writesecurity' f2; \
+                   mkdir d3; echo x > d3/x; chmod +a 'everyone deny delete,writesecurity' d3; chflags uchg d3/x; \
+                   chmod +a 'everyone deny delete_child' .; chmod +a 'everyone deny delete' ../home; \
+                   chmod +a 'everyone deny delete' ..; ls -le . ..";
+    let output = run(&workspace, command, &quick()).await;
+    println!("{}", text(&output));
+    // The lists hold for the user outside the sandbox too.
+    let refused = std::fs::remove_file(workspace.path().join("f1"));
+    println!("deleting f1 from outside: {refused:?}");
+    workspace.close().unwrap_or_else(|e| panic!("{e}: {}", text(&output)));
+    assert!(!root.exists(), "{} is left", root.display());
 }
 
 /// A chain of processes in C, as fast as the system makes them: each forks the next and ends at
@@ -1530,9 +1573,10 @@ async fn the_power_manager_is_out_of_reach() {
     }
 }
 
-/// Asks the kernel by `sysctl` for the list of all processes (`KERN_PROC_ALL`), then for the record
+/// Asks the kernel by `sysctl` for the list of all processes (`KERN_PROC_ALL`) and the list of the
+/// process group numbered first in the arguments (`KERN_PROC_PGRP`), then for the record
 /// (`KERN_PROC_PID`: name, user, parent, start time) and the command line and environment
-/// (`KERN_PROCARGS2`) of each process numbered in the arguments, and prints what it got of those.
+/// (`KERN_PROCARGS2`) of each process numbered after it, and prints what it got of those.
 #[cfg(target_os = "macos")]
 const RECORDS: &str = "import ctypes, sys
 libc = ctypes.CDLL(None, use_errno=True)
@@ -1541,14 +1585,16 @@ def ask(*mib):
     answer = libc.sysctl((ctypes.c_int * len(mib))(*mib), len(mib), buffer, ctypes.byref(size), None, 0)
     return buffer.raw[:size.value] if answer == 0 and size.value > 0 else None
 print('list:', 'answered' if ask(1, 14, 0) else 'refused')
-for pid in sys.argv[1:]:
+print('group:', 'answered' if ask(1, 14, 2, int(sys.argv[1])) else 'refused')
+for pid in sys.argv[2:]:
     print('record:', 'answered' if ask(1, 14, 1, int(pid)) else 'refused')
     arguments = ask(1, 49, int(pid))
     print('arguments:', arguments.replace(bytes(1), b' ').decode('utf-8', 'replace') if arguments else 'refused')
 ";
 
 /// What a command learns about other processes on macOS, as docs/shell-sandbox.md says: not their
-/// list, but the record of any of them by its number, and the command line and environment of any
+/// list nor a process group's (the profile leaves out Codex's rule for the second), but the record
+/// of any of them by its number, and the command line and environment of any
 /// process of the same user, here one started with a token in its environment. macOS answers
 /// these whatever the profile says. When a macOS release closes them, this fails, and the page is
 /// to be corrected.
@@ -1564,16 +1610,19 @@ async fn process_records_are_as_documented() {
         .env("HF_TOKEN", "hf_test_token_in_a_process_outside")
         .spawn()
         .expect("sleep starts");
-    // launchd (root's: the kernel refuses another user's command line), then the process above.
-    let command = format!("python3 records.py 1 {}", holder.id());
+    // The list of the test's process group; launchd (root's: the kernel refuses another user's
+    // command line), then the process above.
+    // SAFETY: getpgrp cannot fail.
+    let command = format!("python3 records.py {} 1 {}", unsafe { libc::getpgrp() }, holder.id());
     for (name, options) in variants() {
         for show_processes in [false, true] {
             let output = run(&workspace, &command, &RunOptions { show_processes, ..options.clone() }).await;
             let lines: Vec<&str> = output.stdout.text.lines().collect();
             let context = format!("{name}, show_processes {show_processes}: {}", text(&output));
-            assert_eq!(lines.len(), 5, "{context}");
-            assert_eq!(lines[..4], ["list: refused", "record: answered", "arguments: refused", "record: answered"], "{context}");
-            assert!(lines[4].contains(&mark) && lines[4].contains("HF_TOKEN=hf_test_token_in_a_process_outside"), "{context}");
+            assert_eq!(lines.len(), 6, "{context}");
+            let expected = ["list: refused", "group: refused", "record: answered", "arguments: refused", "record: answered"];
+            assert_eq!(lines[..5], expected, "{context}");
+            assert!(lines[5].contains(&mark) && lines[5].contains("HF_TOKEN=hf_test_token_in_a_process_outside"), "{context}");
         }
     }
     let _ = holder.kill();
@@ -1827,259 +1876,5 @@ fn print_denials(began: &str) {
     println!("Seatbelt refusals in the system log since {began} ({} kinds):", seen.len());
     for (denial, count) in seen.iter().take(400) {
         println!("  {count:>4}x {denial}");
-    }
-}
-
-// ---- TEMPORARY: experiments for the second round of macOS fixes, printed by the report step ----
-
-#[cfg(target_os = "macos")]
-mod experiments {
-    use super::*;
-    use std::ffi::CString;
-    use std::path::Path;
-    use std::process::{Command, Stdio};
-
-    extern "C" {
-        fn sandbox_check(pid: libc::pid_t, operation: *const libc::c_char, kind: libc::c_int, ...) -> libc::c_int;
-        fn proc_listpids(kind: u32, info: u32, buffer: *mut libc::c_void, size: libc::c_int) -> libc::c_int;
-    }
-
-    type Mark = (CString, CString);
-
-    fn folder_mark(folder: &Path) -> Mark {
-        use std::os::unix::ffi::OsStrExt as _;
-        let hash = folder
-            .as_os_str()
-            .as_bytes()
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
-        let name = format!("stellarator.folder.{hash:016x}");
-        (CString::new(name.clone()).unwrap(), CString::new(format!("{name}.not")).unwrap())
-    }
-
-    fn is_on(pid: libc::pid_t, mark: &Mark) -> bool {
-        if pid <= 0 {
-            return false;
-        }
-        // SAFETY: valid strings, as in the crate.
-        let look = |name: &CString| unsafe { sandbox_check(pid, c"mach-lookup".as_ptr(), 2 | 0x4000_0000, name.as_ptr()) == 0 };
-        // SAFETY: as above.
-        let sandboxed = unsafe { sandbox_check(pid, std::ptr::null(), 0) } > 0;
-        sandboxed && look(&mark.0) && !look(&mark.1)
-    }
-
-    fn list(kind: u32, info: u32, count: usize) -> Vec<libc::pid_t> {
-        let mut pids = vec![0 as libc::pid_t; count];
-        let bytes = (pids.len() * 4) as libc::c_int;
-        // SAFETY: a buffer of the size given.
-        let filled = unsafe { proc_listpids(kind, info, pids.as_mut_ptr().cast(), bytes) };
-        pids.truncate(filled.max(0) as usize / 4);
-        pids
-    }
-
-    /// The scan before this round: one list of every process, each checked.
-    fn old_scan(mark: &Mark) -> bool {
-        list(1, 0, 16384).into_iter().any(|pid| is_on(pid, mark))
-    }
-
-    /// The scan of this round: the newest and the numbers above them, the user's processes, the
-    /// newest again.
-    fn new_scan(mark: &Mark) -> bool {
-        // SAFETY: geteuid cannot fail.
-        let uid = unsafe { libc::geteuid() };
-        let newest = || {
-            let pids = list(1, 0, 16);
-            pids.iter().any(|pid| is_on(*pid, mark))
-                || pids.first().is_some_and(|top| {
-                    (1..=32).any(|step| {
-                        let next = top + step;
-                        is_on(if next >= 99_999 { next - 99_999 + 100 } else { next }, mark)
-                    })
-                })
-        };
-        newest() || list(4, uid, 16384).into_iter().any(|pid| is_on(pid, mark)) || newest()
-    }
-
-    async fn rates(mode: &str, load: bool) {
-        let workspace = workspace();
-        let here = workspace.path().to_path_buf();
-        std::fs::write(here.join("chain.c"), FAST_CHAIN).unwrap();
-        let cc = Command::new("cc").args(["-O2", "-o"]).arg(here.join("chain")).arg(here.join("chain.c")).output().unwrap();
-        assert!(cc.status.success());
-        let mark = folder_mark(here.parent().unwrap());
-        let processors = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let mut hogs: Vec<std::process::Child> = if load {
-            (0..processors * 2).map(|_| Command::new("/usr/bin/yes").stdout(Stdio::null()).spawn().unwrap()).collect()
-        } else {
-            Vec::new()
-        };
-        let command = format!("./chain {mode} 6 \"$PWD\" & sleep 4; wc -l < planted");
-        let scans = async move {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            tokio::task::spawn_blocking(move || {
-                let (mut old, mut new, mut rounds) = (0u32, 0u32, 0u32);
-                let until = Instant::now() + Duration::from_secs(3);
-                while Instant::now() < until {
-                    old += u32::from(old_scan(&mark));
-                    new += u32::from(new_scan(&mark));
-                    rounds += 1;
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                (old, new, rounds)
-            })
-            .await
-            .unwrap()
-        };
-        let options = RunOptions { timeout: Duration::from_secs(20), ..RunOptions::default() };
-        let (output, (old, new, rounds)) = tokio::join!(run(&workspace, &command, &options), scans);
-        for hog in &mut hogs {
-            let _ = hog.kill();
-            let _ = hog.wait();
-        }
-        let lines: u64 = output.stdout.text.trim().parse().unwrap_or(0);
-        println!(
-            "EXPERIMENT {mode} chain{}: old scans saw it in {old} of {rounds}, new scans in {new} of {rounds}; \
-             about {} processes in 4 s; all_processes_ended {}",
-            if load { " under load" } else { "" },
-            lines * 64,
-            output.all_processes_ended
-        );
-    }
-
-    const PROFILE: &str = include_str!("../src/macos/profile.sbpl");
-    /// crates/shell/src/macos/mod.rs's NETWORK, with or without the resolver's socket.
-    fn network(socket: bool) -> String {
-        format!(
-            r#"
-(allow network-outbound (remote ip "*:*"))
-(allow network-inbound (local ip "*:*"))
-(allow network-bind (local ip "*:*"))
-{}
-(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
-(allow mach-lookup
-  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
-  (global-name "com.apple.dnssd.service")
-  (global-name "com.apple.networkd")
-  (global-name "com.apple.SecurityServer")
-  (global-name "com.apple.ocspd")
-  (global-name "com.apple.trustd")
-  (global-name "com.apple.trustd.agent")
-  (global-name "com.apple.TrustEvaluationAgent"))
-(allow sysctl-read (sysctl-name-prefix "net.routetable."))
-(allow file-read* (literal "/Library/Preferences/com.apple.networkd.plist"))
-"#,
-            if socket { r#"(allow network-outbound (literal "/private/var/run/mDNSResponder"))"# } else { "" }
-        )
-    }
-
-    fn developer() -> String {
-        let out = Command::new("xcode-select").arg("-p").output().unwrap();
-        let path = std::fs::canonicalize(String::from_utf8_lossy(&out.stdout).trim()).unwrap();
-        let app = path.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).unwrap_or(&path).to_path_buf();
-        format!(
-            "(allow file-read* file-test-existence (subpath \"{0}\"))(allow file-read-metadata file-test-existence (path-ancestors \"{0}\"))",
-            app.display()
-        )
-    }
-
-    fn sandboxed(profile: &str, root: &Path, command: &str) -> String {
-        let out = Command::new("/usr/bin/sandbox-exec")
-            .arg("-p")
-            .arg(format!("{profile}\n{}", developer()))
-            .arg(format!("-DFOLDER={}", root.display()))
-            .arg("--")
-            .args(["/bin/bash", "-c", command])
-            .current_dir(root.join("workspace"))
-            .env_clear()
-            .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-            .env("HOME", root.join("home"))
-            .env("TMPDIR", root.join("tmp"))
-            .env("LANG", "en_US.UTF-8")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
-    }
-
-    const LOOKUPS: &str = "curl -sS -m 10 -o /dev/null -w 'curl %{http_code}\\n' https://example.com; \
-        python3 -c 'import socket, urllib.request; print(\"python\", socket.getaddrinfo(\"example.com\", 443)[0][4][0] != \"\", urllib.request.urlopen(\"https://example.com\", timeout=10).status)' 2>&1 | tail -n 1; \
-        /usr/bin/python3 -c 'import socket; print(\"system python\", socket.gethostbyname(\"github.com\") != \"\")' 2>&1 | tail -n 1; \
-        node -e 'require(\"dns\").lookup(\"example.com\", (e) => console.log(\"node\", e ? e.code : \"resolved\"))'; \
-        git ls-remote https://github.com/git/git HEAD 2>&1 | cut -c 1-12; \
-        perl -MSocket -e 'my @a = gethostbyname(\"example.org\"); print \"perl \", (@a ? \"resolved\" : \"failed\"), \"\\n\"'; \
-        host example.com 2>&1 | head -n 1; dig +short example.com 2>&1 | head -n 1";
-    const NAMES: &str = "scutil --get ComputerName 2>&1; scutil --get LocalHostName 2>&1; \
-        for t in _services._dns-sd._udp _ssh._tcp _rfb._tcp _smb._tcp _companion-link._tcp _device-info._tcp; do \
-        (dns-sd -B $t local. & p=$!; sleep 1.5; kill $p) 2>&1 | tail -n +4 | head -n 6; done";
-
-    /// KERN_PROC_PID of another process, KERN_PROC_PGRP of its group, KERN_PROC_PID of this one,
-    /// kern.boottime.
-    const RECORD: &str = "import ctypes, os, sys
-libc = ctypes.CDLL(None, use_errno=True)
-def ask(label, *mib):
-    buffer, size = ctypes.create_string_buffer(1 << 20), ctypes.c_size_t(1 << 20)
-    answer = libc.sysctl((ctypes.c_int * len(mib))(*mib), len(mib), buffer, ctypes.byref(size), None, 0)
-    print(label, 'answered' if answer == 0 and size.value > 0 else 'refused (%d)' % ctypes.get_errno())
-other = int(sys.argv[1])
-ask('record of another process:', 1, 14, 1, other)
-ask('records of its group:', 1, 14, 2, int(sys.argv[2]))
-ask('record of itself:', 1, 14, 1, os.getpid())
-ask('kern.boottime:', 1, 21)
-";
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn report_experiments() {
-        require_sandbox();
-        for mode in ["fork", "setsid"] {
-            for load in [false, true] {
-                rates(mode, load).await;
-            }
-        }
-
-        let workspace = workspace();
-        let root = workspace.path().parent().unwrap().to_path_buf();
-        let outside = Command::new("/bin/bash").args(["-c", NAMES]).output().unwrap();
-        println!("EXPERIMENT outside:\n{}", String::from_utf8_lossy(&outside.stdout));
-        for socket in [true, false] {
-            let profile = format!("{PROFILE}\n{}", network(socket));
-            println!("EXPERIMENT network on, resolver socket {socket}:\n{}", sandboxed(&profile, &root, LOOKUPS));
-            println!("EXPERIMENT network on, resolver socket {socket}, names:\n{}", sandboxed(&profile, &root, NAMES));
-        }
-
-        std::fs::write(root.join("workspace").join("record.py"), RECORD).unwrap();
-        let mut holder = Command::new("sleep").arg("30").spawn().unwrap();
-        // SAFETY: getpgid reads one process's group.
-        let command = format!("python3 record.py {} {}", holder.id(), unsafe { libc::getpgid(holder.id() as i32) });
-        let without = PROFILE.replace("  (sysctl-name-prefix \"kern.proc.pgrp.\")\n", "").replace("  (sysctl-name-prefix \"kern.proc.pid.\")\n", "");
-        assert_ne!(without, PROFILE);
-        let variants = [
-            ("the profile", PROFILE.to_string()),
-            ("the profile without kern.proc.pid. and kern.proc.pgrp.", without.clone()),
-            (
-                "the profile, then a refusal of kern.proc.",
-                format!("{without}\n(deny sysctl-read (sysctl-name-prefix \"kern.proc.\"))\n(deny sysctl-read (sysctl-name \"kern.boottime\"))"),
-            ),
-            (
-                "allow default, deny sysctl-read and process-info*",
-                "(version 1)(allow default)(deny sysctl-read)(deny process-info*)".to_string(),
-            ),
-            (
-                "allow default, deny sysctl-read of kern.proc by prefix",
-                "(version 1)(allow default)(deny sysctl-read (sysctl-name-prefix \"kern.proc\"))(deny sysctl-read (sysctl-name \"kern.boottime\"))".to_string(),
-            ),
-            (
-                "allow default, deny sysctl-read of kern.proc by regex",
-                "(version 1)(allow default)(deny sysctl-read (sysctl-name-regex #\"^kern\\.proc\"))".to_string(),
-            ),
-            (
-                "allow default, deny sysctl*",
-                "(version 1)(allow default)(deny sysctl*)".to_string(),
-            ),
-        ];
-        for (name, profile) in variants {
-            println!("EXPERIMENT records under {name}:\n{}", sandboxed(&profile, &root, &command));
-        }
-        let _ = holder.kill();
-        let _ = holder.wait();
     }
 }

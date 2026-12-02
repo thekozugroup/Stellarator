@@ -7,7 +7,8 @@
 ; codex-rs/sandboxing/src/seatbelt_read_only_platform_defaults.sbpl. Modified: one profile; no
 ; terminal devices; no lookup of user accounts or of the per-user temporary folder; /private/etc,
 ; /Library and /private/var/db narrowed to lists; no POSIX semaphores, no power management client,
-; no machine-wide preferences file; Homebrew, the developer tools and the sample's folder added.
+; no machine-wide preferences file, no process-group lists; Homebrew, the developer tools and the
+; sample's folder added.
 ; See crates/shell/NOTICE.md.
 ;
 ; A later rule wins over an earlier one for the same operation. (param "FOLDER") is the sample's
@@ -22,9 +23,10 @@
 (allow process-exec)
 (allow process-fork)
 ; A command signals and inspects its own processes only. Two exceptions no rule closes: macOS 26
-; answers sysctl's KERN_PROC_PID (a process's name, user, parent and start time) and KERN_PROCARGS2
-; (its command line and environment) for any process of the user under every profile tried, even
-; (deny sysctl*) and (deny process-info*). docs/shell-sandbox.md, "What is not enforced".
+; answers sysctl's KERN_PROC_PID (a process's name, user, parent and start time) for any process,
+; and KERN_PROCARGS2 (its command line and environment) for any process of the user, under every
+; profile tried: (deny sysctl*), (deny process-info*), and denies of kern.proc by name, prefix and
+; regex. docs/shell-sandbox.md, "What is not enforced".
 (allow signal (target same-sandbox))
 (allow process-info* (target same-sandbox))
 
@@ -88,7 +90,10 @@
   (sysctl-name "kern.ostype")
   (sysctl-name "kern.osvariant_status")
   (sysctl-name "kern.osversion")
-  (sysctl-name-prefix "kern.proc.pgrp.")
+  ; KERN_PROC_PID: answered without this rule too, for any process (above); kept for a release
+  ; that would honor it, where a program's questions about itself would otherwise fail. Not here,
+  ; though Codex allows it: kern.proc.pgrp., the list of a process group, which this rule's
+  ; absence does refuse.
   (sysctl-name-prefix "kern.proc.pid.")
   (sysctl-name "kern.secure_kernel")
   ; Python's ProcessPoolExecutor asks for this through sysconf(_SC_SEM_NSEMS_MAX).

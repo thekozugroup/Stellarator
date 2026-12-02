@@ -103,7 +103,7 @@ the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens o
 | System V shared memory, semaphores and message queues | refused by seccomp | refused by number in the profile: Seatbelt's "refuse everything" does not cover them | |
 | Named POSIX semaphores, which every program of the user shares by name and which outlive the command | Landlock: `/dev/shm` is not writable | Seatbelt: refused. On macOS they are shared by every user, from one table of 10,000 for the machine | |
 | The user's names (login name, account name, full name) are not readable | `/etc/passwd`, `/etc/group` and the login records (`/run/utmp`) are not readable | the directory service is not reachable; `getlogin` (the login name, which the kernel keeps per session and `setsid` copies) is refused by number in the profile; the configuration daemon, whose store holds the name of the user at the console, is not reachable, with the network on too. **Not** the account name in the environments of the user's processes (`USER`, `LOGNAME`, `HOME=/Users/<name>`), which the kernel gives any command ([What is not enforced](#what-is-not-enforced)) | |
-| Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | **no**: the kernel's record of any process is readable by its number ([What is not enforced](#what-is-not-enforced)). The list of all processes is refused, and `ps` is set-user-ID and refused | |
+| Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | **no**: the kernel's record of any process is readable by its number ([What is not enforced](#what-is-not-enforced)). The lists of all processes and of a process group are refused, and `ps` is set-user-ID and refused | |
 | No driver of the computer is reached | only `/dev/null`, `zero`, `full`, `random` and `urandom` open | Seatbelt: no IOKit client. Codex allows the power manager's, through which the computer can be put to sleep | |
 | The environment is the fixed list | yes | yes | |
 | Stellarator's environment, and other processes' environments and command lines, are not readable | yes: `/proc/<pid>/environ` is never readable; command lines only with `show_processes` | **no**: the kernel answers them for any process of the user, whatever the profile says ([What is not enforced](#what-is-not-enforced)) | |
@@ -242,6 +242,12 @@ macOS:
   (some 40 scans), killing those it finds; when processes are still found after 2 seconds, the
   slot is not given out (`create` takes the next free one) until a later look finds none. The
   next sample of the slot is reached only by a chain that every scan of the three looks missed.
+  How likely a miss is was measured on `macos-26-intel` (December 2026): a C program that forks
+  the next process and ends, 550 to 2,300 processes a second, with and without a session of its
+  own each, and with twice as many busy processes as processors beside it, was seen by every one
+  of about 4,500 scans (two runs), also by the scan used before, which only goes through the
+  list of all processes. The look at the newest processes and the 100 ms at a slot's release are
+  a margin for a busier computer; no chain that escaped was seen.
 - **The kernel's process limit is a ceiling the commands share.** `RLIMIT_NPROC` counts every
   process of the user, so it cannot be a command's limit; it bounds what the commands start in
   the half second between two counts. Each command's is the number of the user's own processes
@@ -258,7 +264,13 @@ macOS:
 - **With `network: true` the system resolver's Unix socket is open**
   (`/private/var/run/mDNSResponder`). Besides name lookups it serves the rest of DNS-SD: a command
   can browse and register Bonjour services on the local network. Most of that is also possible by
-  multicast once the network is on.
+  multicast once the network is on. Browsing shows the services this Mac advertises, named after
+  the computer (`dns-sd -B _ssh._tcp` with Remote Login on gives the computer's name), so the
+  computer's name is readable this way. The socket cannot be closed without losing name lookups:
+  without it, on macOS 26.6, curl, Python, Node, git and Perl failed to resolve any name; only
+  `host` and `dig`, which ask the DNS server themselves, still did (December 2026, `macos-26-intel`;
+  the lookup service `com.apple.dnssd.service`, which stays allowed, did not answer them). Runs in
+  the REPL format replace the computer's name in output.
 - **A command reads the command line and environment of every process of the user**,
   Stellarator's own included, **and the record of every process on the computer.** `sysctl` with
   `KERN_PROCARGS2` gives a process's program, arguments and environment as they were when it
@@ -266,20 +278,32 @@ macOS:
   terminal, in the environment of every program started there. `KERN_PROC_PID` gives any process's
   name (16 characters), user, parent, process group and start time, and a loop over the numbers
   finds them all: the apps the user runs, by name. macOS 26 answers both under every profile
-  tried: `(deny sysctl*)` and `(deny process-info*)` refused other settings and left these two
-  answered, with nothing in the system log. The kernel itself refuses `KERN_PROCARGS2` for
+  tried: `(deny sysctl*)`, `(deny process-info*)`, and refusals of `kern.proc` by name, by prefix
+  and by regular expression refused other settings and left these two answered, with nothing in
+  the system log. The profile's rule for `kern.proc.pid.` changes nothing either way and is kept,
+  for a release that would honor it, where a program's questions about itself would otherwise
+  fail. The kernel itself refuses `KERN_PROCARGS2` for
   another user's process, so what would close it is a user account of its own for commands (the
   second mechanism under [Windows](#windows)), which needs an installation step. Until then, on
   macOS: start Stellarator without tokens in its environment (enter the Hugging Face token in the
   settings), and know that the command lines and environments of the user's other programs are
-  readable. Refused: the list of all processes (`kern.proc.all`) and `ps`. `show_processes`
-  changes nothing on macOS.
+  readable. Refused: the list of all processes (`kern.proc.all`), the list of a process group
+  (`kern.proc.pgrp`, which Codex allows), and `ps`. `show_processes` changes nothing on macOS.
 - **`getlogin` and `proc_rlimit_control` are refused by number**, as System V is: Seatbelt's
   "refuse everything" does not cover them. On a macOS that does not accept one of these rules,
   `support()` says so in its notes; without the `getlogin` rule a command reads the user's login
   name (`logname`), and a run that exports output should replace it as it does the host name.
 - **`/private/var/db/eligibilityd/eligibility.plist` is readable**: system frameworks read it at
   start. It can hold the country or region the Mac's features are offered in.
+- **POSIX shared memory named `/__KMP_REGISTERED_LIB_<number>` can be made, read and deleted.**
+  OpenMP runtimes (libomp, which PyTorch ships) register themselves under that name, and older
+  ones stop with "OMP: Error #179" when they cannot. Such an object is shared by every program on
+  the computer and stays until it is deleted or the computer restarts: a command can leave them
+  behind, without a limit on their number, see whether another sample made one, or delete one.
+- **Access lists.** A command can give the entries of its folder an access list that refuses
+  everyone, the user included, their deletion or the listing of a folder (`chmod +a`). Deleting
+  the folder takes such lists off first. A folder whose list refuses its listing cannot be
+  measured, so it counts as over the size cap, and the command is stopped at the next check.
 
 ## Limits and defaults
 
@@ -471,11 +495,17 @@ its number of entries.
 
 **Deleting a folder.** A command can leave its folder in any shape: folders without permissions,
 20,000 folders deep, paths longer than the system's 4,096 bytes, and on macOS files flagged
-immutable; a process left by a dead Stellarator could even swap a folder for a symlink while the
-folder is deleted. The delete walks by descriptor, with two descriptors open and nothing on the
-stack per level: each folder is opened beneath the one above without following a symlink, its mode
-(and on macOS its flags) is changed through a handle on the folder itself, and going up checks that
-`..` is the folder it came from. A symlink is deleted, never followed.
+immutable and access lists that refuse deletion to everyone; a process left by a dead Stellarator
+could even swap a folder for a symlink while the folder is deleted. The delete walks by
+descriptor, with two descriptors open and nothing on the stack per level: each folder is opened
+beneath the one above without following a symlink, its mode (and on macOS its flags and access
+list) is changed through a handle on the folder itself or by name beneath it, and going up checks
+that `..` is the folder it came from. A symlink is deleted, never followed. On macOS, which writes
+down the whole path of each folder it changes or deletes, so that each takes longer the deeper it
+is, the delete moves what is more than 32 folders deep up into the sample's folder (a third
+descriptor) and deletes it from there, so that no folder is changed deeper than that. Deleted in
+place, 2,000 levels took 14 s, each level longer than the one above it, and a command can build
+200,000 levels cheaply, from the bottom up.
 
 ## Proof
 
@@ -511,11 +541,12 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | The computer's name | `the_computers_name_is_not_readable` (macOS) | `scutil --get ComputerName` and `LocalHostName`, and the configuration's preferences file, network off and on, against the names `scutil` gives outside |
 | A chain of processes | `a_chain_of_processes_does_not_outlive_its_command` | a process that starts the next and ends, without pause, left by a command that exits 0: killed, and the next sample of the slot does not get what it writes |
 | A fast chain of processes | `a_fast_chain_of_processes_does_not_reach_the_next_sample`, `a_chain_of_sessions_does_not_reach_the_next_sample` | a C program that forks the next process and ends, as fast as the system allows, each in a session of its own in the second test, left by a command that exits 0: the run does not say all ended while it writes; the next sample, at the slot's path or the next slot's, finds none of the last sample's files, and the chain neither writes there nor reads its files |
+| Access lists | `access_lists_do_not_keep_a_folder_from_being_deleted` (macOS) | a command gives files, folders, its working folder, `home` and the sample's folder access lists that refuse everyone their deletion, the listing, and changes to the lists; one file is also flagged immutable: `close` deletes all of it |
 | The power manager | `the_power_manager_is_out_of_reach` (macOS) | `IOPMFindPowerManagement`, which opens its client; also tried from outside, where it opens |
 | Process records | `process_records_are_as_documented` (macOS) | `sysctl` for the list of all processes: refused; for launchd's command line: refused by the kernel (another user's); `KERN_PROC_PID` for launchd and a process outside, and the command line and environment of the process outside, with a token in it: answered. It asserts the leaks this page states, so that the page is corrected when macOS closes them |
 | The process ceiling | `the_process_ceiling_follows_the_users_own_processes` (macOS) | `ulimit -u` in a command that starts while another holds 200 processes: not 200 higher; then while the user's other programs run 200 more: higher by them; at most seven eighths of the user's limit. Unit test: the cap |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
-| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (2,000 on macOS, which records the whole path of each folder made or deleted, so each takes longer the deeper it is) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
+| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (on macOS made from the bottom up, as a command can make it cheaply) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
 
 Where they run: the Linux tests in `cargo test --workspace` on the `ubuntu-latest` runner, and
 `tests/sandbox.rs` once more as root there; the macOS tests on `macos-26-intel` and the Windows

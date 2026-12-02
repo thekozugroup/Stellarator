@@ -755,7 +755,7 @@ pub(crate) fn probe() -> Support {
     let mut notes = vec![
         "Apple marks sandbox-exec deprecated; a macOS release without it would leave Stellarator without a sandbox.".to_string(),
         "Memory and the number of processes are checked twice a second, not held by the kernel: a command can pass either limit for up to half a second.".to_string(),
-        "Unix sockets are not available to commands, except, with the network on, the system resolver's (mDNSResponder), which also browses and registers Bonjour services. With the network off, only socket pairs between a command's own processes work.".to_string(),
+        "Unix sockets are not available to commands, except, with the network on, the system resolver's (mDNSResponder), which also browses and registers Bonjour services (the services this Mac advertises carry its computer name). With the network off, only socket pairs between a command's own processes work.".to_string(),
         "A command can read the command line and environment of every process of the user, Stellarator's own as it started included, and the name and user of every process: the kernel answers these whatever the profile says. Start Stellarator without tokens in its environment.".to_string(),
     ];
     if !marks {

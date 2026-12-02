@@ -10,7 +10,8 @@
 //! - going back up opens `..` and checks that it is the folder the walk came from (device and
 //!   inode); when it is not (a folder was moved meanwhile), the walk reopens that folder by its
 //!   names from the top, and stops if they no longer lead to it;
-//! - two descriptors are open at any depth (the folder above the root, and the current one), and
+//! - two descriptors are open at any depth (the folder above the root, and the current one; on
+//!   macOS a delete also holds the root, into which it moves what is deeper than 32 folders), and
 //!   nothing recurses on the stack.
 
 use std::collections::HashSet;
@@ -278,6 +279,10 @@ fn enter_locked(dir: RawFd, name: &CStr, need: Need) -> io::Result<Option<Entere
         Err(e) => return Err(e),
     };
     let original = node.mode & 0o7777;
+    // An access list can refuse listing the folder to its owner whatever the mode.
+    if need == Need::Delete {
+        clear_acl_at(dir, name);
+    }
     let chmod = || {
         // SAFETY: a valid name; AT_SYMLINK_NOFOLLOW changes a symlink itself, never its target.
         let done = unsafe {
@@ -342,6 +347,51 @@ fn clear_flags_at(dir: RawFd, name: &CStr) {
             libc::FSOPT_NOFOLLOW,
         )
     };
+}
+
+/// Takes the access list off the entry `name` beneath `dir` (`chmod -N`), without following a
+/// symlink. A command may give an entry of its folder an access list that refuses its deletion,
+/// or the listing of a folder, to everyone, the user included (`chmod +a "everyone deny delete"`).
+#[cfg(target_os = "macos")]
+fn clear_acl_at(dir: RawFd, name: &CStr) {
+    let (mut list, mut value) = no_acl();
+    // SAFETY: an attribute list naming the access list, and a buffer with its value.
+    unsafe {
+        libc::setattrlistat(
+            dir,
+            name.as_ptr(),
+            (&mut list as *mut libc::attrlist).cast(),
+            value.as_mut_ptr().cast(),
+            value.len(),
+            libc::FSOPT_NOFOLLOW,
+        )
+    };
+}
+
+/// [`clear_acl_at`] for an open folder.
+#[cfg(target_os = "macos")]
+fn clear_acl_fd(fd: RawFd) {
+    let (mut list, mut value) = no_acl();
+    // SAFETY: as above, on a descriptor we hold.
+    unsafe { libc::fsetattrlist(fd, (&mut list as *mut libc::attrlist).cast(), value.as_mut_ptr().cast(), value.len(), 0) };
+}
+
+/// `setattrlist`'s list and value for "no access list": an `attrreference_t` to a `kauth_filesec`
+/// with `KAUTH_FILESEC_MAGIC` and `KAUTH_FILESEC_NOACL` entries (`<sys/kauth.h>`).
+#[cfg(target_os = "macos")]
+fn no_acl() -> (libc::attrlist, [u8; 52]) {
+    // SAFETY: a struct of plain numbers.
+    let mut list: libc::attrlist = unsafe { std::mem::zeroed() };
+    list.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+    list.commonattr = libc::ATTR_CMN_EXTENDED_SECURITY;
+    let mut value = [0u8; 52];
+    // The reference: where the filesec starts, counted from the reference, and its length.
+    value[0..4].copy_from_slice(&8i32.to_ne_bytes());
+    value[4..8].copy_from_slice(&44u32.to_ne_bytes());
+    // The filesec: magic, owner and group (zero: unchanged), then the list's entry count and flags.
+    value[8..12].copy_from_slice(&0x012c_c16du32.to_ne_bytes());
+    value[44..48].copy_from_slice(&u32::MAX.to_ne_bytes());
+    (list, value)
 }
 
 /// A folder the walk is in, or above.
@@ -532,12 +582,22 @@ pub(crate) fn measure(path: &Path, max_entries: u64) -> io::Result<Usage> {
     }
 }
 
-/// Deletes the entry `name` beneath `dir` that is not a folder (or is no longer one). On macOS an
-/// immutable or append-only flag is cleared first when the system refuses.
+/// Deletes the entry `name` beneath `dir` that is not a folder (or is no longer one). On macOS,
+/// when the system refuses, an immutable or append-only flag and the access lists of the entry
+/// and of the folder are cleared first.
 fn unlink(dir: RawFd, name: &CStr) -> io::Result<()> {
+    remove_entry(dir, name, 0)
+}
+
+/// Deletes the empty folder `name` beneath `dir`, as [`unlink`] does an entry.
+fn remove_dir(dir: RawFd, name: &CStr) -> io::Result<()> {
+    remove_entry(dir, name, libc::AT_REMOVEDIR)
+}
+
+fn remove_entry(dir: RawFd, name: &CStr, flags: libc::c_int) -> io::Result<()> {
     let once = || {
         // SAFETY: a valid name beneath a folder we hold.
-        if unsafe { libc::unlinkat(dir, name.as_ptr(), 0) } != 0 {
+        if unsafe { libc::unlinkat(dir, name.as_ptr(), flags) } != 0 {
             Err(last_error())
         } else {
             Ok(())
@@ -547,8 +607,10 @@ fn unlink(dir: RawFd, name: &CStr) -> io::Result<()> {
         Ok(()) => Ok(()),
         Err(e) if errno_is(&e, &[libc::ENOENT]) => Ok(()),
         #[cfg(target_os = "macos")]
-        Err(e) if errno_is(&e, &[libc::EPERM]) => {
+        Err(e) if errno_is(&e, &[libc::EPERM, libc::EACCES]) => {
             clear_flags_at(dir, name);
+            clear_acl_at(dir, name);
+            clear_acl_fd(dir);
             match once() {
                 Err(e) if errno_is(&e, &[libc::ENOENT]) => Ok(()),
                 other => other,
@@ -558,15 +620,40 @@ fn unlink(dir: RawFd, name: &CStr) -> io::Result<()> {
     }
 }
 
-fn remove_dir(dir: RawFd, name: &CStr) -> io::Result<()> {
-    // SAFETY: a valid name beneath a folder we hold.
-    if unsafe { libc::unlinkat(dir, name.as_ptr(), libc::AT_REMOVEDIR) } != 0 {
-        let error = last_error();
-        if !errno_is(&error, &[libc::ENOENT]) {
-            return Err(error);
+/// How deep a deleting walk goes on macOS before it moves the folders below up into the root.
+/// macOS writes down the whole path of each folder it changes or deletes (for FSEvents), so each
+/// takes longer the deeper it is (2,000 levels deleted where they stand took 14 s), and a command
+/// can build a tree of any depth at little cost, working two levels down: `mkdir u; mv t u/d;
+/// mv u t`. Moved up, no folder is changed deeper than this.
+#[cfg(target_os = "macos")]
+const LIFT_DEPTH: usize = 32;
+
+/// Moves the folder `name` beneath `dir` into `root`, under a name nothing there has, and returns
+/// that name; `None` when it cannot be moved (it is then deleted where it is). Nothing leaves the
+/// sample's folder: `root` is its top.
+#[cfg(target_os = "macos")]
+fn lift(dir: RawFd, name: &CStr, root: RawFd, counter: &mut u64) -> Option<CString> {
+    let mut cleared = false;
+    for _ in 0..16 {
+        *counter += 1;
+        let moved = CString::new(format!(".stellarator-deleting-{counter}")).expect("no NUL in a number");
+        // SAFETY: valid names beneath folders we hold; RENAME_EXCL replaces nothing.
+        if unsafe { libc::renameatx_np(dir, name.as_ptr(), root, moved.as_ptr(), libc::RENAME_EXCL) } == 0 {
+            return Some(moved);
         }
+        let error = last_error();
+        if errno_is(&error, &[libc::EEXIST]) {
+            continue;
+        }
+        if !cleared && errno_is(&error, &[libc::EPERM, libc::EACCES]) {
+            cleared = true;
+            clear_flags_at(dir, name);
+            clear_acl_at(dir, name);
+            continue;
+        }
+        return None;
     }
-    Ok(())
+    None
 }
 
 /// Deletes `path` and everything in it, whatever the modes, the depth or the length of the paths
@@ -581,6 +668,9 @@ pub(crate) fn remove(path: &Path) -> io::Result<()> {
         return unlink(top.as_raw_fd(), &name);
     };
     let frame = Frame::new(name, &entered, false);
+    // macOS: the root, into which folders deeper than `LIFT_DEPTH` are moved.
+    #[cfg(target_os = "macos")]
+    let (lift_into, mut lifted) = (entered.fd.try_clone()?, 0u64);
     let mut walk = Walk { top, frames: vec![frame], here: entered.fd };
     loop {
         let here = walk.here.as_raw_fd();
@@ -598,6 +688,13 @@ pub(crate) fn remove(path: &Path) -> io::Result<()> {
             continue;
         }
         if let Some(child) = frame.pending.pop() {
+            #[cfg(target_os = "macos")]
+            if walk.frames.len() >= LIFT_DEPTH {
+                if let Some(moved) = lift(here, &child, lift_into.as_raw_fd(), &mut lifted) {
+                    walk.frames[0].pending.push(moved);
+                    continue;
+                }
+            }
             match enter(here, &child, Need::Delete)? {
                 Some(entered) => {
                     walk.frames.push(Frame::new(child, &entered, false));
