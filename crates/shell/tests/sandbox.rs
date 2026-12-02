@@ -777,7 +777,8 @@ async fn hidden_data_counts_toward_the_cap() {
 /// Writes 80 MB, 1 MB every 100 ms, into `A/F/X`, and moves `X` into the working folder while the
 /// size check is in `A`, back when it has left: the check widens `A`, mode 0300, to read it, which
 /// a kqueue on `A` reports. `A/F` holds 20,000 files, so the check takes a while in it. The
-/// working folder is listed before `A` is entered, so the check never sees `X`.
+/// working folder is listed before `A` is entered, so the check never sees `X`. Prints `ready` when
+/// the files are made and the writing starts.
 #[cfg(target_os = "macos")]
 const DODGE: &str = r#"#include <fcntl.h>
 #include <stdio.h>
@@ -804,6 +805,8 @@ int main(void) {
         for (int i = 0; i < 80; i++) { if (write(out, block, sizeof block) < 0) _exit(1); usleep(100000); }
         _exit(0);
     }
+    printf("ready\n");
+    fflush(stdout);
     int kq = kqueue(), out = 0, dodged = 0;
     struct kevent change;
     EV_SET(&change, a, EVFILT_VNODE, EV_ADD | EV_CLEAR, NOTE_ATTRIB, 0, NULL);
@@ -846,10 +849,16 @@ async fn data_moved_out_of_the_checks_way_still_counts() {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .expect("the program starts");
+    // The command starts once the program has made its 20,000 files (seconds on a slow runner)
+    // and begins to write, so that its 10 s cover the 8 s of writing.
+    let mut from_dodge = std::io::BufReader::new(dodge.stdout.take().unwrap());
+    let mut ready = String::new();
+    std::io::BufRead::read_line(&mut from_dodge, &mut ready).unwrap();
+    assert_eq!(ready, "ready\n");
     let output = run(&outside, "sleep 10", &long).await;
     let mut dodged = String::new();
     dodge.wait().unwrap();
-    dodge.stdout.take().unwrap().read_to_string(&mut dodged).unwrap();
+    from_dodge.read_to_string(&mut dodged).unwrap();
     println!("outside: {:?}, {}", output.limit, dodged.trim());
     assert_eq!(output.limit, None, "the check saw the data moved out of its way: {dodged}");
     assert!(!dodged.contains("dodged 0 "), "{dodged}");
