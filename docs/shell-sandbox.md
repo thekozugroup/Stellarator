@@ -136,13 +136,13 @@ These hold on every platform:
   `mkdir -m 0`) is given read access for the moment the check reads it, then its mode is put back
   (on Linux a command's `chmod` waits for the check). A folder that cannot be read even so (on
   macOS, one flagged immutable, or with an access list that refuses its listing) counts as over
-  the cap. A command that renames the folders above the one being read while the check walks them
-  can hide what is under them from that check, and it can tell when a check starts (the widened
-  mode, or on Linux inotify). On macOS the command's processes are stopped (SIGSTOP) while the
-  check walks, and continued after: none can move or change anything meanwhile. A process the scan
-  for them misses (below, "Finding a command's processes is a scan") is not stopped; a program
-  outside the sandbox that moved the data out of the walk's way at each check hid 80 MB from it
-  in the test.
+  the cap. A command that moved folders out of the walk's way while it walks would hide what is
+  in them, and it can tell when a check starts (the widened mode, or on Linux inotify), so: on
+  Linux its `rename` and `link` wait while the check walks (the supervisor holds them); on macOS
+  the command's processes are stopped (SIGSTOP) while the check walks, and continued after: none
+  can move or change anything meanwhile. A process the scan for them misses (below, "Finding a
+  command's processes is a scan") is not stopped; a program outside the sandbox that moved the
+  data out of the walk's way at each check hid 80 MB from it in the test.
 - **Files a command deleted but keeps open** still take disk space and no folder lists them. The
   check adds those its processes hold open (Linux: `/proc/<pid>/fd`; macOS: `proc_pidfdinfo`). It
   does not see a file held only by a memory map, a file passed through a Unix socket pair and not

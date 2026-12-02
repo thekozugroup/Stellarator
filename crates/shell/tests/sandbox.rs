@@ -1125,7 +1125,6 @@ async fn the_workspace_cap_holds_while_the_supervisor_is_busy() {
 }
 
 /// 249 processes that hold 1,000 descriptors each, then 30 MB written against a 20 MB cap.
-#[cfg(target_os = "linux")]
 const DESCRIPTORS: &str = "import os, time
 ready, told = os.pipe()
 for _ in range(249):
@@ -1149,8 +1148,8 @@ print('finished')
 
 /// A check looks through the descriptors of the command's processes (for files they deleted but
 /// keep open), so a command decides how long it takes; that time does not put off the next check.
-/// Before, the next check waited twenty times as long as the last one took: 12 to 14 s here.
-#[cfg(target_os = "linux")]
+/// Before, the next check waited twenty times as long as the last one took: 12 to 14 s on Linux.
+/// macOS reads the descriptors with `proc_pidfdinfo`, while the command's processes are stopped.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_costly_check_does_not_put_off_the_next() {
     require_sandbox();
