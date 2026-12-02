@@ -250,7 +250,7 @@ def cargo(args: list[str], cwd: Path) -> str:
     for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_BUILD_TARGET"):
         env.pop(name, None)
     env["CARGO_TERM_COLOR"] = "never"
-    result = subprocess.run(["cargo", *args], cwd=cwd, env=env, capture_output=True, text=True)
+    result = subprocess.run(["cargo", *args], cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8")
     if result.returncode != 0:
         die(f"`cargo {' '.join(args)}` failed in {cwd}:\n{result.stderr.strip()}\n"
             "Run `cargo fetch --locked` in the repository root and in app/ first.")
@@ -278,7 +278,7 @@ def tree(workspace: Path, packages: tuple[str, ...], target: str, locked: bool =
         name, version, source = m.groups()
         if source is None:
             found.add((name, version))
-        elif not (source.startswith("/") or re.match(r"[A-Za-z]:\\", source)):
+        elif "://" in source or source.startswith("registry"):  # git or another registry; else a path
             die(f"{name} {version} comes from {source}: only crates.io and path packages are handled")
     return found
 
