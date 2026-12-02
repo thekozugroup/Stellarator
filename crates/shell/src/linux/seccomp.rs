@@ -5,21 +5,21 @@
 //! - an error, for the network, for other ways out (io_uring, ptrace, mounts, namespaces, the
 //!   kernel keyring, ...) and for extended attributes;
 //! - the supervisor (`notify.rs`), for the calls whose answer depends on which file or process
-//!   they name: `chmod`, `chown` and `utimes` (Landlock does not cover them), `setsid` (so that
-//!   every session of the command is known when it is killed) and, before Landlock ABI 6, signals;
+//!   they name, or on how many the command has: `chmod`, `chown` and `utimes` (Landlock does not
+//!   cover them), `setsid` (so that every session of the command is known when it is killed), new
+//!   processes and threads (counted), and, before Landlock ABI 6, signals;
 //! - allowed, for everything else.
 //!
 //! Unix sockets are closed off entirely, not only with the network off: Landlock does not check
-//! `connect` on a socket path, and the session's D-Bus, a Docker socket or an SSH agent would be a
-//! way to run things outside the sandbox. `socketpair` stays, for pipes between a command's own
-//! processes.
+//! `connect` or `sendto` on a socket path, and the session's D-Bus, a Docker socket, an SSH agent
+//! or the system log would be a way out. `socketpair` stays for the connected kinds (stream and
+//! seqpacket), for pipes between a command's own processes.
 
 use libc::{c_long, sock_filter};
 
 // Classic BPF.
 const LD_ABS: u16 = 0x20; // BPF_LD | BPF_W | BPF_ABS
 const JEQ: u16 = 0x15; // BPF_JMP | BPF_JEQ | BPF_K
-#[cfg(target_arch = "x86_64")]
 const JGE: u16 = 0x35; // BPF_JMP | BPF_JGE | BPF_K
 const JSET: u16 = 0x45; // BPF_JMP | BPF_JSET | BPF_K
 const AND: u16 = 0x54; // BPF_ALU | BPF_AND | BPF_K
@@ -173,12 +173,78 @@ pub(crate) fn process_calls() -> Vec<c_long> {
 }
 
 /// `CLONE_THREAD`: the new task is a thread of the caller, not a process.
-const CLONE_THREAD: u32 = 0x0001_0000;
+pub(crate) const CLONE_THREAD: u32 = 0x0001_0000;
 
-/// The filter for one command. `network`: the caller turned the network on. `mediate_signals`:
-/// the kernel's Landlock cannot scope signals, so the supervisor answers them. `count_processes`:
-/// the command has a process limit, so the supervisor is asked before each new process.
-pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: bool) -> Vec<sock_filter> {
+const SYS_MEMFD_SECRET: c_long = 447;
+
+/// What the filter of one command depends on.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Rules {
+    /// The caller turned the network on.
+    pub(crate) network: bool,
+    /// The kernel's Landlock cannot scope signals, so the supervisor answers them.
+    pub(crate) mediate_signals: bool,
+    /// The command has a process limit: the supervisor is asked before each new process.
+    pub(crate) count_processes: bool,
+    /// The command has a thread limit: the supervisor is asked before each new thread as well.
+    pub(crate) count_threads: bool,
+}
+
+/// Where a test in a [`Block`] goes on.
+#[derive(Clone, Copy)]
+enum To {
+    Next,
+    Deny,
+    Allow,
+}
+
+/// The body of a block, written with named targets. Past its last test it allows.
+struct Block(Vec<(sock_filter, To, To)>);
+
+impl Block {
+    fn load(k: u32) -> Self {
+        Self(vec![(stmt(LD_ABS, k), To::Next, To::Next)])
+    }
+
+    fn test(mut self, code: u16, k: u32, yes: To, no: To) -> Self {
+        self.0.push((jump(code, k, 0, 0), yes, no));
+        self
+    }
+
+    fn op(mut self, code: u16, k: u32) -> Self {
+        self.0.push((stmt(code, k), To::Next, To::Next));
+        self
+    }
+
+    /// The instructions, then "allow" (also where the tests run out) and `deny`.
+    fn finish(self, deny: sock_filter) -> Vec<sock_filter> {
+        let (allow_at, deny_at) = (self.0.len(), self.0.len() + 1);
+        let mut body: Vec<sock_filter> = self
+            .0
+            .into_iter()
+            .enumerate()
+            .map(|(i, (mut ins, yes, no))| {
+                let offset = |to| match to {
+                    To::Next => 0,
+                    To::Deny => (deny_at - i - 1) as u8,
+                    To::Allow => (allow_at - i - 1) as u8,
+                };
+                if ins.code & 0x07 == 0x05 {
+                    ins.jt = offset(yes);
+                    ins.jf = offset(no);
+                }
+                ins
+            })
+            .collect();
+        body.push(stmt(RET, ALLOW));
+        body.push(deny);
+        body
+    }
+}
+
+/// The filter for one command.
+pub(crate) fn program(rules: Rules) -> Vec<sock_filter> {
+    let Rules { network, mediate_signals, count_processes, count_threads } = rules;
     let mut p = Program(Vec::with_capacity(256));
 
     // Only the native table: a filter written for it means nothing for another one, so a 32-bit
@@ -224,19 +290,20 @@ pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: boo
             libc::EPERM,
         );
     }
-    // A pair of connected Unix sockets, except datagram ones: a datagram socket can be pointed at
-    // another socket's path afterwards.
+    // A pair of connected Unix sockets of the two connected kinds, and no other: a datagram socket
+    // (SOCK_DGRAM, and SOCK_RAW, which Unix sockets take as datagram) can send to any socket's
+    // path, the system log's included. A stream or seqpacket pair stays connected to its peer: the
+    // kernel ignores an address given to sendto on it, and connect fails. Rust's standard library
+    // makes a seqpacket pair to start a process (cargo starting rustc).
     p.block(
         libc::SYS_socketpair,
-        vec![
-            stmt(LD_ABS, arg(0)),
-            jump(JEQ, libc::AF_UNIX as u32, 0, 3),
-            stmt(LD_ABS, arg(1)),
-            stmt(AND, 0xf),
-            jump(JEQ, libc::SOCK_DGRAM as u32, 0, 1),
-            deny,
-            allow,
-        ],
+        Block::load(arg(0))
+            .test(JEQ, libc::AF_UNIX as u32, To::Next, To::Deny)
+            .op(LD_ABS, arg(1))
+            .op(AND, 0xf)
+            .test(JEQ, libc::SOCK_STREAM as u32, To::Allow, To::Next)
+            .test(JEQ, libc::SOCK_SEQPACKET as u32, To::Allow, To::Deny)
+            .finish(deny),
     );
 
     // ---- Other ways out -------------------------------------------------------------------
@@ -255,11 +322,13 @@ pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: boo
         ],
         libc::ENOSYS,
     );
-    // New namespaces: a user namespace hands out capabilities inside it. A new thread is allowed;
-    // a new process is counted by the supervisor when the command has a process limit. The kernel's
-    // own limit (RLIMIT_NPROC) counts every process of the user, so one command's processes would
-    // use up another's allowance.
-    let new_process = if count_processes { stmt(RET, USER_NOTIF) } else { allow };
+    // New namespaces: a user namespace hands out capabilities inside it. New processes and threads
+    // are counted by the supervisor when the command has a limit on them. The kernel's own limit
+    // (RLIMIT_NPROC) counts every process and thread of the user, so one command's would use up
+    // another's allowance, and the user's own programs'.
+    let ask = stmt(RET, USER_NOTIF);
+    let new_thread = if count_threads { ask } else { allow };
+    let new_process = if count_processes || count_threads { ask } else { allow };
     p.block(
         libc::SYS_clone,
         vec![
@@ -267,12 +336,12 @@ pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: boo
             jump(JSET, CLONE_NAMESPACES, 0, 1),
             deny,
             jump(JSET, CLONE_THREAD, 0, 1),
-            allow,
+            new_thread,
             new_process,
         ],
     );
     #[cfg(target_arch = "x86_64")]
-    if count_processes {
+    if count_processes || count_threads {
         p.notify(&[libc::SYS_fork, libc::SYS_vfork]);
     }
     p.deny(
@@ -341,6 +410,22 @@ pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: boo
     );
     p.notify(&metadata_calls());
 
+    // ---- Memory the memory limit does not count ---------------------------------------------
+    // RLIMIT_DATA counts a process's private memory only. Shared anonymous memory and memfd files
+    // are shared memory (Shmem), which no limit of the process counts: refused, so that the memory
+    // limit holds. ("Not implemented" for memfd, where libraries fall back on a file.) Shared
+    // file mappings stay: their pages are the file's, in the workspace, counted by its size cap.
+    p.deny(&[libc::SYS_memfd_create, SYS_MEMFD_SECRET], libc::ENOSYS);
+    const MAP_SHARED: u32 = 0x01; // MAP_SHARED_VALIDATE (0x03) has the bit too
+    const MAP_ANONYMOUS: u32 = 0x20;
+    p.block(
+        libc::SYS_mmap,
+        Block::load(arg(3))
+            .test(JSET, MAP_ANONYMOUS, To::Next, To::Allow)
+            .test(JSET, MAP_SHARED, To::Deny, To::Allow)
+            .finish(deny),
+    );
+
     // ---- Memory and queues shared by name with every process of the user ----------------------
     // System V shared memory, semaphores and message queues, and POSIX message queues: another
     // program's (an X server's images, a database's buffers) could be attached.
@@ -368,7 +453,6 @@ pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: boo
     // ---- Processes --------------------------------------------------------------------------
     p.notify(&[libc::SYS_setsid]);
     // On itself (process 0) a process may set what it likes; any other number is asked about.
-    let ask = stmt(RET, USER_NOTIF);
     for nr in [
         libc::SYS_prlimit64,
         libc::SYS_sched_setaffinity,
@@ -391,22 +475,35 @@ pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: boo
             ],
         );
     }
+    // A descriptor's owner gets a signal (any signal, with F_SETSIG) when the descriptor is ready:
+    // a signal to a process of the caller's choice. Landlock ABI 6 checks the owner.
+    const FIOSETOWN: u32 = 0x8901;
+    const SIOCSPGRP: u32 = 0x8902;
     if mediate_signals {
         p.notify(&signal_calls());
-        // A descriptor's owner gets a signal (any signal, with F_SETSIG) when the descriptor is
-        // ready: a signal to a process of the caller's choice. Landlock ABI 6 checks the owner.
         const F_SETOWN: u32 = 8;
         const F_SETOWN_EX: u32 = 15;
-        const FIOSETOWN: u32 = 0x8901;
-        const SIOCSPGRP: u32 = 0x8902;
         p.block(
             libc::SYS_fcntl,
             vec![stmt(LD_ABS, arg(1)), jump(JEQ, F_SETOWN, 1, 0), jump(JEQ, F_SETOWN_EX, 0, 1), deny, allow],
         );
-        p.block(
-            libc::SYS_ioctl,
-            vec![stmt(LD_ABS, arg(1)), jump(JEQ, FIOSETOWN, 1, 0), jump(JEQ, SIOCSPGRP, 0, 1), deny, allow],
-        );
+    }
+    // The network interfaces, with the network off: the generic socket requests (SIOCGIFCONF,
+    // SIOCGIFHWADDR, SIOCETHTOOL, ...) and the wireless ones answer on any socket, a socket pair's
+    // too, with every interface's addresses, MAC and network name. The range holds the old-style
+    // requests from SIOCGIFNAME (0x8910) to the last wireless one (0x8BFF); below it stay
+    // FIOGETOWN, SIOCATMARK and the time stamps. The kernel reads the request as 32 bits.
+    // With the network on, the routing socket tells the same.
+    const INTERFACES: std::ops::Range<u32> = 0x8910..0x8C00;
+    if mediate_signals || !network {
+        let mut ioctl = Block::load(arg(1));
+        if mediate_signals {
+            ioctl = ioctl.test(JEQ, FIOSETOWN, To::Deny, To::Next).test(JEQ, SIOCSPGRP, To::Deny, To::Next);
+        }
+        if !network {
+            ioctl = ioctl.test(JGE, INTERFACES.start, To::Next, To::Allow).test(JGE, INTERFACES.end, To::Allow, To::Deny);
+        }
+        p.block(libc::SYS_ioctl, ioctl.finish(deny));
     }
 
     p.0.push(allow);
@@ -417,13 +514,24 @@ pub(crate) fn program(network: bool, mediate_signals: bool, count_processes: boo
 mod tests {
     use super::*;
 
+    fn every_rules() -> Vec<Rules> {
+        let mut all = Vec::new();
+        for bits in 0..16u8 {
+            all.push(Rules {
+                network: bits & 1 != 0,
+                mediate_signals: bits & 2 != 0,
+                count_processes: bits & 4 != 0,
+                count_threads: bits & 8 != 0,
+            });
+        }
+        all
+    }
+
     /// Every jump lands inside the program, and the program ends by returning.
     #[test]
     fn the_filter_is_well_formed() {
-        for (network, signals, processes) in
-            [(false, false, true), (false, true, false), (true, false, false), (true, true, true)]
-        {
-            let program = program(network, signals, processes);
+        for rules in every_rules() {
+            let program = program(rules);
             assert!(program.len() < 4096);
             for (i, ins) in program.iter().enumerate() {
                 if ins.code & 0x07 == 0x05 {
@@ -433,6 +541,103 @@ mod tests {
                 }
             }
             assert_eq!(program.last().map(|i| (i.code, i.k)), Some((RET, ALLOW)));
+        }
+    }
+
+    /// What the filter answers to one call, worked out as the kernel does.
+    fn answer(rules: Rules, nr: c_long, args: [u64; 6]) -> u32 {
+        let program = program(rules);
+        // struct seccomp_data as 32-bit words: nr, arch, the instruction pointer, the arguments.
+        let mut data = [0u32; 16];
+        data[0] = nr as u32;
+        data[1] = NATIVE_ARCH;
+        for (i, a) in args.iter().enumerate() {
+            data[4 + 2 * i] = *a as u32;
+            data[5 + 2 * i] = (*a >> 32) as u32;
+        }
+        let (mut accumulator, mut pc) = (0u32, 0usize);
+        loop {
+            let ins = program[pc];
+            pc += 1;
+            let jump = |taken: bool| if taken { ins.jt as usize } else { ins.jf as usize };
+            match ins.code {
+                LD_ABS => accumulator = data[(ins.k / 4) as usize],
+                AND => accumulator &= ins.k,
+                RET => return ins.k,
+                JEQ => pc += jump(accumulator == ins.k),
+                JGE => pc += jump(accumulator >= ins.k),
+                JSET => pc += jump(accumulator & ins.k != 0),
+                code => panic!("instruction {code:#x} at {}", pc - 1),
+            }
+        }
+    }
+
+    const REFUSED: u32 = 0x0005_0000 | libc::EPERM as u32;
+
+    #[test]
+    fn socket_pairs_are_connected_unix_pairs_only() {
+        for rules in every_rules() {
+            let pair = |family: i32, kind: i32| answer(rules, libc::SYS_socketpair, [family as u64, kind as u64, 0, 0, 0, 0]);
+            assert_eq!(pair(libc::AF_UNIX, libc::SOCK_STREAM), ALLOW);
+            assert_eq!(pair(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK), ALLOW);
+            assert_eq!(pair(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC), ALLOW);
+            for kind in [libc::SOCK_DGRAM, libc::SOCK_RAW, libc::SOCK_RDM, 10, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC] {
+                assert_eq!(pair(libc::AF_UNIX, kind), REFUSED, "{rules:?} type {kind:#x}");
+            }
+            assert_eq!(pair(libc::AF_INET, libc::SOCK_STREAM), REFUSED);
+            assert_eq!(pair(libc::AF_TIPC, libc::SOCK_RDM), REFUSED);
+        }
+    }
+
+    #[test]
+    fn interface_requests_are_refused_with_the_network_off() {
+        const SIOCGIFHWADDR: u64 = 0x8927;
+        for rules in every_rules() {
+            let ioctl = |request: u64| answer(rules, libc::SYS_ioctl, [3, request, 0, 0, 0, 0]);
+            let interfaces = if rules.network { ALLOW } else { REFUSED };
+            // SIOCGIFNAME, SIOCGIFCONF, SIOCGIFHWADDR, SIOCETHTOOL, SIOCGIWESSID, the last wireless one.
+            for request in [0x8910, 0x8912, SIOCGIFHWADDR, 0x8946, 0x8B1B, 0x8BFF] {
+                assert_eq!(ioctl(request), interfaces, "{rules:?} {request:#x}");
+            }
+            // The kernel reads the request as 32 bits: high bits do not hide it.
+            assert_eq!(ioctl(0x1_0000_0000 | SIOCGIFHWADDR), interfaces, "{rules:?}");
+            // Terminals, FIONREAD, SIOCATMARK, FIOGETOWN, a file system request, the next range.
+            for request in [0x5401, 0x541B, 0x8905, 0x8903, 0x8008_6601, 0x8C00] {
+                assert_eq!(ioctl(request), ALLOW, "{rules:?} {request:#x}");
+            }
+            let owner = if rules.mediate_signals { REFUSED } else { ALLOW };
+            assert_eq!(ioctl(0x8901), owner, "{rules:?} FIOSETOWN");
+            assert_eq!(ioctl(0x8902), owner, "{rules:?} SIOCSPGRP");
+        }
+    }
+
+    #[test]
+    fn shared_memory_outside_the_limit_is_refused() {
+        const PRIVATE: u64 = 0x02;
+        const SHARED: u64 = 0x01;
+        const SHARED_VALIDATE: u64 = 0x03;
+        const ANONYMOUS: u64 = 0x20;
+        for rules in every_rules() {
+            let mmap = |flags: u64| answer(rules, libc::SYS_mmap, [0, 4096, 3, flags, u64::MAX, 0]);
+            assert_eq!(mmap(SHARED | ANONYMOUS), REFUSED);
+            assert_eq!(mmap(SHARED_VALIDATE | ANONYMOUS), REFUSED);
+            assert_eq!(mmap(PRIVATE | ANONYMOUS), ALLOW);
+            assert_eq!(mmap(SHARED), ALLOW, "a file's pages are the file's");
+            assert_eq!(mmap(PRIVATE), ALLOW);
+            assert_eq!(answer(rules, libc::SYS_memfd_create, [0; 6]), 0x0005_0000 | libc::ENOSYS as u32);
+        }
+    }
+
+    #[test]
+    fn new_threads_and_processes_go_to_the_supervisor_when_counted() {
+        const SIGCHLD: u64 = 17;
+        let thread = (CLONE_THREAD | 0x0000_0100 | 0x0000_0800) as u64 | SIGCHLD; // with CLONE_VM, CLONE_SIGHAND
+        for rules in every_rules() {
+            let clone = |flags: u64| answer(rules, libc::SYS_clone, [flags, 0, 0, 0, 0, 0]);
+            let counted = |yes: bool| if yes { USER_NOTIF } else { ALLOW };
+            assert_eq!(clone(thread), counted(rules.count_threads), "{rules:?}");
+            assert_eq!(clone(SIGCHLD), counted(rules.count_processes || rules.count_threads), "{rules:?}");
+            assert_eq!(clone(0x1000_0000 | SIGCHLD), REFUSED, "{rules:?} CLONE_NEWUSER");
         }
     }
 }

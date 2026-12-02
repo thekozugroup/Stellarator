@@ -38,6 +38,8 @@ pub struct Enforced {
     pub memory: bool,
     /// The number of processes is limited.
     pub processes: bool,
+    /// The number of threads, over all of a command's processes, is limited.
+    pub threads: bool,
     /// The size of a file a command writes is limited.
     pub file_size: bool,
     /// The number of open files is limited.

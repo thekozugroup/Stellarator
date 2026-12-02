@@ -162,6 +162,40 @@ async fn a_command_cannot_read_outside_its_workspace() {
         let output = run(&workspace, "ls ..", &options).await;
         assert_eq!(output.stdout.text, "home\ntmp\nworkspace\n", "{name}");
     }
+
+    // Linux: private keys beside the certificate stores (a command run as root owns them), and what
+    // names the computer's services, processes, boot and network interfaces.
+    if cfg!(target_os = "linux") {
+        let keys = "cat /etc/ssl/private/* /etc/pki/tls/private/* /etc/pki/entitlement/* 2>/dev/null; ls /etc/ssl /etc/pki";
+        let identity = "cat /proc/sys/kernel/random/boot_id; ls /proc/sys/net/ipv4/conf /proc/sys/net/ipv6/conf; \
+                        cat /proc/sys/kernel/hostname";
+        // The cgroup tree names services and lists process numbers. With show_processes, the
+        // command's own cgroup is readable (Java reads its limits there).
+        let cgroups = "find /sys/fs/cgroup -name cgroup.procs -exec cat {} +";
+        // What tools need stays: the certificates, the TLS settings, kernel settings on the list.
+        let needed = "cat /proc/sys/kernel/osrelease /proc/sys/vm/overcommit_memory > /dev/null && echo settings; \
+                      if [ -e /etc/ssl/certs/ca-certificates.crt ]; then head -c 27 /etc/ssl/certs/ca-certificates.crt; echo; else echo -----BEGIN CERTIFICATE-----; fi; \
+                      python3 -c 'import ssl; c = ssl.create_default_context(); print(\"tls\")'";
+        for (name, options) in variants() {
+            for show_processes in [false, true] {
+                let options = RunOptions { show_processes, ..options.clone() };
+                let output = run(&workspace, keys, &options).await;
+                assert!(output.stdout.text.is_empty(), "{name}: {}", text(&output));
+                if std::fs::read_dir("/etc/ssl/private").is_ok_and(|mut d| d.next().is_some()) {
+                    assert!(output.stderr.text.contains("Permission denied"), "{name}: {}", text(&output));
+                }
+                // With show_processes all of /proc is readable, as documented.
+                if !show_processes {
+                    for command in [identity, cgroups] {
+                        let output = run(&workspace, command, &options).await;
+                        assert!(output.stdout.text.is_empty(), "{name}: {}", text(&output));
+                    }
+                }
+                let output = run(&workspace, needed, &options).await;
+                assert_eq!(output.stdout.text, "settings\n-----BEGIN CERTIFICATE-----\ntls\n", "{name}: {}", text(&output));
+            }
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -298,7 +332,80 @@ async fn the_network_is_off_unless_the_caller_turns_it_on() {
         }
     }
     let _ = std::fs::remove_file(&socket);
+
+    // Nor a datagram socket outside (the system log's, journald's), through a socket pair of a
+    // datagram kind: SOCK_RAW is one for Unix sockets. Pairs of the connected kinds still work.
+    if cfg!(target_os = "linux") {
+        let path = std::env::temp_dir().join(format!("stl-{}.dgram", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let log = std::os::unix::net::UnixDatagram::bind(&path).expect("a datagram socket");
+        log.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        std::fs::write(workspace.path().join("pairs.pl"), PAIRS).unwrap();
+        let command = format!("perl pairs.pl '{}'", path.display());
+        for (name, options) in variants() {
+            for network in [false, true] {
+                let output = run(&workspace, &command, &RunOptions { network, ..options.clone() }).await;
+                let mut datagram = [0u8; 64];
+                let arrived = log.recv(&mut datagram).ok().map(|n| String::from_utf8_lossy(&datagram[..n]).into_owned());
+                assert_eq!(arrived, None, "{name}, network {network}: {}", text(&output));
+                let out = &output.stdout.text;
+                assert!(out.contains("dgram: refused") && out.contains("raw: refused"), "{name}, network {network}: {out}");
+                // Rust's standard library makes seqpacket pairs, Python's socketpair stream pairs.
+                assert!(out.contains("seqpacket: pair works") && out.contains("stream: pair works"), "{name}: {out}");
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+    }
     drop(outside);
+}
+
+/// Socket pairs of each kind: whether one can be made, whether it carries data between its two
+/// ends, and whether a datagram sent from it to the socket at `$ARGV[0]` was taken.
+const PAIRS: &str = r#"use Socket;
+my %kinds = (dgram => SOCK_DGRAM, raw => SOCK_RAW, seqpacket => SOCK_SEQPACKET, stream => SOCK_STREAM);
+for my $kind (sort keys %kinds) {
+    my ($one, $two, $got);
+    if (!socketpair($one, $two, AF_UNIX, $kinds{$kind}, 0)) { print "$kind: refused ($!)\n"; next }
+    my $pair = (send($one, "x", 0) && defined(recv($two, $got, 10, 0)) && $got eq "x") ? "works" : "broken";
+    my $sent = send($one, "forged-$kind", 0, sockaddr_un($ARGV[0]));
+    print "$kind: pair $pair, sent to the path: ", (defined $sent ? "taken" : "refused ($!)"), "\n";
+}
+"#;
+
+/// Interface requests on a socket pair: SIOCGIFNAME (index 1), SIOCGIFINDEX, SIOCGIFHWADDR and
+/// SIOCGIFADDR for "lo", and SIOCGIFCONF.
+const INTERFACES: &str = r#"use Socket;
+my ($one, $two);
+socketpair($one, $two, AF_UNIX, SOCK_STREAM, 0) or die "socketpair: $!\n";
+my %asks = (name => [0x8910, pack("a16 i x20", "", 1)], index => [0x8933, pack("a16 x24", "lo")],
+            hwaddr => [0x8927, pack("a16 x24", "lo")], addr => [0x8915, pack("a16 x24", "lo")]);
+for my $ask (sort keys %asks) {
+    my ($request, $buffer) = @{$asks{$ask}};
+    print "$ask: ", (ioctl($one, $request, $buffer) ? "answered" : "$!"), "\n";
+}
+my $list = "\0" x 4096;
+my $conf = pack("i x4 P", 4096, $list);
+print "conf: ", (ioctl($one, 0x8912, $conf) ? "answered" : "$!"), "\n";
+"#;
+
+/// With the network off, the network interfaces' addresses, hardware addresses and wireless
+/// names are not readable through a socket pair, which answers the interface requests as any
+/// socket does.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_network_interfaces_are_hidden_with_the_network_off() {
+    require_sandbox();
+    let workspace = workspace();
+    std::fs::write(workspace.path().join("interfaces.pl"), INTERFACES).unwrap();
+    for (name, options) in variants() {
+        let output = run(&workspace, "perl interfaces.pl", &options).await;
+        for ask in ["addr", "conf", "hwaddr", "index", "name"] {
+            assert!(output.stdout.text.contains(&format!("{ask}: Operation not permitted")), "{name}: {}", text(&output));
+        }
+        // With the network on they answer: the routing socket tells the same.
+        let output = run(&workspace, "perl interfaces.pl", &RunOptions { network: true, ..options.clone() }).await;
+        assert!(output.stdout.text.contains("index: answered") && output.stdout.text.contains("name: answered"), "{name}: {}", text(&output));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -667,6 +774,47 @@ async fn dead_stellarator_helper() {
     let _ = workspace.run(&command, &RunOptions { timeout: Duration::from_secs(60), ..RunOptions::default() }).await;
 }
 
+/// Threads that call `fchmod` without pause (the supervisor answers each call), then a write of
+/// 30 MB, then a wait.
+#[cfg(target_os = "linux")]
+const FLOOD: &str = r#"#include <fcntl.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static int fd;
+static void *loop(void *unused) { for (;;) fchmod(fd, 0644); return unused; }
+int main(int argc, char **argv) {
+    fd = open("f", O_CREAT | O_WRONLY, 0644);
+    for (int i = 0; i < atoi(argv[1]); i++) { pthread_t t; pthread_create(&t, 0, loop, 0); }
+    sleep(1);
+    static char block[1 << 20];
+    int out = open("big", O_CREAT | O_WRONLY, 0644);
+    for (int i = 0; i < 30; i++) if (write(out, block, sizeof block) < 0) return 1;
+    sleep(30);
+    return 0;
+}
+"#;
+
+/// A stream of calls for the supervisor does not hold off the check of the folder's size: the
+/// thread that answers them also checks the size, at least every half second.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_workspace_cap_holds_while_the_supervisor_is_busy() {
+    require_sandbox();
+    let workspace = workspaces().create(&WorkspaceOptions { max_bytes: 20 << 20, ..WorkspaceOptions::default() }).unwrap();
+    std::fs::write(workspace.path().join("flood.c"), FLOOD).unwrap();
+    let output = run(&workspace, "cc -O2 -pthread flood.c -o flood", &quick()).await;
+    assert_eq!(output.exit_code, Some(0), "{}", text(&output));
+    let output = run(&workspace, "./flood 200", &RunOptions { timeout: Duration::from_secs(40), ..RunOptions::default() }).await;
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
+    // The write comes after a second; the check within the next half second or so. Before the
+    // supervisor's answers had a deadline, the check waited for a pause in the calls: 11 to 25
+    // seconds here.
+    assert!(!output.timed_out && output.duration < Duration::from_secs(4), "took {:?}", output.duration);
+    assert!(output.all_processes_ended);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_signals_its_own_processes_only() {
     require_sandbox();
@@ -730,6 +878,262 @@ impl Drop for Victim {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+/// A process number the command had, handed by the kernel to another sample's shell, does not make
+/// that shell the command's: neither for `prlimit`, `renice`, `taskset` and signals from inside,
+/// nor for the kill when the command ends. The test hands the number on itself, which needs root
+/// (it sets the next number in /proc/sys/kernel/ns_last_pid); elsewhere it says it skipped.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reused_session_number_does_not_make_another_process_the_commands() {
+    require_sandbox();
+    // Writing the number the kernel handed out last (the file is writable by all; the write is
+    // checked).
+    let last = std::fs::read_to_string("/proc/sys/kernel/ns_last_pid").unwrap_or_default();
+    if std::fs::write("/proc/sys/kernel/ns_last_pid", last.trim()).is_err() {
+        println!("SKIPPED a_reused_session_number_does_not_make_another_process_the_commands: needs root");
+        return;
+    }
+    let workspaces = workspaces();
+    for (name, options) in variants() {
+        let (first, sibling) = (workspaces.create(&WorkspaceOptions::default()).unwrap(), workspaces.create(&WorkspaceOptions::default()).unwrap());
+        // A process of the command starts a session and ends; its number is then free. The command
+        // waits for the test, then tries its number, and leaves a process behind so that the kill
+        // at its end has something to look for.
+        let command = "perl -e 'use POSIX; my $p = fork(); if ($p == 0) { POSIX::setsid(); exit 0 } waitpid($p, 0); print \"$p\\n\"' > number; \
+             while [ ! -e go ]; do sleep 0.05; done; p=$(cat number); \
+             prlimit --pid $p --cpu=7:7; echo prlimit=$?; renice -n 5 -p $p; echo renice=$?; taskset -p 1 $p; echo taskset=$?; \
+             kill -STOP $p; echo stop=$?; kill -9 -$p; echo group=$?; sleep 300 & echo done";
+        let mut first_run = Box::pin(first.run(command, &options));
+        // The first poll starts the command.
+        tokio::select! { biased; output = &mut first_run => panic!("{name}: ended at once: {output:?}"), () = std::future::ready(()) => {} }
+        let number = wait_for_file(&first.path().join("number")).await.trim().parse::<i32>().expect("a number");
+
+        // Another sample's shell gets that number, and with it the session number.
+        let mut held = None;
+        for _ in 0..200 {
+            std::fs::write("/proc/sys/kernel/ns_last_pid", (number - 1).to_string()).expect("ns_last_pid");
+            let mut run = Box::pin(sibling.run("echo $$ > shell; exec sleep 60", &options));
+            tokio::select! { biased; output = &mut run => panic!("{name}: ended at once: {output:?}"), () = std::future::ready(()) => {} }
+            let shell: i32 = wait_for_file(&sibling.path().join("shell")).await.trim().parse().expect("a number");
+            let _ = std::fs::remove_file(sibling.path().join("shell"));
+            if shell == number {
+                held = Some(run);
+                break;
+            }
+        }
+        let Some(sibling_run) = held else { panic!("{name}: the number {number} was not handed out again") };
+        let limits_before = std::fs::read_to_string(format!("/proc/{number}/limits")).expect("the sibling's limits");
+        std::fs::write(first.path().join("go"), "").unwrap();
+        let output = tokio::time::timeout(Duration::from_secs(30), &mut first_run).await.expect("the command ends").unwrap();
+        let out = &output.stdout.text;
+        assert!(out.ends_with("done\n") && !out.contains("=0"), "{name}: {}", text(&output));
+        // From outside: the sibling's shell is untouched, and alive after the command's kill.
+        let limits = std::fs::read_to_string(format!("/proc/{number}/limits")).expect("the sibling is alive");
+        assert_eq!(limits, limits_before, "{name}");
+        let stat = std::fs::read_to_string(format!("/proc/{number}/stat")).unwrap();
+        let fields: Vec<&str> = stat[stat.rfind(')').unwrap() + 2..].split(' ').collect();
+        assert_eq!((fields[0], fields[16]), ("S", "0"), "{name}: state and nice of the sibling: {stat}");
+        drop(sibling_run);
+    }
+}
+
+async fn wait_for_file(path: &std::path::Path) -> String {
+    for _ in 0..400 {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if text.ends_with('\n') {
+                return text;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{} did not appear", path.display());
+}
+
+/// Threads count toward a limit of their own, over all of a command's processes, so that one
+/// command cannot use up the user's (the kernel counts each thread against the user's processes).
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn threads_are_limited_per_command() {
+    require_sandbox();
+    let workspaces = workspaces();
+    let workspace = workspaces.create(&WorkspaceOptions::default()).unwrap();
+    let hold = "python3 -c '
+import threading, time
+started = 0
+try:
+    for _ in range(300):
+        threading.Thread(target=time.sleep, args=(3,), daemon=True).start()
+        started += 1
+except RuntimeError as e:
+    print(\"refused:\", e)
+print(\"started\", started)'";
+    for (name, mut options) in variants() {
+        options.limits = Limits { threads: Some(100), ..Limits::default() };
+        let flood = run(&workspace, hold, &options);
+        // Another command meanwhile starts its processes and threads as usual.
+        let other = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let workspace = workspaces.create(&WorkspaceOptions::default()).unwrap();
+            run(&workspace, "for i in $(seq 1 20); do sleep 0.5 & done; wait; echo all-started", &quick()).await
+        };
+        let (flood, other) = tokio::join!(flood, other);
+        // Python's first thread (bash runs it in its own place), then 99 more: the 101st is refused.
+        assert!(flood.stdout.text.contains("refused: can't start new thread") && flood.stdout.text.contains("started 99\n"), "{name}: {}", text(&flood));
+        assert_eq!(other.stdout.text, "all-started\n", "{name}: {}", text(&other));
+    }
+    // The default leaves room for runtimes' thread pools.
+    let output = run(&workspace, &hold.replace("range(300)", "range(500)"), &quick()).await;
+    assert_eq!(output.stdout.text, "started 500\n", "{}", text(&output));
+}
+
+/// The kernel makes a process only after the supervisor allowed it, so a count made meanwhile
+/// would miss the processes on their way. Many processes that all start more at the same moment
+/// must still end at the limit, not past it.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_process_limit_holds_for_processes_started_at_once() {
+    require_sandbox();
+    let workspace = workspace();
+    // 30 workers that wait, then each start 10 children at the same moment; nothing ends for 3 s.
+    std::fs::write(
+        workspace.path().join("forkers.pl"),
+        r#"$| = 1;
+pipe(R, W);
+for (1..30) { my $p = fork(); if ($p == 0) { close W; <R>; my $ok = 0;
+    for (1..10) { my $c = fork(); if (defined $c && $c == 0) { sleep 3; exit 0 } $ok++ if defined $c }
+    print "started $ok
+"; sleep 3; exit 0 } }
+close R; select(undef, undef, undef, 0.3); close W; sleep 4;
+"#,
+    )
+    .unwrap();
+    for (name, mut options) in variants() {
+        options.limits = Limits { processes: Some(40), ..Limits::default() };
+        let output = run(&workspace, "perl forkers.pl", &options).await;
+        let children: u32 = output.stdout.text.lines().filter_map(|l| l.strip_prefix("started ")?.parse::<u32>().ok()).sum();
+        // perl (the shell's process: bash runs it in its place), 30 workers, and the rest children.
+        assert_eq!(children, 9, "{name}: {}", text(&output));
+    }
+}
+
+/// Memory that the per-process limit (RLIMIT_DATA) does not count cannot be had: shared anonymous
+/// mappings, memfd files, and a shared mapping of /dev/zero opened for writing.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_the_limit_does_not_count_is_refused() {
+    require_sandbox();
+    let workspace = workspace();
+    let limits = Limits { memory_bytes: Some(128 << 20), ..Limits::default() };
+    let options = RunOptions { limits, ..quick() };
+    let script = "python3 -c '
+import mmap, os
+def attempt(what, make):
+    try:
+        m = make()
+        for i in range(0, len(m), 4096): m[i] = 1
+        print(what, \"got\", len(m) >> 20, \"MiB\")
+    except OSError as e:
+        print(what, \"refused:\", e.strerror)
+size = 300 << 20
+attempt(\"shared\", lambda: mmap.mmap(-1, size, mmap.MAP_SHARED))
+attempt(\"memfd\", lambda: (lambda fd: (os.ftruncate(fd, size), mmap.mmap(fd, size))[1])(os.memfd_create(\"m\")))
+attempt(\"zero\", lambda: mmap.mmap(os.open(\"/dev/zero\", os.O_RDWR), size, mmap.MAP_SHARED))
+attempt(\"private\", lambda: mmap.mmap(-1, 64 << 20, mmap.MAP_PRIVATE))
+'";
+    let output = run(&workspace, script, &options).await;
+    let out = &output.stdout.text;
+    assert!(out.contains("shared refused: Operation not permitted"), "{}", text(&output));
+    assert!(out.contains("memfd refused: Function not implemented"), "{}", text(&output));
+    assert!(out.contains("zero refused: Permission denied"), "{}", text(&output));
+    assert!(out.contains("private got 64 MiB"), "{}", text(&output));
+    // Reading /dev/zero stays.
+    let output = run(&workspace, "head -c 5 /dev/zero | wc -c", &options).await;
+    assert_eq!(output.stdout.text.trim(), "5", "{}", text(&output));
+
+    // Runtimes start: python, and node where there is one (its folder made readable, as a user
+    // would for a toolchain outside the system's folders).
+    let mut options = quick();
+    let mut command = "python3 -c 'print(\"python\", 6 * 7)'".to_string();
+    if let Some(node) = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("node")).find(|n| n.is_file())) {
+        let node = std::fs::canonicalize(node).unwrap();
+        options.read_paths.push(node.parent().and_then(|bin| bin.parent()).unwrap().to_path_buf());
+        command.push_str(&format!("; {} -e 'console.log(\"node\", 6 * 7)'", node.display()));
+    }
+    let output = run(&workspace, &command, &options).await;
+    assert!(output.stdout.text.starts_with("python 42\n") && output.exit_code == Some(0), "{}", text(&output));
+    if command.contains("node") {
+        assert!(output.stdout.text.ends_with("node 42\n"), "{}", text(&output));
+    }
+}
+
+/// When the kernel's call that marks Stellarator's descriptors close-on-exec is refused (an outer
+/// seccomp policy, a container's), the command still inherits none: they are found one by one, or
+/// the command does not start. The policy is put on one thread of the test, and the command is
+/// started from that thread.
+#[cfg(target_os = "linux")]
+#[test]
+fn stellarators_descriptors_never_reach_a_command() {
+    require_sandbox();
+    let workspace = workspace();
+    let outside = Outside::new(false);
+    // A descriptor of Stellarator's that is not close-on-exec, as a library might leave one.
+    let file = std::fs::File::open(&outside.secret).unwrap();
+    use std::os::fd::AsRawFd as _;
+    let fd = file.as_raw_fd();
+    // SAFETY: clearing a flag on a descriptor this test owns.
+    unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
+    let command = format!("cat <&{fd}; echo read=$?");
+    for refuse_listing in [false, true] {
+        let workspace = &workspace;
+        let command = &command;
+        let result = std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    refuse_on_this_thread(refuse_listing);
+                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                    runtime.block_on(workspace.run(command, &quick()))
+                })
+                .join()
+                .unwrap()
+        });
+        match (refuse_listing, result) {
+            (false, Ok(output)) => {
+                assert!(!text(&output).contains(SECRET), "{}", text(&output));
+                assert!(output.stdout.text.contains("read=1"), "{}", text(&output));
+            }
+            (true, Err(stellarator_shell::Error::Sandbox(message))) => {
+                assert!(message.contains("closing Stellarator's descriptors failed"), "{message}");
+            }
+            (_, other) => panic!("refuse_listing {refuse_listing}: {other:?}"),
+        }
+    }
+    drop(file);
+}
+
+/// A seccomp filter on the calling thread only: close_range (and with `listing`, getdents64)
+/// return "not implemented".
+#[cfg(target_os = "linux")]
+fn refuse_on_this_thread(listing: bool) {
+    const CLOSE_RANGE: u32 = 436;
+    let enosys = 0x0005_0000 | libc::ENOSYS as u32;
+    let mut filter = vec![
+        libc::sock_filter { code: 0x20, jt: 0, jf: 0, k: 0 }, // the call's number
+        libc::sock_filter { code: 0x15, jt: 0, jf: 1, k: CLOSE_RANGE },
+        libc::sock_filter { code: 0x06, jt: 0, jf: 0, k: enosys },
+    ];
+    if listing {
+        filter.push(libc::sock_filter { code: 0x15, jt: 0, jf: 1, k: libc::SYS_getdents64 as u32 });
+        filter.push(libc::sock_filter { code: 0x06, jt: 0, jf: 0, k: enosys });
+    }
+    filter.push(libc::sock_filter { code: 0x06, jt: 0, jf: 0, k: 0x7fff_0000 });
+    let program = libc::sock_fprog { len: filter.len() as u16, filter: filter.as_mut_ptr() };
+    // SAFETY: prctl on this thread with a valid program.
+    unsafe {
+        assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong), 0);
+        assert_eq!(libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER as libc::c_ulong, &program as *const _), 0);
     }
 }
 

@@ -7,22 +7,38 @@ use std::fs;
 pub(crate) struct Stat {
     /// `R`, `S`, `Z` (zombie), `X` (dead), ...
     pub(crate) state: u8,
+    pub(crate) ppid: i32,
     pub(crate) pgrp: i32,
     pub(crate) session: i32,
+    /// Threads of the process (of the thread's process, for a thread).
+    pub(crate) threads: u64,
+    /// When the process (or thread) started, in clock ticks since boot. With the number it names
+    /// one process: a number is handed out again only after every other free number was, which
+    /// takes far longer than one tick.
+    pub(crate) start: u64,
 }
 
 /// `/proc/<pid>/stat` of a process or thread, or `None` when it is gone.
 pub(crate) fn stat(pid: i32) -> Option<Stat> {
     let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // "pid (comm) state ppid pgrp session ...": the name can hold spaces and parentheses, so the
-    // fields start after the last ")".
+    parse_stat(&text)
+}
+
+fn parse_stat(text: &str) -> Option<Stat> {
+    // "pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime
+    // cutime cstime priority nice num_threads itrealvalue starttime ...": the name can hold spaces
+    // and parentheses, so the fields start after the last ")".
     let rest = &text[text.rfind(')')? + 1..];
-    let mut fields = rest.split_ascii_whitespace();
-    let state = *fields.next()?.as_bytes().first()?;
-    let _ppid = fields.next()?;
-    let pgrp = fields.next()?.parse().ok()?;
-    let session = fields.next()?.parse().ok()?;
-    Some(Stat { state, pgrp, session })
+    let fields: Vec<&str> = rest.split_ascii_whitespace().take(20).collect();
+    let number = |i: usize| fields.get(i)?.parse::<i64>().ok();
+    Some(Stat {
+        state: *fields.first()?.as_bytes().first()?,
+        ppid: number(1)? as i32,
+        pgrp: number(2)? as i32,
+        session: number(3)? as i32,
+        threads: number(17)?.max(0) as u64,
+        start: number(19)?.max(0) as u64,
+    })
 }
 
 /// Every process number in `/proc`.
@@ -43,14 +59,13 @@ pub(crate) fn tgid(tid: i32) -> Option<i32> {
 }
 
 /// Whether the process runs under `no_new_privs` and a seccomp filter, as every process of a
-/// command does and cannot undo. Checked before a process found by its session is killed, in case
-/// the session's number was reused by an unrelated process.
+/// command does and cannot undo.
 pub(crate) fn is_sandboxed(pid: i32) -> bool {
     let Ok(status) = fs::read_to_string(format!("/proc/{pid}/status")) else { return false };
     status_field(&status, "NoNewPrivs:") == Some(1) && status_field(&status, "Seccomp:") == Some(2)
 }
 
-/// The process a pidfd of `tid` (descriptor `fd` in its table) refers to.
+/// The process a pidfd of `tid` (descriptor `fd` in its table) refers to; -1 when it has ended.
 pub(crate) fn pidfd_target(tid: i32, fd: i32) -> Option<i32> {
     let info = fs::read_to_string(format!("/proc/{tid}/fdinfo/{fd}")).ok()?;
     let line = info.lines().find(|l| l.starts_with("Pid:"))?;
@@ -60,9 +75,7 @@ pub(crate) fn pidfd_target(tid: i32, fd: i32) -> Option<i32> {
 /// When the process started, in clock ticks since boot (`/proc/<pid>/stat`, field 22): with its
 /// number, it names one process, whatever later reuses the number.
 pub(crate) fn start_time(pid: i32) -> Option<u64> {
-    let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // Field 22; the 20th after the state (field 3).
-    text[text.rfind(')')? + 1..].split_ascii_whitespace().nth(19)?.parse().ok()
+    stat(pid).map(|s| s.start)
 }
 
 /// This boot's identifier.
@@ -98,4 +111,42 @@ pub(crate) fn uses_folder(pid: i32, folder: &[u8]) -> bool {
     }
     let Ok(descriptors) = fs::read_dir(process.join("fd")) else { return false };
     descriptors.flatten().any(|entry| under(&entry.path()))
+}
+
+/// The process number the kernel handed out last (in this process's PID namespace).
+pub(crate) fn last_pid() -> Option<i32> {
+    fs::read_to_string("/proc/sys/kernel/ns_last_pid").ok()?.trim().parse().ok()
+}
+
+/// Clock ticks since boot, in the unit of [`Stat::start`].
+pub(crate) fn now_ticks() -> u64 {
+    // SAFETY: a timespec to fill; sysconf cannot fail for this name.
+    let (now, hz) = unsafe {
+        let mut now: libc::timespec = std::mem::zeroed();
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut now);
+        (now, libc::sysconf(libc::_SC_CLK_TCK).max(1) as u64)
+    };
+    // As the kernel converts a start time: whole ticks, rounded down.
+    (now.tv_sec as u64) * hz + (now.tv_nsec as u64) / (1_000_000_000 / hz)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stat_line_is_read_after_the_name() {
+        let line = "4242 (a (strange) name) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 3 0 98765 1000 10 \
+                    18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0";
+        let stat = parse_stat(line).expect("parsed");
+        assert_eq!((stat.state, stat.ppid, stat.pgrp, stat.session), (b'S', 1, 4242, 4242));
+        assert_eq!((stat.threads, stat.start), (3, 98765));
+    }
+
+    #[test]
+    fn this_process_started_before_now() {
+        let me = stat(std::process::id() as i32).expect("this process");
+        assert!(me.start <= now_ticks());
+        assert!(me.threads >= 1);
+    }
 }

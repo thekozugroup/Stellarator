@@ -242,7 +242,7 @@ pub(crate) fn prepare(spec: &Spec<'_>) -> Result<(Command, Prepared), Error> {
     unsafe {
         command.pre_exec(move || {
             unix::detach().map_err(io::Error::from_raw_os_error)?;
-            unix::close_inherited();
+            unix::close_inherited().map_err(io::Error::from_raw_os_error)?;
             limits.apply().map_err(io::Error::from_raw_os_error)
         })
     };
@@ -563,6 +563,8 @@ pub(crate) fn probe() -> Support {
             cpu_time: true,
             memory: true,
             processes: true,
+            // Not counted on macOS (docs/shell-sandbox.md).
+            threads: false,
             file_size: true,
             open_files: true,
         },

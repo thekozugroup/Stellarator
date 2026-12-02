@@ -8,25 +8,34 @@
 //!   a descriptor of its own, checks that this descriptor is inside the sample's folder, and makes
 //!   the change itself on that descriptor. The call never runs in the command's process, so the
 //!   command cannot swap the path between the check and the change.
-//! - **`setsid`.** Allowed, and the new session's number is recorded. A process can leave its
-//!   process group but not its session without this call, so the recorded sessions hold every
-//!   process of the command, and killing them leaves none.
-//! - **Signals**, where the kernel's Landlock is older than ABI 6: allowed to processes of the
-//!   command's sessions only.
+//! - **`setsid`.** Allowed, and the new session's number is recorded with its first process. A
+//!   process can leave its process group but not its session without this call, so the recorded
+//!   sessions hold every process of the command, and killing them leaves none.
+//! - **New processes and threads.** Counted against the command's limits.
+//! - **Another process's limits, priority and processors**, and signals where the kernel's
+//!   Landlock is older than ABI 6: allowed to the command's own processes only.
+//!
+//! A session number alone does not prove that a process is the command's: once every process of
+//! a session has ended, the kernel can give the number to a new session of any program, a
+//! sibling sample's shell included. So a process counts as the command's when it is in the
+//! calling process's own session (which cannot end while its caller waits for the answer), or in
+//! a recorded session that one of the processes the command was seen with in it, by number and
+//! start time, is still in: while one is, the number cannot have been handed on.
 //!
 //! When the last process of the command is gone the listener reports a hang-up; that is how the
 //! runner knows the tree is empty without looking.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use libc::{c_long, seccomp_notif, seccomp_notif_resp};
 
-use super::{procfs, seccomp};
+use super::procfs::{self, Stat};
+use super::seccomp;
 
 // _IOWR('!', 0, struct seccomp_notif), _IOWR('!', 1, struct seccomp_notif_resp), _IOW('!', 2, __u64)
 const NOTIF_RECV: u64 = 0xc050_2100;
@@ -36,6 +45,13 @@ const _: () = assert!(size_of::<seccomp_notif>() == 80 && size_of::<seccomp_noti
 
 /// `SECCOMP_USER_NOTIF_FLAG_CONTINUE`: run the call in the process that made it.
 const FLAG_CONTINUE: u32 = 1;
+
+/// How long a start the supervisor allowed counts as on its way when its process or thread is not
+/// in `/proc` yet and the thread that asked has made no call since.
+const START_EXPIRES: Duration = Duration::from_secs(1);
+
+/// The anchors kept per session (see [`Session`]).
+const MAX_ANCHORS: usize = 32;
 
 enum Answer {
     /// Let the kernel run the call. Only for calls whose arguments are numbers: a pointer could
@@ -70,17 +86,113 @@ enum Times {
     Utimbuf(u64),
 }
 
+/// A process by its number and its start time: the pair names one process, also after the number
+/// is reused (`procfs::Stat::start`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Known {
+    pid: i32,
+    start: u64,
+}
+
+/// A session of the command: the shell's, or one that a `setsid` of the command started.
+#[derive(Debug)]
+struct Session {
+    /// The process that asked for it. Its number is the session's.
+    leader: Known,
+    /// Processes seen in the session while it was known to be the command's, the leader first.
+    anchors: Vec<Known>,
+}
+
+impl Session {
+    fn new(leader: Known) -> Self {
+        Self { leader, anchors: vec![leader] }
+    }
+
+    /// Whether the session numbered `number` is still the one the command started: one of its
+    /// anchors is alive, the same process by its start time, and still in it. The kernel keeps a
+    /// session's number while any process is in it, and a process never returns to a session it
+    /// left, so the number cannot have gone to another session since the anchor was seen in it.
+    /// Call it after reading what it vouches for. Anchors found gone, or out of the session, are
+    /// dropped; the leader stays while it is alive, as it may not have joined yet (a session
+    /// leader cannot leave its session).
+    fn holds(&mut self, number: i32) -> bool {
+        let mut i = 0;
+        while let Some(anchor) = self.anchors.get(i).copied() {
+            match procfs::stat(anchor.pid) {
+                Some(s) if s.start == anchor.start && s.session == number => return true,
+                Some(s) if s.start == anchor.start && anchor == self.leader => i += 1,
+                _ => {
+                    self.anchors.remove(i);
+                }
+            }
+        }
+        false
+    }
+
+    fn anchor(&mut self, process: Known) {
+        if self.anchors.contains(&process) {
+            return;
+        }
+        if self.anchors.len() >= MAX_ANCHORS {
+            self.anchors.remove(0);
+        }
+        self.anchors.push(process);
+    }
+
+    /// The leader's number belongs to another process now. While the session lives its number
+    /// is held, so this one has ended and its number may be another session's.
+    fn ended(&self) -> bool {
+        procfs::stat(self.leader.pid).is_some_and(|s| s.start != self.leader.start)
+    }
+
+    /// The leader is gone (or is another process now): it can no longer start the session.
+    fn leader_gone(&self) -> bool {
+        procfs::stat(self.leader.pid).is_none_or(|s| s.start != self.leader.start)
+    }
+}
+
+/// The session numbers recorded by the commands of this Stellarator: for each, the tracker that
+/// recorded it last and its leader's start time. When a later command starts a session with a
+/// number an earlier command's ended session had, the earlier command's record is out of date.
+static CLAIMS: LazyLock<Mutex<HashMap<i32, (u64, u64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static NEXT_TRACKER: AtomicU64 = AtomicU64::new(1);
+
+fn claims() -> std::sync::MutexGuard<'static, HashMap<i32, (u64, u64)>> {
+    CLAIMS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether a process or a process group a call names is the command's.
+#[derive(Debug, PartialEq, Eq)]
+enum Owner {
+    Command,
+    Other,
+    /// No such process: the kernel's answer would be "no such process" too.
+    Gone,
+}
+
+impl Owner {
+    fn answer(self) -> Answer {
+        match self {
+            Owner::Command => Answer::Continue,
+            Owner::Other => Answer::Error(libc::EPERM),
+            Owner::Gone => Answer::Error(libc::ESRCH),
+        }
+    }
+}
+
 /// The processes of one command, and the listener that answers for them.
 pub(crate) struct Tracker {
     listener: OwnedFd,
     root: i32,
+    /// This tracker's number in [`CLAIMS`].
+    id: u64,
     /// The sample's folder (its real path): the one place where modes, owners and times change.
     folder: Vec<u8>,
-    /// Session numbers the command's processes are in: the shell's, and every `setsid` since.
-    sessions: Mutex<HashSet<i32>>,
+    /// The sessions the command's processes are in: the shell's, and every `setsid` since.
+    sessions: Mutex<HashMap<i32, Session>>,
     /// Stellarator runs as root: `chown` then needs the limits an unprivileged caller has.
     privileged: bool,
-    processes: Mutex<Processes>,
+    counts: Mutex<Counts>,
     empty: AtomicBool,
     /// Held while a thread reads the listener.
     reader: Mutex<()>,
@@ -88,25 +200,68 @@ pub(crate) struct Tracker {
     record: Mutex<Option<std::fs::File>>,
 }
 
-/// The command's process limit.
-struct Processes {
-    limit: u64,
-    /// Processes the command may still start before they are counted again.
-    allowance: u64,
+/// The command's limits on processes and threads, and what it may still start.
+struct Counts {
+    processes: u64,
+    threads: u64,
+    /// Processes and threads the command may still start before they are counted again.
+    process_allowance: u64,
+    thread_allowance: u64,
+    /// Starts allowed that may not be in `/proc` yet: the kernel makes the process or thread only
+    /// after the answer, so a count made meanwhile would miss it.
+    starting: Vec<Start>,
+}
+
+/// A start the supervisor allowed.
+struct Start {
+    /// The thread that asked, and its process.
+    tid: i32,
+    process: i32,
+    at: Instant,
+    /// `at` in the clock ticks of `procfs::Stat::start`.
+    ticks: u64,
+    /// The last process number the kernel had handed out before the answer: the new process's
+    /// is later in the kernel's order.
+    after: Option<i32>,
+    /// A process (and its first thread), not a thread only.
+    new_process: bool,
+}
+
+impl Counts {
+    fn has_room(&self, new_process: bool) -> bool {
+        self.thread_allowance > 0 && (!new_process || self.process_allowance > 0)
+    }
 }
 
 impl Tracker {
-    /// `processes`: how many processes the command may have at once, the shell included.
-    pub(crate) fn new(listener: OwnedFd, root: i32, folder: &std::path::Path, processes: Option<u64>) -> Self {
+    /// `processes` and `threads`: how many the command may have at once, the shell included.
+    pub(crate) fn new(
+        listener: OwnedFd,
+        root: i32,
+        folder: &std::path::Path,
+        processes: Option<u64>,
+        threads: Option<u64>,
+    ) -> Self {
         use std::os::unix::ffi::OsStrExt as _;
-        let limit = processes.unwrap_or(u64::MAX);
+        let (processes, threads) = (processes.unwrap_or(u64::MAX), threads.unwrap_or(u64::MAX));
+        let id = NEXT_TRACKER.fetch_add(1, Ordering::Relaxed);
+        // The shell is Stellarator's child and is not waited for yet, so this is the shell.
+        let leader = Known { pid: root, start: procfs::stat(root).map_or(0, |s| s.start) };
+        claims().insert(root, (id, leader.start));
         Self {
             listener,
             root,
+            id,
             folder: folder.as_os_str().as_bytes().to_vec(),
-            sessions: Mutex::new(HashSet::from([root])),
-            // The shell is the first process.
-            processes: Mutex::new(Processes { limit, allowance: limit.saturating_sub(1) }),
+            sessions: Mutex::new(HashMap::from([(root, Session::new(leader))])),
+            // The shell is the first process, with one thread.
+            counts: Mutex::new(Counts {
+                processes,
+                threads,
+                process_allowance: processes.saturating_sub(1),
+                thread_allowance: threads.saturating_sub(1),
+                starting: Vec::new(),
+            }),
             // SAFETY: geteuid cannot fail.
             privileged: unsafe { libc::geteuid() } == 0,
             empty: AtomicBool::new(false),
@@ -137,42 +292,187 @@ impl Tracker {
         }
     }
 
-    /// The command's live processes: in one of its sessions, and under its filter.
-    pub(crate) fn members(&self) -> Vec<i32> {
-        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        procfs::pids()
+    fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<i32, Session>> {
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Records the session that process `leader` is starting.
+    fn record_session(&self, leader: Known) {
+        self.sessions().insert(leader.pid, Session::new(leader));
+        claims().insert(leader.pid, (self.id, leader.start));
+    }
+
+    fn forget_session(&self, sessions: &mut HashMap<i32, Session>, number: i32) {
+        sessions.remove(&number);
+        let mut claims = claims();
+        if claims.get(&number).is_some_and(|(owner, _)| *owner == self.id) {
+            claims.remove(&number);
+        }
+    }
+
+    /// The command's processes, as `/proc` shows them now, zombies included; the sessions'
+    /// anchors are refreshed on the way. A process counts when its session is one the command
+    /// started and still is that session ([`Session::holds`]). Where that can no longer be
+    /// proven (every process the command was seen with in the session has ended), the
+    /// session's processes still count when they run under a sandbox, the number was not given
+    /// to another session since as far as can be seen, and no other command of this Stellarator
+    /// recorded the number: a kill must not leave one of the command's processes behind.
+    fn processes(&self) -> Vec<(i32, Stat)> {
+        let recorded: Vec<i32> = self.sessions().keys().copied().collect();
+        let found: Vec<(i32, Stat)> = procfs::pids()
             .into_iter()
-            .filter(|pid| {
-                procfs::stat(*pid).is_some_and(|s| !matches!(s.state, b'Z' | b'X') && sessions.contains(&s.session))
-                    && procfs::is_sandboxed(*pid)
-            })
+            .filter_map(|pid| Some((pid, procfs::stat(pid)?)))
+            .filter(|(_, s)| s.state != b'X' && recorded.contains(&s.session))
+            .collect();
+        // After the scan: which of those sessions are still the command's.
+        let mut sessions = self.sessions();
+        let mut proven = HashMap::new();
+        for number in recorded {
+            let Some(session) = sessions.get_mut(&number) else { continue };
+            let held = session.holds(number);
+            let seen = found.iter().any(|(_, s)| s.session == number);
+            if !held && (session.ended() || (!seen && session.leader_gone())) {
+                // Ended: its number, if it comes back, is another session's.
+                self.forget_session(&mut sessions, number);
+                continue;
+            }
+            proven.insert(number, held);
+        }
+        let claimed = |number: i32| claims().get(&number).is_some_and(|(owner, _)| *owner == self.id);
+        let mut members = Vec::new();
+        for (pid, stat) in found {
+            match proven.get(&stat.session) {
+                Some(true) => {
+                    if let Some(session) = sessions.get_mut(&stat.session) {
+                        session.anchor(Known { pid, start: stat.start });
+                    }
+                    members.push((pid, stat));
+                }
+                Some(false) if claimed(stat.session) && procfs::is_sandboxed(pid) => members.push((pid, stat)),
+                _ => {}
+            }
+        }
+        members
+    }
+
+    /// The command's live processes ([`Self::processes`]), under its filter.
+    pub(crate) fn members(&self) -> Vec<i32> {
+        self.processes()
+            .into_iter()
+            .filter(|(pid, stat)| !matches!(stat.state, b'Z' | b'X') && procfs::is_sandboxed(*pid))
+            .map(|(pid, _)| pid)
             .collect()
     }
 
-    /// Whether the command may start one more process. Every start comes through here, so the
-    /// count is kept without looking: the processes are counted in `/proc` only when the
-    /// allowance since the last count is used up, and those that ended since then are found gone.
-    fn may_start_process(&self) -> bool {
-        let mut processes = self.processes.lock().unwrap_or_else(|e| e.into_inner());
-        if processes.allowance == 0 {
-            let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            // Zombies count: they hold a process number until their parent waits for them.
-            let live = procfs::pids()
-                .into_iter()
-                .filter_map(procfs::stat)
-                .filter(|stat| stat.state != b'X' && sessions.contains(&stat.session))
-                .count() as u64;
-            processes.allowance = processes.limit.saturating_sub(live);
-            if processes.allowance == 0 {
-                return false;
-            }
+    /// Whether the process or thread `pid` is one of the command's, asked by thread `caller` of
+    /// the command, which waits in its call meanwhile.
+    fn owner(&self, pid: i32, caller: i32) -> Owner {
+        if pid <= 0 {
+            return Owner::Other;
         }
-        processes.allowance -= 1;
+        let Some(target) = procfs::stat(pid) else { return Owner::Gone };
+        if self.is_command(pid, &target, caller) {
+            Owner::Command
+        } else {
+            Owner::Other
+        }
+    }
+
+    /// The process group `pgrp`: a group lies within one session, so one member answers for all.
+    fn group_owner(&self, pgrp: i32, caller: i32) -> Owner {
+        if pgrp <= 0 {
+            return Owner::Other;
+        }
+        // The group's leader, when it is still there, answers without a scan.
+        let member = procfs::stat(pgrp).filter(|s| s.pgrp == pgrp).map(|s| (pgrp, s)).or_else(|| {
+            procfs::pids().into_iter().find_map(|pid| Some((pid, procfs::stat(pid).filter(|s| s.pgrp == pgrp)?)))
+        });
+        match member {
+            Some((pid, stat)) if self.is_command(pid, &stat, caller) => Owner::Command,
+            Some(_) => Owner::Other,
+            None => Owner::Gone,
+        }
+    }
+
+    /// `target` was read from `/proc` just before.
+    fn is_command(&self, pid: i32, target: &Stat, caller: i32) -> bool {
+        // The caller's own session: the caller is the command's and waits in its call, so its
+        // session cannot end, nor its number pass to another, before the answer. Should the caller
+        // be killed meanwhile, its call never runs.
+        if procfs::stat(caller).is_some_and(|c| c.session == target.session) {
+            return true;
+        }
+        let mut sessions = self.sessions();
+        let Some(session) = sessions.get_mut(&target.session) else { return false };
+        if !session.holds(target.session) {
+            return false;
+        }
+        session.anchor(Known { pid, start: target.start });
         true
     }
 
-    /// Answers the calls that are waiting, for up to `wait`. Returns early once the command has no
-    /// process left.
+    /// Whether the command may start one more process (`new_process`) or thread. Every start
+    /// comes through here, so the count is kept without looking: the processes are counted in
+    /// `/proc` only when the allowance since the last count is used up, and those that ended
+    /// since then are found gone.
+    fn may_start(&self, tid: i32, new_process: bool) -> bool {
+        let mut counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
+        if !counts.has_room(new_process) {
+            self.recount(&mut counts);
+            if !counts.has_room(new_process) {
+                return false;
+            }
+        }
+        counts.thread_allowance -= 1;
+        if new_process {
+            counts.process_allowance -= 1;
+        }
+        let process = if new_process { procfs::tgid(tid).unwrap_or(tid) } else { tid };
+        let after = if new_process { procfs::last_pid() } else { None };
+        counts.starting.push(Start { tid, process, at: Instant::now(), ticks: procfs::now_ticks(), after, new_process });
+        true
+    }
+
+    fn recount(&self, counts: &mut Counts) {
+        let members = self.processes();
+        // Starts still on their way: not too old, the thread that asked still there, and (for a
+        // process) no new child of the asking process in `/proc` to show for it.
+        let now = Instant::now();
+        counts.starting.retain(|s| now.duration_since(s.at) < START_EXPIRES && procfs::stat(s.tid).is_some());
+        let last = procfs::last_pid();
+        // Handed out after `after`, in the kernel's order: a larger number, or, once the numbers
+        // wrapped around, a number up to the last one.
+        let later = |pid: i32, after: Option<i32>| match (after, last) {
+            (Some(after), Some(last)) if last < after => pid > after || pid <= last,
+            (Some(after), _) => pid > after,
+            (None, _) => true,
+        };
+        let mut shown = vec![false; members.len()];
+        counts.starting.retain(|start| {
+            if !start.new_process {
+                return true;
+            }
+            let child = members.iter().enumerate().position(|(i, (pid, m))| {
+                !shown[i] && m.ppid == start.process && m.start >= start.ticks && later(*pid, start.after)
+            });
+            match child {
+                Some(i) => {
+                    shown[i] = true;
+                    false
+                }
+                None => true,
+            }
+        });
+        // Zombies count: they hold a process number until their parent waits for them.
+        let processes = members.len() as u64 + counts.starting.iter().filter(|s| s.new_process).count() as u64;
+        let threads = members.iter().map(|(_, m)| m.threads.max(1)).sum::<u64>() + counts.starting.len() as u64;
+        counts.process_allowance = counts.processes.saturating_sub(processes);
+        counts.thread_allowance = counts.threads.saturating_sub(threads);
+    }
+
+    /// Answers the calls that are waiting, for up to `wait`, and no longer: under a stream of
+    /// calls the caller still gets back to its other work (the size check). Returns early once
+    /// no call is waiting after one was answered, or the command has no process left.
     pub(crate) fn service(&self, wait: Duration) {
         // One reader at a time: a second thread that saw the same call waiting would block in the
         // receive until the next one came.
@@ -180,6 +480,7 @@ impl Tracker {
             std::thread::sleep(wait.min(Duration::from_millis(5)));
             return;
         };
+        let deadline = Instant::now() + wait;
         let mut timeout = wait.as_millis().min(i32::MAX as u128) as i32;
         loop {
             let mut poll = libc::pollfd { fd: self.listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
@@ -193,6 +494,9 @@ impl Tracker {
                 let Some(request) = self.receive() else { return };
                 let answer = self.decide(&request);
                 self.respond(request.id, answer);
+                if Instant::now() >= deadline {
+                    return;
+                }
                 // More may be waiting; do not sleep again.
                 timeout = 0;
                 continue;
@@ -233,18 +537,13 @@ impl Tracker {
             if self.is_empty() {
                 return true;
             }
-            let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let mut alive = 0;
-            for pid in procfs::pids() {
-                let Some(stat) = procfs::stat(pid) else { continue };
-                if matches!(stat.state, b'Z' | b'X') || !sessions.contains(&stat.session) {
-                    continue;
-                }
-                if !procfs::is_sandboxed(pid) {
+            for (pid, stat) in self.processes() {
+                if matches!(stat.state, b'Z' | b'X') || !procfs::is_sandboxed(pid) {
                     continue;
                 }
                 alive += 1;
-                // SAFETY: a signal to one process, found in the command's session a moment ago.
+                // SAFETY: a signal to one process, found to be the command's a moment ago.
                 unsafe { libc::kill(pid, libc::SIGKILL) };
             }
             // Processes the kernel has not released yet (zombies nobody waits for) keep the
@@ -289,23 +588,30 @@ impl Tracker {
         let nr = request.data.nr as c_long;
         let args = request.data.args;
         let tid = request.pid as i32;
+        // A thread making a new call is past the one before: a start it was allowed has happened.
+        self.counts.lock().unwrap_or_else(|e| e.into_inner()).starting.retain(|s| s.tid != tid);
         if nr == libc::SYS_setsid {
             // The session's number will be the caller's process number.
             if let Some(process) = procfs::tgid(tid) {
-                self.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(process);
-                self.note_session(process);
+                let start = procfs::stat(process).map(|s| s.start);
+                // Read while the caller waited: the process read is the one asking.
+                if let (Some(start), true) = (start, self.still_waiting(request.id)) {
+                    self.record_session(Known { pid: process, start });
+                    self.note_session(process);
+                }
             }
             return Answer::Continue;
         }
         if seccomp::process_calls().contains(&nr) {
+            let new_process = !(nr == libc::SYS_clone && args[0] as u32 & seccomp::CLONE_THREAD != 0);
             // What the kernel answers at its own process limit.
-            return if self.may_start_process() { Answer::Continue } else { Answer::Error(libc::EAGAIN) };
+            return if self.may_start(tid, new_process) { Answer::Continue } else { Answer::Error(libc::EAGAIN) };
         }
         if seccomp::signal_calls().contains(&nr) {
-            return if self.may_signal(nr, tid, &args) { Answer::Continue } else { Answer::Error(libc::EPERM) };
+            return self.may_signal(nr, tid, &args);
         }
         if seccomp::tuning_calls().contains(&nr) {
-            return if self.may_tune(nr, &args) { Answer::Continue } else { Answer::Error(libc::EPERM) };
+            return self.may_tune(nr, tid, &args);
         }
         match metadata_call(nr, &args) {
             Some((target, change)) => match self.change(request.id, tid, target, change) {
@@ -316,59 +622,48 @@ impl Tracker {
         }
     }
 
-    // ---- Signals ------------------------------------------------------------------------------
+    // ---- Signals, limits, priority ------------------------------------------------------------
 
-    fn in_command(&self, pid: i32) -> bool {
-        pid > 0
-            && procfs::stat(pid)
-                .is_some_and(|s| self.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains(&s.session))
-    }
-
-    fn group_in_command(&self, pgrp: i32) -> bool {
-        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        // The group's leader, when it is still there, answers without a scan.
-        if let Some(leader) = procfs::stat(pgrp) {
-            if leader.pgrp == pgrp {
-                return sessions.contains(&leader.session);
-            }
-        }
-        // A process group lies within one session, so any member answers for all.
-        procfs::pids()
-            .into_iter()
-            .filter_map(procfs::stat)
-            .find(|s| s.pgrp == pgrp)
-            .is_some_and(|s| sessions.contains(&s.session))
-    }
-
-    fn may_signal(&self, nr: c_long, tid: i32, args: &[u64; 6]) -> bool {
+    fn may_signal(&self, nr: c_long, tid: i32, args: &[u64; 6]) -> Answer {
         let first = args[0] as i32;
         if nr == libc::SYS_kill {
             return match first {
-                0 => true,   // the caller's own group
-                -1 => false, // every process of the user
-                pid if pid > 0 => self.in_command(pid),
-                group => group != i32::MIN && self.group_in_command(-group),
+                0 => Answer::Continue,                     // the caller's own group
+                -1 | i32::MIN => Answer::Error(libc::EPERM), // every process of the user
+                pid if pid > 0 => self.owner(pid, tid).answer(),
+                group => self.group_owner(-group, tid).answer(),
             };
         }
         if nr == libc::SYS_tgkill || nr == libc::SYS_rt_tgsigqueueinfo {
-            return self.in_command(first) && self.in_command(args[1] as i32);
+            return match (self.owner(first, tid), self.owner(args[1] as i32, tid)) {
+                (Owner::Command, Owner::Command) => Answer::Continue,
+                (Owner::Gone, _) | (_, Owner::Gone) => Answer::Error(libc::ESRCH),
+                _ => Answer::Error(libc::EPERM),
+            };
         }
         if nr == seccomp::SYS_PIDFD_SEND_SIGNAL {
-            return procfs::pidfd_target(tid, first).is_some_and(|pid| self.in_command(pid));
+            // A descriptor of a process that has ended says -1. One that is not a pidfd at all
+            // (a /proc/<pid> folder, which the call also takes) is refused.
+            return match procfs::pidfd_target(tid, first) {
+                Some(pid) if pid > 0 => self.owner(pid, tid).answer(),
+                Some(_) => Answer::Error(libc::ESRCH),
+                None => Answer::Error(libc::EPERM),
+            };
         }
         // tkill, rt_sigqueueinfo
-        self.in_command(first)
+        self.owner(first, tid).answer()
     }
 
     /// Limits, priority and processors of a process named by number: the command's own only.
-    fn may_tune(&self, nr: c_long, args: &[u64; 6]) -> bool {
+    fn may_tune(&self, nr: c_long, tid: i32, args: &[u64; 6]) -> Answer {
         let (first, second) = (args[0] as i32, args[1] as i32);
         // setpriority(which, who) and ioprio_set(which, who): a process, a process group, or
-        // every process of a user (never).
+        // every process of a user (never). `who` 0 is the caller's own.
         let by_kind = |process: u32, group: u32| match args[0] as u32 {
-            kind if kind == process => second == 0 || self.in_command(second),
-            kind if kind == group => second == 0 || (second > 0 && self.group_in_command(second)),
-            _ => false,
+            _ if second == 0 => Answer::Continue,
+            kind if kind == process => self.owner(second, tid).answer(),
+            kind if kind == group && second > 0 => self.group_owner(second, tid).answer(),
+            _ => Answer::Error(libc::EPERM),
         };
         if nr == libc::SYS_setpriority {
             return by_kind(seccomp::PRIO_PROCESS, 1);
@@ -377,7 +672,7 @@ impl Tracker {
             return by_kind(seccomp::IOPRIO_WHO_PROCESS, 2);
         }
         // prlimit64 and the sched_set* calls: the number is a process or one of its threads.
-        self.in_command(first)
+        self.owner(first, tid).answer()
     }
 
     // ---- Modes, owners, times -----------------------------------------------------------------
@@ -632,4 +927,189 @@ fn same_owner(file: &OwnedFd, uid: u32, gid: u32) -> bool {
         stat
     };
     (uid == u32::MAX || uid == stat.st_uid) && (gid == u32::MAX || gid == stat.st_gid)
+}
+
+impl Drop for Tracker {
+    fn drop(&mut self) {
+        claims().retain(|_, (owner, _)| *owner != self.id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Child, Command, Stdio};
+
+    use super::*;
+
+    /// A program in a session of its own, outside the sandbox. `sandboxed`: under `no_new_privs`
+    /// and a seccomp filter (one that allows everything), as another command's processes are.
+    fn session_leader(program: &str, args: &[&str], sandboxed: bool) -> Child {
+        let mut command = Command::new(program);
+        command.args(args).stdin(Stdio::piped());
+        // SAFETY: system calls only, between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if sandboxed {
+                    const ZERO: libc::c_ulong = 0;
+                    let allow = [libc::sock_filter { code: 0x06, jt: 0, jf: 0, k: 0x7fff_0000 }];
+                    let program = libc::sock_fprog { len: 1, filter: allow.as_ptr().cast_mut() };
+                    if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1 as libc::c_ulong, ZERO, ZERO, ZERO) != 0
+                        || libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER as libc::c_ulong, &program) != 0
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
+                Ok(())
+            });
+        }
+        command.spawn().expect("the program starts")
+    }
+
+    struct Reaped(Child);
+
+    impl Drop for Reaped {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn tracker(root: i32, processes: Option<u64>, threads: Option<u64>) -> Tracker {
+        let listener: OwnedFd = std::fs::File::open("/dev/null").expect("/dev/null").into();
+        Tracker::new(listener, root, std::path::Path::new("/nonexistent"), processes, threads)
+    }
+
+    fn start(pid: i32) -> u64 {
+        procfs::stat(pid).expect("the process is there").start
+    }
+
+    fn this_thread() -> i32 {
+        // SAFETY: gettid cannot fail.
+        unsafe { libc::gettid() }
+    }
+
+    /// The command recorded a session whose number a new, unrelated session now has: a sibling
+    /// sample's shell, or any program that started one on a reused number. Before the fix, the
+    /// number alone made it the command's.
+    #[test]
+    fn a_session_number_given_to_another_process_is_not_the_commands() {
+        let shell = Reaped(session_leader("sleep", &["30"], false));
+        let other = Reaped(session_leader("sleep", &["30"], true));
+        let (shell_pid, other_pid) = (shell.0.id() as i32, other.0.id() as i32);
+        let tracker = tracker(shell_pid, None, None);
+        // The command's own process with that number started earlier, and has ended.
+        tracker.record_session(Known { pid: other_pid, start: start(other_pid) - 1 });
+        assert_eq!(tracker.owner(other_pid, shell_pid), Owner::Other);
+        assert_eq!(tracker.group_owner(other_pid, shell_pid), Owner::Other);
+        // Nor is it killed with the command, though it runs under a sandbox.
+        let members: Vec<i32> = tracker.processes().into_iter().map(|(pid, _)| pid).collect();
+        assert_eq!(members, [shell_pid]);
+
+        // The session the command did start is the command's, from any of its sessions.
+        let tracker = tracker_with(shell_pid, other_pid);
+        assert_eq!(tracker.owner(other_pid, shell_pid), Owner::Command);
+        assert_eq!(tracker.group_owner(other_pid, shell_pid), Owner::Command);
+        let mut members: Vec<i32> = tracker.processes().into_iter().map(|(pid, _)| pid).collect();
+        members.sort();
+        let mut expected = vec![shell_pid, other_pid];
+        expected.sort();
+        assert_eq!(members, expected);
+    }
+
+    fn tracker_with(root: i32, session: i32) -> Tracker {
+        let tracker = tracker(root, None, None);
+        tracker.record_session(Known { pid: session, start: start(session) });
+        tracker
+    }
+
+    #[test]
+    fn the_callers_own_session_is_the_commands() {
+        let shell = Reaped(session_leader("sleep", &["30"], false));
+        let shell_pid = shell.0.id() as i32;
+        let tracker = tracker(shell_pid, None, None);
+        assert_eq!(tracker.owner(shell_pid, shell_pid), Owner::Command);
+        // Another program, in a session the command never recorded.
+        let other = Reaped(session_leader("sleep", &["30"], true));
+        assert_eq!(tracker.owner(other.0.id() as i32, shell_pid), Owner::Other);
+        // A number nobody has.
+        let mut gone = Command::new("true").spawn().expect("true starts");
+        let gone_pid = gone.id() as i32;
+        gone.wait().unwrap();
+        assert_eq!(tracker.owner(gone_pid, shell_pid), Owner::Gone);
+    }
+
+    /// The leader of a session ended and left a process the command was never seen with: the
+    /// session can no longer be proven the command's, so calls on that process are refused.
+    #[test]
+    fn a_session_with_no_known_process_left_is_not_proven() {
+        let shell = Reaped(session_leader("sleep", &["30"], false));
+        let shell_pid = shell.0.id() as i32;
+        let mut leader = session_leader("sh", &["-c", "sleep 30 & read line"], false);
+        let leader_pid = leader.id() as i32;
+        let tracker = tracker_with(shell_pid, leader_pid);
+        let in_session = || -> Vec<i32> {
+            procfs::pids()
+                .into_iter()
+                .filter(|pid| *pid != leader_pid && procfs::stat(*pid).is_some_and(|s| s.session == leader_pid))
+                .collect()
+        };
+        let mut left = Vec::new();
+        for _ in 0..200 {
+            left = in_session();
+            if !left.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(left.len(), 1, "{left:?}");
+        let _cleanup = Killed(left[0]);
+        // The leader ends; its child stays in the session.
+        drop(leader.stdin.take());
+        leader.wait().unwrap();
+        assert_eq!(in_session(), left);
+        assert_eq!(tracker.owner(left[0], shell_pid), Owner::Other);
+        // It is not under a sandbox: the kill leaves it alone too.
+        assert!(tracker.processes().iter().all(|(pid, _)| *pid != left[0]));
+    }
+
+    struct Killed(i32);
+
+    impl Drop for Killed {
+        fn drop(&mut self) {
+            // SAFETY: a signal to the test's own stray `sleep`.
+            unsafe { libc::kill(self.0, libc::SIGKILL) };
+        }
+    }
+
+    /// The kernel makes a process only after the supervisor's answer: a count made before it
+    /// appears must count it all the same.
+    #[test]
+    fn starts_on_their_way_are_counted() {
+        let shell = Reaped(session_leader("sleep", &["30"], false));
+        let tracker = tracker(shell.0.id() as i32, Some(3), None);
+        let me = this_thread();
+        assert!(tracker.may_start(me, true));
+        assert!(tracker.may_start(me, true));
+        // The shell and two on their way: the limit.
+        assert!(!tracker.may_start(me, true));
+        // Starts that never show up stop counting after a while.
+        std::thread::sleep(START_EXPIRES + Duration::from_millis(100));
+        assert!(tracker.may_start(me, true));
+    }
+
+    #[test]
+    fn threads_are_counted_over_the_whole_command() {
+        let shell = Reaped(session_leader("sleep", &["30"], false));
+        let tracker = tracker(shell.0.id() as i32, None, Some(4));
+        let me = this_thread();
+        for _ in 0..3 {
+            assert!(tracker.may_start(me, false));
+        }
+        assert!(!tracker.may_start(me, false));
+        assert!(!tracker.may_start(me, true));
+    }
 }

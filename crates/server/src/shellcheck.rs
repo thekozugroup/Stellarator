@@ -41,6 +41,7 @@ fn enforced(support: &Support) -> Vec<&'static str> {
         (e.cpu_time, "processor time limited"),
         (e.memory, "memory limited"),
         (e.processes, "number of processes limited"),
+        (e.threads, "number of threads limited"),
         (e.file_size, "file size limited"),
         (e.open_files, "open files limited"),
     ]

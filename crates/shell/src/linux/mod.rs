@@ -139,9 +139,14 @@ const READ: &[&str] = &[
     "/etc/localtime", "/etc/timezone", "/etc/locale.alias", "/etc/locale.conf", "/etc/default/locale",
     // Which program a name stands for (java, python, editor).
     "/etc/alternatives",
-    // Certificates and TLS settings.
-    "/etc/ssl", "/etc/ca-certificates", "/etc/ca-certificates.conf", "/etc/pki", "/etc/crypto-policies",
-    "/etc/gnutls", "/var/lib/ca-certificates",
+    // Certificates and TLS settings: the public stores and settings only. The folders around them
+    // hold private keys (/etc/ssl/private, /etc/pki/tls/private, /etc/pki/entitlement), which a
+    // command run as root would otherwise read.
+    "/etc/ssl/certs", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem", "/etc/ssl/openssl.cnf", "/etc/ssl/ct_log_list.cnf",
+    "/etc/pki/tls/certs", "/etc/pki/tls/cert.pem", "/etc/pki/tls/cacert.pem", "/etc/pki/tls/openssl.cnf",
+    "/etc/pki/tls/openssl.d", "/etc/pki/tls/ct_log_list.cnf", "/etc/pki/tls/fips_local.cnf", "/etc/pki/ca-trust",
+    "/etc/pki/java", "/etc/ca-certificates", "/etc/ca-certificates.conf", "/etc/crypto-policies", "/etc/gnutls",
+    "/var/lib/ca-certificates",
     // The distribution's name and version.
     "/etc/os-release", "/etc/lsb-release", "/etc/debian_version", "/etc/alpine-release",
     "/etc/redhat-release", "/etc/fedora-release", "/etc/arch-release",
@@ -151,13 +156,35 @@ const READ: &[&str] = &[
     "/etc/fonts", "/etc/perl", "/etc/krb5.conf", "/etc/xdg", "/etc/ssh/ssh_config", "/etc/ssh/ssh_config.d",
     // The processors and the memory, as numbers.
     "/proc/cpuinfo", "/proc/meminfo", "/proc/stat", "/proc/uptime", "/proc/loadavg", "/proc/version",
-    "/proc/filesystems", "/proc/sys",
-    "/sys/devices/system/cpu", "/sys/devices/system/node", "/sys/fs/cgroup",
-    "/sys/kernel/mm/transparent_hugepage",
+    "/proc/filesystems", "/sys/devices/system/cpu", "/sys/devices/system/node", "/sys/kernel/mm/transparent_hugepage",
+    // Kernel settings that C libraries, runtimes and tools read, one by one. All of /proc/sys
+    // would also name the network interfaces (net/ipv4/conf/<name>) and this boot
+    // (kernel/random/boot_id); /sys/fs/cgroup would list the computer's services and processes.
+    "/proc/sys/kernel/osrelease", "/proc/sys/kernel/ostype", "/proc/sys/kernel/version", "/proc/sys/kernel/pid_max",
+    "/proc/sys/kernel/threads-max", "/proc/sys/kernel/ngroups_max", "/proc/sys/kernel/cap_last_cap",
+    "/proc/sys/kernel/overflowuid", "/proc/sys/kernel/overflowgid", "/proc/sys/kernel/random/uuid",
+    "/proc/sys/kernel/random/entropy_avail", "/proc/sys/kernel/random/poolsize", "/proc/sys/kernel/yama/ptrace_scope",
+    "/proc/sys/kernel/perf_event_paranoid", "/proc/sys/kernel/unprivileged_userns_clone",
+    "/proc/sys/user/max_user_namespaces", "/proc/sys/vm/overcommit_memory", "/proc/sys/vm/max_map_count",
+    "/proc/sys/vm/mmap_min_addr", "/proc/sys/fs/file-max", "/proc/sys/fs/nr_open", "/proc/sys/fs/pipe-max-size",
+    "/proc/sys/fs/inotify/max_user_watches", "/proc/sys/fs/inotify/max_user_instances", "/proc/sys/net/core/somaxconn",
+    "/proc/sys/net/ipv4/ip_local_port_range", "/proc/sys/crypto/fips_enabled",
 ];
 
 /// Device files a command may read and write.
-const DEVICES: &[&str] = &["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom"];
+const DEVICES: &[&str] = &["/dev/null", "/dev/full", "/dev/random", "/dev/urandom"];
+
+/// Device files a command may read only. `/dev/zero` opened for writing can be mapped shared,
+/// which makes shared memory that the memory limit does not count.
+const READ_DEVICES: &[&str] = &["/dev/zero"];
+
+/// The cgroup this process is in (cgroup v2), under `/sys/fs/cgroup`: the command's processes are
+/// in it too, and runtimes read their memory and processor limits there once they can find it.
+fn own_cgroup() -> Option<PathBuf> {
+    let text = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let path = text.lines().find_map(|line| line.strip_prefix("0::"))?;
+    Some(Path::new("/sys/fs/cgroup").join(path.trim().trim_start_matches('/')))
+}
 
 /// The Landlock ABI to use: the kernel's, or the older one a test asks for.
 fn landlock_abi(requested: Option<u32>) -> Result<u32, String> {
@@ -187,9 +214,16 @@ fn ruleset(abi: u32, spec: &Spec<'_>) -> io::Result<landlock::Ruleset> {
     }
     if spec.options.show_processes {
         ruleset.allow(Path::new("/proc"), landlock::READ)?;
+        // With /proc/self/cgroup readable, a runtime (Java's) looks for its limits here.
+        if let Some(cgroup) = own_cgroup() {
+            ruleset.allow(&cgroup, landlock::READ)?;
+        }
     }
     for path in DEVICES {
         ruleset.allow(Path::new(path), landlock::DEVICE)?;
+    }
+    for path in READ_DEVICES {
+        ruleset.allow(Path::new(path), landlock::READ)?;
     }
     for path in &spec.options.read_paths {
         ruleset.allow(path, landlock::READ_EXEC)?;
@@ -213,7 +247,7 @@ struct ChildSetup {
 }
 
 /// The steps of the child's setup, for the message when one fails.
-const STEPS: [&str; 7] = [
+const STEPS: [&str; 8] = [
     "starting a session",
     "setting the resource limits",
     "dropping capabilities",
@@ -221,6 +255,7 @@ const STEPS: [&str; 7] = [
     "enforcing the Landlock rules",
     "installing the seccomp filter",
     "handing the seccomp listener to Stellarator",
+    "closing Stellarator's descriptors",
 ];
 
 impl ChildSetup {
@@ -246,7 +281,8 @@ impl ChildSetup {
         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, ZERO, ZERO, ZERO) != 0 || libc::getppid() != self.parent {
             return Err(libc::ESRCH);
         }
-        unix::close_inherited();
+        *step = 7;
+        unix::close_inherited()?;
         *step = 2;
         if self.root {
             // Root keeps no capability: not in the bounding set, so no program can get one back.
@@ -350,6 +386,7 @@ pub(crate) struct Prepared {
     parent_socket: OwnedFd,
     child_socket: OwnedFd,
     processes: Option<u64>,
+    threads: Option<u64>,
     record: Option<PathBuf>,
 }
 
@@ -366,14 +403,19 @@ pub(crate) fn prepare(spec: &Spec<'_>) -> Result<(Command, Prepared), Error> {
     // SAFETY: two descriptors we just made.
     let (parent_socket, child_socket) = unsafe { (OwnedFd::from_raw_fd(sockets[0]), OwnedFd::from_raw_fd(sockets[1])) };
 
-    let processes = spec.options.limits.processes;
+    let (processes, threads) = (spec.options.limits.processes, spec.options.limits.threads);
     let setup = ChildSetup {
-        // No RLIMIT_NPROC: the kernel counts every process of the user against it, so the
-        // commands of other samples would use up this one's allowance. The supervisor counts.
+        // No RLIMIT_NPROC: the kernel counts every process and thread of the user against it, so
+        // the commands of other samples would use up this one's allowance. The supervisor counts.
         limits: Rlimits::new(&spec.options.limits, None),
         ruleset: ruleset.raw_fd(),
-        // Before ABI 6 Landlock does not keep signals inside; the supervisor does.
-        filter: seccomp::program(spec.options.network, abi < 6, processes.is_some()),
+        filter: seccomp::program(seccomp::Rules {
+            network: spec.options.network,
+            // Before ABI 6 Landlock does not keep signals inside; the supervisor does.
+            mediate_signals: abi < 6,
+            count_processes: processes.is_some(),
+            count_threads: threads.is_some(),
+        }),
         socket: child_socket.as_raw_fd(),
         // SAFETY: geteuid cannot fail.
         root: unsafe { libc::geteuid() } == 0,
@@ -386,7 +428,7 @@ pub(crate) fn prepare(spec: &Spec<'_>) -> Result<(Command, Prepared), Error> {
     // SAFETY: `ChildSetup::run` makes system calls only, on values that live in the closure.
     unsafe { command.pre_exec(move || setup.run()) };
     let record = spec.record.map(Path::to_path_buf);
-    Ok((command, Prepared { _ruleset: ruleset, parent_socket, child_socket, processes, record }))
+    Ok((command, Prepared { _ruleset: ruleset, parent_socket, child_socket, processes, threads, record }))
 }
 
 impl Prepared {
@@ -396,7 +438,7 @@ impl Prepared {
         drop(self.child_socket);
         let listener = receive_descriptor(&self.parent_socket)
             .map_err(|e| Error::Sandbox(format!("the seccomp listener did not arrive: {e}")))?;
-        let tracker = Tracker::new(listener, pid as i32, folder, self.processes);
+        let tracker = Tracker::new(listener, pid as i32, folder, self.processes, self.threads);
         if let Some(record) = &self.record {
             tracker.keep_record(record);
         }
@@ -443,7 +485,6 @@ pub(crate) fn probe() -> Support {
     let mut notes = vec![
         "Unix sockets are not available to commands, and with the network off no sockets at all.".to_string(),
         "A command can see whether a path exists outside the workspace, and its size and dates, but cannot list or read it.".to_string(),
-        "The process limit counts processes, not threads; threads are bounded by the memory limit.".to_string(),
     ];
     if abi < 6 {
         notes.push(format!(
@@ -464,6 +505,7 @@ pub(crate) fn probe() -> Support {
             cpu_time: true,
             memory: true,
             processes: true,
+            threads: true,
             file_size: true,
             open_files: true,
         },

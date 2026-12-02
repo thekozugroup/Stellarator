@@ -16,14 +16,20 @@ use crate::workspace::Workspace;
 pub struct Limits {
     /// Seconds of processor time one process may use; it is ended with SIGXCPU.
     pub cpu_seconds: Option<u64>,
-    /// Bytes of memory one process may use. Linux: its data and heap (`RLIMIT_DATA`), so an
-    /// allocation past it fails. macOS: its footprint is checked twice a second and the command is
+    /// Bytes of memory one process may use. Linux: its private memory (`RLIMIT_DATA`), so an
+    /// allocation past it fails; shared anonymous memory and memfd files, which that limit does not
+    /// count, are refused. macOS: its footprint is checked twice a second and the command is
     /// stopped when one process is over.
     pub memory_bytes: Option<u64>,
     /// Processes the command may have at once, the shell included. Linux: starting one more fails
     /// ("Resource temporarily unavailable"). macOS: the processes are counted twice a second and
     /// the command is stopped when it has more.
     pub processes: Option<u64>,
+    /// Threads the command may have at once, over all its processes (a process's first thread
+    /// counts). Linux: starting one more fails ("Resource temporarily unavailable"), as at the
+    /// kernel's own limit. macOS: not counted. The default is 2,048, or 64 per processor where
+    /// that is more.
+    pub threads: Option<u64>,
     /// The largest file a process may write; a write past it fails with "File too large".
     pub file_bytes: Option<u64>,
     /// Open files per process.
@@ -36,10 +42,19 @@ impl Default for Limits {
             cpu_seconds: Some(240),
             memory_bytes: Some(4 << 30),
             processes: Some(256),
+            threads: Some(default_threads()),
             file_bytes: Some(256 << 20),
             open_files: Some(1024),
         }
     }
+}
+
+/// [`Limits::threads`]' default: room for the thread pools that runtimes size by the number of
+/// processors (a Java runtime's collectors and compilers, `go build`, `cargo`), well below the
+/// kernel's own per-user limit.
+fn default_threads() -> u64 {
+    let processors = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+    processors.saturating_mul(64).max(2048)
 }
 
 /// How one command runs.

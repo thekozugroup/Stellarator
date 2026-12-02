@@ -105,20 +105,26 @@ pub(crate) unsafe fn detach() -> Result<(), i32> {
 }
 
 /// Marks every descriptor above stderr close-on-exec, so the command inherits nothing Stellarator
-/// has open. Rust opens its own files that way already; libraries may not.
+/// has open. Rust opens its own files that way already; libraries may not. Returns the `errno` of
+/// a failure: a command must not start with Stellarator's descriptors.
 ///
 /// # Safety
 /// Async-signal-safe; meant for the child between `fork` and `exec`.
-pub(crate) unsafe fn close_inherited() {
+pub(crate) unsafe fn close_inherited() -> Result<(), i32> {
     #[cfg(target_os = "linux")]
     {
-        // Linux 5.11; the sandbox needs 6.2.
-        libc::syscall(
+        // Linux 5.11; the sandbox needs 6.2. A container's own seccomp policy can still refuse it
+        // (Docker's did before 20.10.6): then each descriptor that /proc/self/fd lists.
+        let marked = libc::syscall(
             libc::SYS_close_range,
             3 as libc::c_long,
             u32::MAX as libc::c_long,
             libc::CLOSE_RANGE_CLOEXEC as libc::c_long,
         );
+        if marked == 0 {
+            return Ok(());
+        }
+        mark_listed()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -134,5 +140,56 @@ pub(crate) unsafe fn close_inherited() {
                 libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
             }
         }
+        Ok(())
     }
+}
+
+/// Marks close-on-exec each descriptor above stderr that `/proc/self/fd` lists.
+///
+/// # Safety
+/// Async-signal-safe: system calls and a buffer on the stack.
+#[cfg(target_os = "linux")]
+unsafe fn mark_listed() -> Result<(), i32> {
+    let dir = libc::open(c"/proc/self/fd".as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC);
+    if dir < 0 {
+        return Err(errno());
+    }
+    // struct linux_dirent64: d_ino (8 bytes), d_off (8), d_reclen (2), d_type (1), d_name.
+    let mut words = [0u64; 512];
+    let result = 'listing: loop {
+        let read = libc::syscall(libc::SYS_getdents64, dir as libc::c_long, words.as_mut_ptr(), size_of_val(&words));
+        if read < 0 {
+            break Err(errno());
+        }
+        if read == 0 {
+            break Ok(());
+        }
+        let bytes = std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), read as usize);
+        let mut at = 0;
+        while at + 19 < bytes.len() {
+            let length = u16::from_ne_bytes([bytes[at + 16], bytes[at + 17]]) as usize;
+            if length < 20 || at + length > bytes.len() {
+                break 'listing Err(libc::EIO);
+            }
+            let mut fd: i64 = 0;
+            let mut digits = 0;
+            for &b in &bytes[at + 19..at + length] {
+                if !b.is_ascii_digit() || digits > 10 {
+                    break;
+                }
+                fd = fd * 10 + i64::from(b - b'0');
+                digits += 1;
+            }
+            let fd = fd as libc::c_int;
+            if digits > 0 && fd > 2 && fd != dir {
+                let flags = libc::fcntl(fd, libc::F_GETFD);
+                if flags >= 0 && flags & libc::FD_CLOEXEC == 0 && libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) != 0 {
+                    break 'listing Err(errno());
+                }
+            }
+            at += length;
+        }
+    };
+    libc::close(dir);
+    result
 }
