@@ -56,3 +56,46 @@ pub(crate) fn pidfd_target(tid: i32, fd: i32) -> Option<i32> {
     let line = info.lines().find(|l| l.starts_with("Pid:"))?;
     line[4..].trim().parse().ok()
 }
+
+/// When the process started, in clock ticks since boot (`/proc/<pid>/stat`, field 22): with its
+/// number, it names one process, whatever later reuses the number.
+pub(crate) fn start_time(pid: i32) -> Option<u64> {
+    let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // Field 22; the 20th after the state (field 3).
+    text[text.rfind(')')? + 1..].split_ascii_whitespace().nth(19)?.parse().ok()
+}
+
+/// This boot's identifier.
+pub(crate) fn boot_id() -> Option<String> {
+    Some(fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?.trim().to_string())
+}
+
+/// Whether the process runs as `uid` (real and effective) and is sandboxed as [`is_sandboxed`]
+/// says, from one read of its status.
+pub(crate) fn sandboxed_as(pid: i32, uid: u32) -> bool {
+    let Ok(status) = fs::read_to_string(format!("/proc/{pid}/status")) else { return false };
+    let uids = status.lines().find_map(|l| l.strip_prefix("Uid:")).map(|rest| {
+        rest.split_ascii_whitespace().take(2).map(|v| v.parse::<u32>().ok()).collect::<Vec<_>>()
+    });
+    uids == Some(vec![Some(uid), Some(uid)])
+        && status_field(&status, "NoNewPrivs:") == Some(1)
+        && status_field(&status, "Seccomp:") == Some(2)
+}
+
+/// Whether the process works in `folder` or holds a file under it open: its working or root
+/// folder, its program, or one of its descriptors.
+pub(crate) fn uses_folder(pid: i32, folder: &[u8]) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    let under = |link: &std::path::Path| {
+        fs::read_link(link).is_ok_and(|target| {
+            let target = target.as_os_str().as_bytes();
+            target.starts_with(folder) && (target.len() == folder.len() || target[folder.len()] == b'/')
+        })
+    };
+    let process = std::path::PathBuf::from(format!("/proc/{pid}"));
+    if ["cwd", "root", "exe"].iter().any(|name| under(&process.join(name))) {
+        return true;
+    }
+    let Ok(descriptors) = fs::read_dir(process.join("fd")) else { return false };
+    descriptors.flatten().any(|entry| under(&entry.path()))
+}

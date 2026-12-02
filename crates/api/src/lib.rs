@@ -1327,7 +1327,8 @@ pub struct ShellCall {
     pub stderr: String,
     /// The script's time ran out while the command ran, and the command was killed.
     pub timed_out: bool,
-    /// The limit that stopped the command: `workspace_size`, `memory` or `processes`; null when
+    /// The limit that stopped the command: `workspace_size`, `workspace_entries`, `memory` or
+    /// `processes`; null when
     /// none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<String>,

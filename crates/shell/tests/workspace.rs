@@ -181,3 +181,263 @@ async fn without_a_sandbox_commands_are_refused() {
     workspace.write("note.txt", "still works").unwrap();
     assert_eq!(workspace.read_to_string("note.txt").unwrap(), "still works");
 }
+
+/// Folders built by descriptor, as a command can build them: deeper and longer than a path can
+/// name.
+#[cfg(unix)]
+mod build {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    use std::path::Path;
+
+    pub fn open(path: &Path) -> OwnedFd {
+        std::fs::File::open(path).expect("the folder opens").into()
+    }
+
+    /// `count` folders named `name`, each in the one before, beneath `dir`; returns the deepest.
+    pub fn nest(mut dir: OwnedFd, name: &str, count: usize) -> OwnedFd {
+        let name = CString::new(name).unwrap();
+        for _ in 0..count {
+            // SAFETY: valid descriptors and a NUL-terminated name.
+            unsafe {
+                assert_eq!(libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700), 0, "{}", std::io::Error::last_os_error());
+                let fd = libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC);
+                assert!(fd >= 0, "{}", std::io::Error::last_os_error());
+                dir = OwnedFd::from_raw_fd(fd);
+            }
+        }
+        dir
+    }
+
+    pub fn write(dir: &OwnedFd, name: &str, bytes: usize) {
+        let name = CString::new(name).unwrap();
+        // SAFETY: as above; the buffer is `bytes` long.
+        unsafe {
+            let fd = libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_CLOEXEC, 0o600);
+            assert!(fd >= 0, "{}", std::io::Error::last_os_error());
+            let file = OwnedFd::from_raw_fd(fd);
+            let data = vec![7u8; bytes];
+            assert_eq!(libc::write(file.as_raw_fd(), data.as_ptr().cast(), bytes), bytes as isize);
+        }
+    }
+
+    pub fn chmod(dir: &OwnedFd, mode: u32) {
+        // SAFETY: fchmod on a descriptor we hold.
+        assert_eq!(unsafe { libc::fchmod(dir.as_raw_fd(), mode as libc::mode_t) }, 0);
+    }
+}
+
+/// A command can leave a tree no recursive or path-based delete handles: 20,000 folders deep (one
+/// descriptor and one stack frame per level would run out of both), a path over 4,096 bytes with
+/// a folder at its end that its owner may not read, folders without permissions on the way.
+/// Closing, dropping and sweeping delete all of it, with 256 descriptors and a 256 KiB stack.
+#[cfg(unix)]
+#[test]
+fn deep_and_long_folders_are_deleted() {
+    let own = OwnBase::new("deep");
+    // In a process of its own: the descriptor limit is the whole process's.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "deletion_helper", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("STELLARATOR_SHELL_TEST_DELETE", &own.0)
+        .output()
+        .expect("the helper runs");
+    let log = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    if !(output.status.success() && log.contains("ALL DELETED")) {
+        // What is left is too deep for the test's own cleanup.
+        std::mem::forget(own);
+        panic!("{:?}: {log}", output.status);
+    }
+}
+
+/// For `deep_and_long_folders_are_deleted`. Does nothing unless that test runs it.
+#[cfg(unix)]
+#[test]
+#[ignore = "run by deep_and_long_folders_are_deleted"]
+fn deletion_helper() {
+    let Some(base) = std::env::var_os("STELLARATOR_SHELL_TEST_DELETE") else { return };
+    // Few descriptors, as a desktop app may have (macOS gives 256).
+    let limit = libc::rlimit { rlim_cur: 256, rlim_max: 256 };
+    // SAFETY: a valid rlimit.
+    assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) }, 0);
+    // A runtime's blocking thread has 2 MiB; this is less.
+    let on_small_stack = |work: Box<dyn FnOnce() + Send>| {
+        std::thread::Builder::new().stack_size(256 * 1024).spawn(work).unwrap().join().expect("the delete did not crash");
+    };
+    let workspaces = Workspaces::open(&base).unwrap();
+
+    // 20,000 folders deep, the one halfway without permissions, the deepest only writable, with a
+    // file in it: closed.
+    let deep = workspaces.create(&WorkspaceOptions::default()).unwrap();
+    let root = deep.path().parent().unwrap().to_path_buf();
+    let halfway = build::nest(build::open(deep.path()), "d", 10_000);
+    let bottom = build::nest(halfway.try_clone().unwrap(), "d", 10_000);
+    build::write(&bottom, "f", 1000);
+    build::chmod(&bottom, 0o300);
+    build::chmod(&halfway, 0);
+    drop((bottom, halfway));
+    on_small_stack(Box::new(move || deep.close().expect("close deletes the deep tree")));
+    assert!(!root.exists(), "{} is left", root.display());
+
+    // 18 folders of 250 characters, then one its owner may not read with 1 MB in it: dropped.
+    let long = workspaces.create(&WorkspaceOptions::default()).unwrap();
+    let root = long.path().parent().unwrap().to_path_buf();
+    let end = build::nest(build::open(long.path()), &"x".repeat(250), 18);
+    let locked = build::nest(end, "locked", 1);
+    build::write(&locked, "data", 1 << 20);
+    build::chmod(&locked, 0o300);
+    drop(locked);
+    on_small_stack(Box::new(move || drop(long)));
+    assert!(!root.exists(), "{} is left", root.display());
+
+    // Left by a process that died: a slot's folder without its lock, 20,000 deep. Swept by the
+    // next open.
+    let left = workspaces.base().join("9");
+    std::fs::create_dir(&left).unwrap();
+    drop(build::nest(build::open(&left), "d", 20_000));
+    on_small_stack(Box::new(move || drop(Workspaces::open(&base).unwrap())));
+    assert!(!left.exists(), "{} is left", left.display());
+    println!("ALL DELETED");
+}
+
+/// A process of the sample that outlived its command (only a dead Stellarator leaves one) can swap
+/// a folder for a symlink to somewhere else while the folder is deleted. The delete never follows
+/// it: nothing outside changes mode (or, on macOS, flags).
+#[cfg(unix)]
+#[test]
+fn deleting_never_follows_a_folder_swapped_for_a_symlink() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let own = OwnBase::new("swap");
+    let workspaces = Workspaces::open(&own.0).unwrap();
+    let outside = common::Outside::new(false);
+    let target = outside.dir.join("b");
+    std::fs::create_dir(&target).unwrap();
+    for dir in [&outside.dir, &target] {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(target_os = "macos")]
+    set_nodump(&target);
+
+    for trial in 0..40 {
+        let workspace = workspaces.create(&WorkspaceOptions::default()).unwrap();
+        let dir = workspace.path().to_path_buf();
+        // A folder without permissions deep inside `a`, so a delete has to come back for it, and
+        // many entries beside `b`, so that a walk takes a while between `a` and `a/b`.
+        for i in 0..40 {
+            std::fs::create_dir_all(dir.join(format!("a/b/s{i}/t"))).unwrap();
+        }
+        for i in 0..1000 {
+            std::fs::write(dir.join(format!("a/f{i}")), "").unwrap();
+        }
+        let locked = dir.join("a/b/locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(locked.join("f"), "x").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let racer = {
+            let (stop, dir, outside) = (stop.clone(), dir.clone(), outside.dir.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    if std::fs::rename(dir.join("a"), dir.join("a.real")).is_err() {
+                        std::thread::yield_now();
+                        continue;
+                    }
+                    let _ = std::os::unix::fs::symlink(&outside, dir.join("a"));
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                    let _ = std::fs::remove_file(dir.join("a"));
+                    let _ = std::fs::rename(dir.join("a.real"), dir.join("a"));
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                }
+            })
+        };
+        // It may fail while the racer runs; what it leaves is swept below.
+        let _ = workspace.close();
+        stop.store(true, Ordering::Relaxed);
+        racer.join().unwrap();
+        assert_eq!(common::mode(&outside.dir), 0o755, "trial {trial}: the delete changed a folder outside");
+        assert_eq!(common::mode(&target), 0o755, "trial {trial}: the delete changed a folder outside");
+        #[cfg(target_os = "macos")]
+        assert!(has_nodump(&target), "trial {trial}: the delete cleared the flags of a folder outside");
+        assert!(target.is_dir() && outside.secret.is_file(), "trial {trial}: the delete removed something outside");
+    }
+    drop(workspaces);
+    let workspaces = Workspaces::open(&own.0).unwrap();
+    let left: Vec<_> = std::fs::read_dir(workspaces.base())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != ".locks")
+        .collect();
+    assert!(left.is_empty(), "left after the sweep: {left:?}");
+}
+
+#[cfg(target_os = "macos")]
+fn set_nodump(path: &std::path::Path) {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a valid path.
+    assert_eq!(unsafe { libc::chflags(path.as_ptr(), libc::UF_NODUMP) }, 0);
+}
+
+#[cfg(target_os = "macos")]
+fn has_nodump(path: &std::path::Path) -> bool {
+    use std::os::macos::fs::MetadataExt as _;
+    std::fs::metadata(path).unwrap().st_flags() & libc::UF_NODUMP != 0
+}
+
+/// Another user of the computer can plant `/var/tmp/stellarator` before Stellarator first runs: as
+/// a symlink to a folder of this user, or as a folder of their own. Neither is used, and the folder
+/// the symlink points at is left as it was (its mode, and its folders with numbers for names).
+#[cfg(unix)]
+#[test]
+fn a_base_planted_by_another_user_is_not_used() {
+    use std::os::unix::fs::PermissionsExt as _;
+    // SAFETY: geteuid cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    // A shared folder like /var/tmp: anyone may write, and only an entry's owner may rename it.
+    let shared = OwnBase::new("shared");
+    std::fs::create_dir(&shared.0).unwrap();
+    std::fs::set_permissions(&shared.0, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    let victim = OwnBase::new("victim");
+    for name in ["2023", "500", "docs"] {
+        std::fs::create_dir_all(victim.0.join(name)).unwrap();
+    }
+    std::fs::write(victim.0.join("notes.txt"), "notes").unwrap();
+    std::fs::set_permissions(&victim.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let planted = shared.0.join("stellarator");
+    std::os::unix::fs::symlink(&victim.0, &planted).unwrap();
+    match Workspaces::open(&planted) {
+        Err(Error::Base { reason, .. }) => assert!(reason.contains("symlink"), "{reason}"),
+        other => panic!("a planted symlink was used: {other:?}"),
+    }
+    let fallback = Workspaces::open_shared(&planted).unwrap();
+    let real_shared = std::fs::canonicalize(&shared.0).unwrap();
+    assert_eq!(fallback.base(), real_shared.join(format!("stellarator-{uid}")));
+    fallback.create(&WorkspaceOptions::default()).unwrap();
+    assert_eq!(common::mode(&victim.0), 0o755);
+    for name in ["2023", "500", "docs", "notes.txt"] {
+        assert!(victim.0.join(name).exists(), "{name} was deleted");
+    }
+
+    // A folder of another user (root can make one to test this).
+    if uid == 0 {
+        let theirs = shared.0.join("theirs");
+        std::fs::create_dir(&theirs).unwrap();
+        std::os::unix::fs::chown(&theirs, Some(65534), Some(65534)).unwrap();
+        match Workspaces::open(&theirs) {
+            Err(Error::Base { reason, .. }) => assert!(reason.contains("another user"), "{reason}"),
+            other => panic!("another user's folder was used: {other:?}"),
+        }
+        assert_eq!(Workspaces::open_shared(&theirs).unwrap().base(), real_shared.join("theirs-0"));
+    }
+
+    // A folder above that others may write in and that is not sticky: they could rename the base.
+    let open = OwnBase::new("open");
+    std::fs::create_dir(&open.0).unwrap();
+    std::fs::set_permissions(&open.0, std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(matches!(Workspaces::open(open.0.join("stellarator")), Err(Error::Base { .. })));
+}

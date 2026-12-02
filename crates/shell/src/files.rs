@@ -8,7 +8,6 @@
 
 use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 use cap_std::fs::OpenOptions;
 
@@ -98,11 +97,19 @@ impl Workspace {
                 limit: self.files.max_write_bytes,
             });
         }
+        // At most one new entry per component: the folders above it and the file.
+        let new_entries = relative.components().count() as u64;
+        let over = |used: crate::workspace::Usage| {
+            used.bytes.saturating_add(size) > self.max_bytes || used.entries.saturating_add(new_entries) > self.max_entries
+        };
         // The estimate first; a real measurement only when the estimate says no.
-        if self.measured.load(Ordering::Relaxed).saturating_add(size) > self.max_bytes {
-            let used = self.measure();
-            if used.saturating_add(size) > self.max_bytes {
-                return Err(Error::WorkspaceFull { size: used, limit: self.max_bytes });
+        if over(self.meter.estimate()) {
+            let used = self.meter.measure();
+            if used.bytes.saturating_add(size) > self.max_bytes {
+                return Err(Error::WorkspaceFull { size: used.bytes, limit: self.max_bytes });
+            }
+            if over(used) {
+                return Err(Error::TooManyEntries { entries: used.entries, limit: self.max_entries });
             }
         }
         if let Some(parent) = relative.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -118,7 +125,7 @@ impl Workspace {
         options.write(true).create(true).truncate(true);
         let mut file = self.open(path, &relative, &mut options)?;
         file.write_all(contents).map_err(|e| self.file_error(path, e))?;
-        self.measured.fetch_add(size, Ordering::Relaxed);
+        self.meter.added(size, new_entries);
         Ok(())
     }
 

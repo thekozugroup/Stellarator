@@ -10,7 +10,7 @@ mod seccomp;
 use std::io;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::error::Error;
@@ -31,6 +31,93 @@ impl Tracker {
     pub(crate) fn over_limit(&self, _limits: &Limits) -> Option<LimitHit> {
         None
     }
+
+    /// Bytes on the file system `device` that the command's processes hold in files they deleted
+    /// but keep open: no folder lists them, and the disk is not freed until they are closed.
+    /// A process that made itself non-dumpable (`PR_SET_DUMPABLE` 0) does not show its
+    /// descriptors, and a file passed through a socket and not yet received is in no process.
+    pub(crate) fn held_bytes(&self, device: u64) -> u64 {
+        use std::os::unix::fs::MetadataExt as _;
+        let mut seen = std::collections::HashSet::new();
+        let mut total = 0u64;
+        for pid in self.members() {
+            let Ok(descriptors) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { continue };
+            for entry in descriptors.flatten() {
+                // stat follows the descriptor's link to the file itself, also one with no name.
+                let Ok(meta) = std::fs::metadata(entry.path()) else { continue };
+                if meta.file_type().is_file() && meta.nlink() == 0 && meta.dev() == device && seen.insert(meta.ino()) {
+                    total = total.saturating_add(meta.blocks().saturating_mul(512));
+                }
+            }
+        }
+        total
+    }
+}
+
+/// Kills what the commands of a slot left running when the Stellarator that ran them died, before
+/// the slot's folder is deleted or used again: every process of this user that is sandboxed
+/// (`no_new_privs` and a seccomp filter) and either is in a session `record` names, or works in
+/// `folder` or holds a file under it open.
+///
+/// A session in the record is the command's while its first process is still the one that
+/// started it (same start time), or is gone: a session's number cannot be given to a new process
+/// while any process is in the session.
+pub(crate) fn kill_leftovers(folder: &Path, record: &Path) {
+    use std::os::unix::ffi::OsStrExt as _;
+    let sessions = read_record(record);
+    let in_use = folder.symlink_metadata().is_ok();
+    if sessions.is_empty() && !in_use {
+        return;
+    }
+    let own = std::process::id() as i32;
+    // SAFETY: geteuid cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let ours = |session: i32| {
+        sessions.iter().any(|(number, started)| {
+            *number == session && procfs::start_time(session).is_none_or(|now| now == *started)
+        })
+    };
+    let (mut quiet, mut killed) = (0, false);
+    for _ in 0..200 {
+        let mut found = 0;
+        for pid in procfs::pids() {
+            let Some(stat) = procfs::stat(pid) else { continue };
+            if pid == own || matches!(stat.state, b'Z' | b'X') || !procfs::sandboxed_as(pid, uid) {
+                continue;
+            }
+            if ours(stat.session) || (in_use && procfs::uses_folder(pid, folder.as_os_str().as_bytes())) {
+                found += 1;
+                // SAFETY: a signal to one process, found to be the slot's a moment ago.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
+        // After a kill, one more empty pass: a process may have started another as it died.
+        if found == 0 {
+            quiet += 1;
+            if !killed || quiet >= 2 {
+                return;
+            }
+        } else {
+            (quiet, killed) = (0, true);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The sessions in a slot's record, if it was written during this boot.
+fn read_record(record: &Path) -> Vec<(i32, u64)> {
+    let Ok(text) = std::fs::read_to_string(record) else { return Vec::new() };
+    let mut lines = text.lines();
+    let boot = lines.next().and_then(|l| l.strip_prefix("boot "));
+    if boot.is_none() || boot.map(str::to_string) != procfs::boot_id() {
+        return Vec::new();
+    }
+    lines
+        .filter_map(|line| {
+            let (session, started) = line.split_once(' ')?;
+            Some((session.parse().ok()?, started.parse().ok()?))
+        })
+        .collect()
 }
 
 /// Folders a command may read and run programs from.
@@ -121,6 +208,8 @@ struct ChildSetup {
     /// The child's end of the socket the listener goes over.
     socket: RawFd,
     root: bool,
+    /// Stellarator's process number.
+    parent: libc::pid_t,
 }
 
 /// The steps of the child's setup, for the message when one fails.
@@ -152,6 +241,11 @@ impl ChildSetup {
         // prctl is variadic and reads unsigned longs.
         const ZERO: libc::c_ulong = 0;
         unix::detach()?;
+        // The shell dies with Stellarator (with the thread that started it: a runtime's worker,
+        // which lives as long as the runtime); what it started is killed by the next sweep.
+        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, ZERO, ZERO, ZERO) != 0 || libc::getppid() != self.parent {
+            return Err(libc::ESRCH);
+        }
         unix::close_inherited();
         *step = 2;
         if self.root {
@@ -256,6 +350,7 @@ pub(crate) struct Prepared {
     parent_socket: OwnedFd,
     child_socket: OwnedFd,
     processes: Option<u64>,
+    record: Option<PathBuf>,
 }
 
 /// The shell command for `spec`, with the sandbox applied in the child before it starts.
@@ -282,13 +377,16 @@ pub(crate) fn prepare(spec: &Spec<'_>) -> Result<(Command, Prepared), Error> {
         socket: child_socket.as_raw_fd(),
         // SAFETY: geteuid cannot fail.
         root: unsafe { libc::geteuid() } == 0,
+        // SAFETY: getpid cannot fail.
+        parent: unsafe { libc::getpid() },
     };
 
     let mut command = Command::new(unix::shell());
     command.arg("-c").arg(spec.command).current_dir(spec.cwd).env_clear().envs(spec.env.iter().map(|(k, v)| (k, v)));
     // SAFETY: `ChildSetup::run` makes system calls only, on values that live in the closure.
     unsafe { command.pre_exec(move || setup.run()) };
-    Ok((command, Prepared { _ruleset: ruleset, parent_socket, child_socket, processes }))
+    let record = spec.record.map(Path::to_path_buf);
+    Ok((command, Prepared { _ruleset: ruleset, parent_socket, child_socket, processes, record }))
 }
 
 impl Prepared {
@@ -298,7 +396,11 @@ impl Prepared {
         drop(self.child_socket);
         let listener = receive_descriptor(&self.parent_socket)
             .map_err(|e| Error::Sandbox(format!("the seccomp listener did not arrive: {e}")))?;
-        Ok(Tracker::new(listener, pid as i32, folder, self.processes))
+        let tracker = Tracker::new(listener, pid as i32, folder, self.processes);
+        if let Some(record) = &self.record {
+            tracker.keep_record(record);
+        }
+        Ok(tracker)
     }
 
     /// Why the child did not start: the step of the sandbox setup that failed, if it was one.

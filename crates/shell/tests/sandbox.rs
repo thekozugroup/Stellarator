@@ -509,6 +509,164 @@ async fn the_workspace_cannot_grow_past_its_cap() {
     workspace.write("more.txt", "x").unwrap();
 }
 
+/// What the size check cannot list still counts: a folder its owner may not read (the check reads
+/// it and puts the mode back), one nested deeper than a walk on the stack would go, and files the
+/// command deleted but keeps open.
+#[tokio::test(flavor = "multi_thread")]
+async fn hidden_data_counts_toward_the_cap() {
+    require_sandbox();
+    let options = WorkspaceOptions { max_bytes: 20_000_000, ..WorkspaceOptions::default() };
+    let five_writes = |dir: &str| {
+        format!("for i in 1 2 3 4 5; do head -c 10000000 /dev/zero > {dir}/f$i; sleep 0.3; done; sleep 3; echo finished")
+    };
+    let python = "import os, time\n\
+                  held = []\n\
+                  for i in range(6):\n\
+                  \x20   f = open(f'held{i}', 'wb'); os.unlink(f'held{i}')\n\
+                  \x20   f.write(b'x' * 10_000_000); f.flush(); held.append(f); time.sleep(0.3)\n\
+                  time.sleep(3)\n\
+                  print('finished')";
+    let cases = [
+        ("a folder only its owner may write to", format!("mkdir hid && chmod 0300 hid && {}", five_writes("hid"))),
+        ("folders made without read permission", format!("mkdir -m 300 hid && mkdir -m 300 hid/in && {}", five_writes("hid/in"))),
+        ("a folder 130 levels down", format!("d=$(printf 'd/%.0s' $(seq 1 130)); mkdir -p $d && {}", five_writes("$d"))),
+        ("files deleted and kept open", format!("python3 -c \"{python}\"")),
+    ];
+    for (name, command) in cases {
+        let workspace = workspaces().create(&options).unwrap();
+        let started = Instant::now();
+        let output = run(&workspace, &command, &quick()).await;
+        assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{name}: {output:?}");
+        assert!(!output.stdout.text.contains("finished") && started.elapsed() < Duration::from_secs(10), "{name}: {output:?}");
+        // The file helpers see the same folder.
+        if name != "files deleted and kept open" {
+            assert!(
+                matches!(workspace.write("more.txt", "x"), Err(stellarator_shell::Error::WorkspaceFull { .. })),
+                "{name}: the file helpers wrote past the cap"
+            );
+        }
+    }
+
+    // A folder without permissions that holds little is not over: the check reads it and leaves
+    // its mode as it was.
+    let workspace = workspaces().create(&options).unwrap();
+    let output = run(&workspace, "mkdir -m 0 empty && mkdir -m 0300 small && echo x > small/f && sleep 1.5 && echo finished", &quick()).await;
+    assert_eq!((output.stdout.text.as_str(), output.limit), ("finished\n", None), "{}", text(&output));
+    assert_eq!(common::mode(&workspace.path().join("empty")), 0);
+    assert_eq!(common::mode(&workspace.path().join("small")), 0o300);
+    workspace.write("more.txt", "x").unwrap();
+}
+
+/// Empty files and short symlinks take no disk blocks but use an inode each: their number is
+/// capped like the folder's size.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_number_of_entries_is_capped() {
+    require_sandbox();
+    let options = WorkspaceOptions { max_entries: 20_000, ..WorkspaceOptions::default() };
+    let workspace = workspaces().create(&options).unwrap();
+    // Without end: 1,000 empty files and 1,000 symlinks per folder.
+    let command = "python3 -c \"import itertools, os\n\
+                   for d in itertools.count():\n\
+                   \x20   os.mkdir(f'd{d}')\n\
+                   \x20   for i in range(1000): open(f'd{d}/{i}', 'w').close(); os.symlink('t', f'd{d}/l{i}')\n\"";
+    let started = Instant::now();
+    let output = run(&workspace, command, &quick()).await;
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceEntries), "{output:?}");
+    assert!(!output.timed_out && started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
+    // Far under the size cap: the entries are what stopped it.
+    assert!(workspace.measure() < 100 << 20, "{} bytes", workspace.measure());
+    assert!(matches!(workspace.write("more.txt", "x"), Err(stellarator_shell::Error::TooManyEntries { .. })));
+    // A command may delete its way back under.
+    let output = run(&workspace, "rm -rf d*; echo freed", &quick()).await;
+    assert_eq!((output.stdout.text.as_str(), output.limit), ("freed\n", None), "{}", text(&output));
+    workspace.write("more.txt", "x").unwrap();
+}
+
+/// When Stellarator dies without its destructors (killed, out of memory, a panic in a release
+/// build), the command's first process dies with it on Linux, and the next Stellarator that opens
+/// the folder kills the rest before it deletes the folder: by the sessions the supervisor noted on
+/// Linux, and by the folder's mark in the profile on macOS.
+#[tokio::test(flavor = "multi_thread")]
+async fn processes_left_by_a_dead_stellarator_are_killed() {
+    require_sandbox();
+    let own = common::OwnBase::new("orphans");
+    let marks: Vec<String> = (0..4).map(|_| marker()).collect();
+    let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "dead_stellarator_helper", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("STELLARATOR_SHELL_TEST_DEAD", &own.0)
+        .env("STELLARATOR_SHELL_TEST_MARKS", marks.join(","))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the helper starts");
+    // The helper prints the slot's folder, then runs the command there.
+    let mut lines = std::io::BufReader::new(helper.stdout.take().unwrap());
+    let root = loop {
+        let mut line = String::new();
+        assert!(std::io::BufRead::read_line(&mut lines, &mut line).unwrap() > 0, "the helper ended early");
+        // On the line where the test harness names the test.
+        if let Some((_, root)) = line.trim().split_once("ROOT ") {
+            break std::path::PathBuf::from(root);
+        }
+    };
+    let started = root.join("workspace").join("started");
+    let began = Instant::now();
+    while !started.exists() {
+        assert!(began.elapsed() < Duration::from_secs(20), "the command did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    helper.kill().unwrap();
+    helper.wait().unwrap();
+
+    // Linux: the shell, which became `sleep marks[3]`, died with the helper.
+    if cfg!(target_os = "linux") {
+        assert!(survivors(&marks[3]).await.is_empty(), "the command's first process outlived Stellarator");
+    }
+    // The rest is still there: nothing but the next sweep kills it.
+    for mark in &marks[..3] {
+        assert!(!common::processes_with(mark).is_empty(), "{mark} ended before the sweep");
+    }
+    let workspaces = stellarator_shell::Workspaces::open(&own.0).unwrap();
+    assert!(!root.exists(), "the folder was not swept");
+    for (index, mark) in marks.iter().enumerate() {
+        let left = survivors(mark).await;
+        if !support().enforces.process_tree_killed {
+            // macOS without the profile's mark: support() says so.
+            for pid in left {
+                // SAFETY: a signal to the stray `sleep` this test started.
+                unsafe { libc_kill(pid) };
+            }
+            continue;
+        }
+        assert!(left.is_empty(), "process {index} outlived the sweep: {left:?}");
+    }
+    // The slot is free again.
+    assert_eq!(workspaces.create(&WorkspaceOptions::default()).unwrap().path(), root.join("workspace"));
+}
+
+/// For `processes_left_by_a_dead_stellarator_are_killed`: a Stellarator that starts a command and
+/// is then killed. Does nothing unless that test runs it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "run by processes_left_by_a_dead_stellarator_are_killed"]
+async fn dead_stellarator_helper() {
+    let (Some(base), Some(marks)) =
+        (std::env::var_os("STELLARATOR_SHELL_TEST_DEAD"), std::env::var("STELLARATOR_SHELL_TEST_MARKS").ok())
+    else {
+        return;
+    };
+    let marks: Vec<&str> = marks.split(',').collect();
+    let workspace = stellarator_shell::Workspaces::open(base).unwrap().create(&WorkspaceOptions::default()).unwrap();
+    println!("ROOT {}", workspace.path().parent().unwrap().display());
+    // A background job; a process in a session of its own; one in a session of its own that left
+    // the folder (found by its session alone on Linux); and the shell itself. perl's setsid: macOS
+    // has no setsid program.
+    let setsid = "perl -e 'use POSIX; POSIX::setsid(); exec \"sleep\", $ARGV[0]'";
+    let command = format!(
+        "sleep {} &\n{setsid} {} &\n(cd / && exec {setsid} {}) &\nsleep 0.5; echo > started\nexec sleep {}",
+        marks[0], marks[1], marks[2], marks[3]
+    );
+    let _ = workspace.run(&command, &RunOptions { timeout: Duration::from_secs(60), ..RunOptions::default() }).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_signals_its_own_processes_only() {
     require_sandbox();

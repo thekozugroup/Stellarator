@@ -108,6 +108,7 @@ fn self_test() -> Result<(), String> {
         let options = crate::RunOptions::default();
         let spec = crate::run::Spec {
             folder: &folder,
+            record: None,
             cwd: &folder,
             command: "echo sandbox-ok",
             env: crate::run::environment(&folder, &folder, &folder, &[]).map_err(|e| e.to_string())?,

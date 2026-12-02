@@ -33,9 +33,15 @@ pub enum Error {
     #[error("{what} is {size} bytes; the limit is {limit}")]
     TooLarge { what: String, size: u64, limit: u64 },
 
-    /// The workspace would grow over its size cap.
+    /// The workspace would grow over its size cap. `size` is `u64::MAX` when a folder in it
+    /// cannot be read, which counts as over the cap.
     #[error("The workspace is full: {size} of {limit} bytes used")]
     WorkspaceFull { size: u64, limit: u64 },
+
+    /// The workspace would have more files, folders and symlinks than its cap
+    /// (`WorkspaceOptions::max_entries`).
+    #[error("The workspace is full: it has {entries} files and folders; the limit is {limit}")]
+    TooManyEntries { entries: u64, limit: u64 },
 
     /// `edit`: the text to replace is not in the file.
     #[error("The text to replace was not found in {}", path.display())]

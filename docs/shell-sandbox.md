@@ -27,7 +27,8 @@ says why (`Error::Unsupported`), and `support()` reports the same reason beforeh
 
 **A workspace per sample.** `Workspaces::create` makes a folder for one sample, empty or as a copy
 of a template folder, and deletes it when the `Workspace` is dropped. Folders left by a process
-that died are deleted when the next process opens the same base.
+that died are deleted when the next process opens the same base, after the processes their
+commands left are killed ([If Stellarator dies](#if-stellarator-dies)).
 
 | Platform | Base | Why there |
 | --- | --- | --- |
@@ -47,9 +48,21 @@ that died are deleted when the next process opens the same base.
 A command's working directory is `/var/tmp/stellarator/<n>/workspace`. `<n>` is the lowest free
 number, so with 8 samples in flight every path a model sees is one of eight, with the same shape on
 every run and no user name. `HOME` and `TMPDIR` are beside the workspace, not in it, so that caches
-and dot files do not show up in `ls -a` or get added by `git add -A`. When another user of the
-computer owns the base, `Workspaces::open_default` uses `/var/tmp/stellarator-<uid>` instead. The
-base can also be set by the caller.
+and dot files do not show up in `ls -a` or get added by `git add -A`. The base can also be set by
+the caller.
+
+`/var/tmp` is shared by every user of the computer, so another user can create
+`/var/tmp/stellarator` first. `Workspaces::open` checks the base before it uses it:
+
+| The base is | Result |
+| --- | --- |
+| A folder of this user | Used. Its mode is set to `0700` through the opened folder |
+| A symlink, whoever made it and wherever it points | Refused (`Error::Base`); the last component of the path is never followed |
+| A folder of another user | Refused |
+| In a folder that is not root's or this user's, or that others may write in without the sticky bit | Refused: another user could rename the base and put something else in its place |
+
+`Workspaces::open_default` (and `open_shared` for another base) then uses `/var/tmp/stellarator-<uid>`
+instead.
 
 **The shell.** `bash -c <command>` (`/bin/bash`, `/usr/bin/bash` or `/usr/local/bin/bash`); `sh`
 where there is no bash. Standard input is empty.
@@ -86,22 +99,38 @@ where there is no bash. Standard input is empty.
 | The environment is the fixed list | yes | yes | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
 | A timeout kills every process of the command | process group and every session the command started | process group, session, and every process under the command's profile | |
+| Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`); the rest when the next Stellarator opens the base | when the next Stellarator opens the base | |
 | Processor time per process | `RLIMIT_CPU` | `RLIMIT_CPU` | |
 | Memory per process | `RLIMIT_DATA`: the allocation fails | checked twice a second: the command is stopped | |
 | Number of processes per command | supervisor: starting one more fails | checked twice a second: the command is stopped | |
 | File size | `RLIMIT_FSIZE`: the write fails with "File too large" | the same | |
 | Open files per process | `RLIMIT_NOFILE` | the same | |
-| Size of the sample's folder | checked twice a second: the command is stopped | the same | |
+| Size of the sample's folder, at any depth, also folders the user may not read, and files the command deleted but keeps open | checked twice a second: the command is stopped | the same | |
+| Number of files, folders and symlinks in the sample's folder | checked twice a second: the command is stopped | the same | |
 | Output kept | capped per stream; the beginning and the end are kept | the same | |
 
 ## What is not enforced
 
 These hold on every platform:
 
-- **The folder's size, and on macOS memory and the process count, are checked twice a second**, not
-  held by the kernel. A command can pass a cap for up to half a second (longer for a folder so
-  large that measuring it takes more than 25 ms: the next check waits twenty times as long as the
-  last one took).
+- **The folder's size and number of entries, and on macOS memory and the process count, are
+  checked twice a second**, not held by the kernel. A command can pass a cap for up to half a
+  second (longer for a folder so large that measuring it takes more than 25 ms: the next check
+  waits twenty times as long as the last one took). There is no disk quota: what the samples
+  running at once write together is bounded only by each sample's cap.
+- **How the folder is measured.** The check walks the folder by descriptor, at any depth, and
+  counts a file with several names once. A folder the user may not read (`chmod 0300`,
+  `mkdir -m 0`) is given read access for the moment the check reads it, then its mode is put back;
+  on macOS a command that changes that folder's mode in the same moment can see its change undone
+  (on Linux its `chmod` waits for the check). A folder that cannot be read even so (on macOS, one
+  flagged immutable) counts as over the cap. A command that renames the folders above the one
+  being read while the check walks them can hide what is under them from that check.
+- **Files a command deleted but keeps open** still take disk space and no folder lists them. The
+  check adds those its processes hold open (Linux: `/proc/<pid>/fd`; macOS: `proc_pidfdinfo`). It
+  does not see a file held only by a memory map, a file passed through a Unix socket pair and not
+  yet received, or, on Linux, the descriptors of a process that made itself non-dumpable
+  (`prctl(PR_SET_DUMPABLE, 0)`). Such a file is at most `file_bytes` long, and its space is freed
+  when the command's processes end, at the timeout at the latest.
 - **CPU time and memory are limits per process.** A command with 10 processes can use 10 times the
   memory limit. Only the timeout and the process limit bound the whole command.
 - **A command sees the computer's host name**, the user's number (not name), the kernel version and
@@ -111,6 +140,10 @@ These hold on every platform:
   script reads it ([tools.md](tools.md#where-the-shell-runs)).
 - **Disk and processor use below the limits** is not throttled: a command can keep every core busy
   until its timeout.
+- **Stellarator itself can die** (killed, out of memory, a panic in a release build, a forced
+  quit) without killing what a command started. What is left runs until the next Stellarator
+  opens the same base, or the computer restarts: see [If Stellarator dies](#if-stellarator-dies).
+  With `network: true` it keeps its network access meanwhile.
 
 Linux:
 
@@ -158,6 +191,7 @@ per workspace. `None` turns a limit off.
 | File size | 256 MiB | `Limits::file_bytes` |
 | Open files per process | 1024 | `Limits::open_files` |
 | Size of the sample's folder | 1 GiB | `WorkspaceOptions::max_bytes` |
+| Files, folders and symlinks in the sample's folder | 200,000 | `WorkspaceOptions::max_entries` |
 | File helper: read | 1 MiB | `FileLimits::max_read_bytes` |
 | File helper: write | 1 MiB | `FileLimits::max_write_bytes` |
 | File helper: list | 2,000 entries | `FileLimits::max_list_entries` |
@@ -173,7 +207,7 @@ that take microseconds on small files.
 | --- | --- | --- |
 | One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 60 ms on `macos-26-intel` (the medians of four CI runs: 30, 41, 45 and 59 ms), most of it `sandbox-exec` reading the profile |
 | Held per running command | one thread (256 KiB stack), three descriptors | one thread, two descriptors |
-| While it runs | the supervisor answers `chmod`, `setsid` and process starts: about one round trip between two threads each | every half second: one pass over the process list |
+| While it runs | the supervisor answers `chmod`, `setsid` and process starts: about one round trip between two threads each. Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, and one pass over the process list |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
 ## Linux
@@ -185,7 +219,7 @@ installed and no helper program is started.
 | --- | --- |
 | Landlock | An allowlist of what a command may open. Read and run: `/usr`, `/bin`, `/sbin`, `/lib*`, and `/nix/store` or `/gnu/store` where they exist. Read: a list of files in `/etc` (the loader's, certificates, `hosts`, `resolv.conf`, the time zone, settings of git, pip and others), `/proc/cpuinfo`, `meminfo`, `stat`, `uptime`, `loadavg`, `version`, `/proc/sys`, the processors and cgroups under `/sys`. Read and write: `/dev/null`, `zero`, `full`, `random`, `urandom`. Everything: the sample's folder. |
 | seccomp | Refuses sockets, io_uring, ptrace, mounts, new namespaces, the kernel keyring, System V and POSIX message-queue calls, extended attributes and 32-bit system calls. |
-| Supervisor | A thread per command that answers the calls neither can decide alone (seccomp user notification): `chmod`, `chown` and `utimes` (done by the supervisor on a file it has checked is in the sample's folder), `setsid` (allowed, and the session recorded for the kill), new processes (counted), another process's limits and priority, and signals before Linux 6.12. |
+| Supervisor | A thread per command that answers the calls neither can decide alone (seccomp user notification): `chmod`, `chown` and `utimes` (done by the supervisor on a file it has checked is in the sample's folder), `setsid` (allowed, and the session recorded for the kill and noted in `<base>/.locks/<n>.sessions`), new processes (counted), another process's limits and priority, and signals before Linux 6.12. |
 
 **Requirements.** Linux 6.2 or later (Landlock ABI 3, the first that covers `truncate`), with
 Landlock in the kernel's `lsm=` list, on x86-64 or arm64. The tests ran on x86-64 (Linux 6.18 and
@@ -279,6 +313,24 @@ of the same sample.
 
 Dropping the future that `run` returns (a cancelled sample) kills the command the same way.
 
+### If Stellarator dies
+
+Every kill above is done by Stellarator. When it dies without running its destructors, the
+command's processes are not in a cgroup or a PID namespace that the kernel would end with it.
+
+| | Linux | macOS |
+| --- | --- | --- |
+| At once | The shell (the command's first process) gets SIGKILL: `PR_SET_PDEATHSIG`, set before it starts. Processes it started keep running. | Nothing: macOS has no such signal. |
+| Meanwhile | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot. |
+| When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in the slot's `.sessions` file during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
+
+A session in the file is taken as the command's while its first process is still the one noted
+(same start time) or is gone: a session's number is not given to a new process while any process
+is in the session. The file is deleted when a command ends with all its processes gone, so it
+holds the sessions of the command that was running when Stellarator died. Until the next Stellarator opens the base, nothing ends the remaining processes.
+`Workspace::close` and dropping a workspace do the same before they delete its folder, for a
+process the end of a command could not kill.
+
 ## File helpers
 
 `Workspace::read`, `write`, `edit` and `list` run in Stellarator's own process, not in the sandbox,
@@ -295,7 +347,17 @@ folder by `cap-std` (`openat2` with `RESOLVE_BENEATH` on Linux, one component at
 | A named pipe or a folder where a file is expected | `Error::WrongKind`; the helper does not wait on a pipe |
 
 `edit` replaces one exact string: `Error::NoMatch` when it is not in the file,
-`Error::MultipleMatches` with the count when it is there more than once.
+`Error::MultipleMatches` with the count when it is there more than once. `write` and `edit` refuse
+to grow the folder past its caps: `Error::WorkspaceFull` for its size, `Error::TooManyEntries` for
+its number of entries.
+
+**Deleting a folder.** A command can leave its folder in any shape: folders without permissions,
+20,000 folders deep, paths longer than the system's 4,096 bytes, and on macOS files flagged
+immutable; a process left by a dead Stellarator could even swap a folder for a symlink while the
+folder is deleted. The delete walks by descriptor, with two descriptors open and nothing on the
+stack per level: each folder is opened beneath the one above without following a symlink, its mode
+(and on macOS its flags) is changed through a handle on the folder itself, and going up checks that
+`..` is the folder it came from. A symlink is deleted, never followed.
 
 ## Proof
 
@@ -314,11 +376,14 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | Processes | `processes_cannot_be_spawned_without_end` | a loop that starts 2,000 processes with a limit of 40; 12 commands with 31 processes each at once |
 | Output | `output_is_capped` | 3 MB with a cap of 10,000 bytes; `yes` until the timeout |
 | Limits | `processor_time_is_limited`, `memory_is_limited`, `file_size_and_open_files_are_limited`, `the_workspace_cannot_grow_past_its_cap` | a busy loop, a 700 MB allocation, a 5 MB file with a 1 MiB limit, 200 open files with a limit of 64, a file that grows 10 MB a second |
+| Hidden size | `hidden_data_counts_toward_the_cap` | 50 MB with a cap of 20 MB: in a folder of mode `0300`, in two nested folders made with `mkdir -m 300`, 130 folders down, and in files deleted and kept open; an empty folder of mode `0` is not over and keeps its mode |
+| Entries | `the_number_of_entries_is_capped` | empty files and symlinks without end with a cap of 20,000; deleting them afterwards is allowed |
+| A dead Stellarator | `processes_left_by_a_dead_stellarator_are_killed` | a helper process that starts a command (a background job, two processes in sessions of their own, one of them out of the folder) and is killed: the shell dies with it on Linux, the rest at the next open |
 | Signals | `a_command_signals_its_own_processes_only` | `kill` of a process outside, by number and by group; on Linux also `prlimit`, `renice`, `taskset`, `chrt` and `ionice` on it |
 | Privileges | `a_command_cannot_become_root` | `sudo -n` |
 | Shared memory | `system_v_shared_memory_is_closed` | `shmget` |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
-| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap |
+| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
 
 Where they run: the Linux tests in `cargo test --workspace` on the `ubuntu-latest` runner; the
 macOS tests on `macos-26-intel` and the Windows tests on `windows-latest`, in the "Shell sandbox"

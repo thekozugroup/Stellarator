@@ -84,6 +84,8 @@ pub(crate) struct Tracker {
     empty: AtomicBool,
     /// Held while a thread reads the listener.
     reader: Mutex<()>,
+    /// Where the sessions are noted for a later Stellarator, if this one dies (`kill_leftovers`).
+    record: Mutex<Option<std::fs::File>>,
 }
 
 /// The command's process limit.
@@ -109,7 +111,42 @@ impl Tracker {
             privileged: unsafe { libc::geteuid() } == 0,
             empty: AtomicBool::new(false),
             reader: Mutex::new(()),
+            record: Mutex::new(None),
         }
+    }
+
+    /// Notes the command's sessions in `path` from now on, the shell's first: one line each, the
+    /// session's number and its first process's start time. A Stellarator that opens the slot
+    /// after this one died kills what is left in them (`super::kill_leftovers`).
+    pub(crate) fn keep_record(&self, path: &std::path::Path) {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(path) else { return };
+        if file.metadata().is_ok_and(|m| m.len() == 0) {
+            // Process numbers start over after a restart: the record holds for this boot only.
+            let _ = writeln!(file, "boot {}", procfs::boot_id().unwrap_or_default());
+        }
+        *self.record.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+        self.note_session(self.root);
+    }
+
+    fn note_session(&self, leader: i32) {
+        use std::io::Write as _;
+        if let Some(file) = self.record.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let _ = writeln!(file, "{leader} {}", procfs::start_time(leader).unwrap_or(0));
+        }
+    }
+
+    /// The command's live processes: in one of its sessions, and under its filter.
+    pub(crate) fn members(&self) -> Vec<i32> {
+        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        procfs::pids()
+            .into_iter()
+            .filter(|pid| {
+                procfs::stat(*pid).is_some_and(|s| !matches!(s.state, b'Z' | b'X') && sessions.contains(&s.session))
+                    && procfs::is_sandboxed(*pid)
+            })
+            .collect()
     }
 
     /// Whether the command may start one more process. Every start comes through here, so the
@@ -256,6 +293,7 @@ impl Tracker {
             // The session's number will be the caller's process number.
             if let Some(process) = procfs::tgid(tid) {
                 self.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(process);
+                self.note_session(process);
             }
             return Answer::Continue;
         }

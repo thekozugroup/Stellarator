@@ -109,8 +109,12 @@ impl Captured {
 /// A limit that stopped a command, other than the timeout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LimitHit {
-    /// The sample's folder grew past its size cap.
+    /// The sample's folder grew past its size cap (`WorkspaceOptions::max_bytes`), counting the
+    /// files the command deleted but keeps open; or a folder in it could not be read.
     WorkspaceSize,
+    /// The sample's folder grew past its cap on files, folders and symlinks
+    /// (`WorkspaceOptions::max_entries`).
+    WorkspaceEntries,
     /// macOS: a process was over `memory_bytes`.
     Memory,
     /// macOS: the command had more than `processes` processes.
@@ -235,6 +239,11 @@ impl Capture {
 pub(crate) struct Spec<'a> {
     /// The sample's folder: the one place the command may write.
     pub(crate) folder: &'a std::path::Path,
+    /// Where the Linux supervisor notes the sessions the command's processes are in, so that a
+    /// later Stellarator can kill them if this one dies (`Workspaces::sweep`). `None` for the
+    /// self-test.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) record: Option<&'a std::path::Path>,
     pub(crate) cwd: &'a std::path::Path,
     pub(crate) command: &'a str,
     pub(crate) env: Vec<(String, String)>,
@@ -293,7 +302,7 @@ mod imp {
     use super::{Capture, Captured, LimitHit, Limits, Output, RunOptions, Spec};
     use crate::error::Error;
     use crate::platform::{self, Tracker};
-    use crate::workspace::{tree_size, Workspace};
+    use crate::workspace::{Meter, Usage, Workspace};
 
     /// How often the monitor looks at the folder's size and (macOS) the processes' memory.
     const CHECK_EVERY: Duration = Duration::from_millis(500);
@@ -345,13 +354,22 @@ mod imp {
     fn monitor(
         tracker: Arc<Tracker>,
         stop: Arc<AtomicBool>,
-        folder: std::path::PathBuf,
-        max_bytes: u64,
+        meter: Arc<Meter>,
+        caps: Usage,
         limits: Limits,
         hit: tokio::sync::oneshot::Sender<LimitHit>,
     ) {
         let mut hit = Some(hit);
-        let mut last_size = tree_size(&folder);
+        let device = meter.device();
+        // The folder and what the command's processes hold open in it after deleting it.
+        let usage = |tracker: &Tracker| {
+            let mut usage = meter.try_measure()?;
+            if let Some(device) = device {
+                usage.bytes = usage.bytes.saturating_add(tracker.held_bytes(device));
+            }
+            Some(usage)
+        };
+        let mut last = usage(&tracker).unwrap_or_default();
         let mut next_check = Instant::now() + CHECK_EVERY;
         while !stop.load(Ordering::Acquire) && !tracker.hung_up() {
             tracker.service(Duration::from_millis(100));
@@ -359,14 +377,15 @@ mod imp {
                 continue;
             }
             let began = Instant::now();
-            let size = tree_size(&folder);
-            // Over the cap and still growing: a command that deletes its way back is left alone.
-            let breach = if size > max_bytes && size > last_size {
-                Some(LimitHit::WorkspaceSize)
-            } else {
-                tracker.over_limit(&limits)
+            // None: Stellarator is short of descriptors itself; the limits wait for the next check.
+            let breach = match usage(&tracker) {
+                Some(now) => {
+                    let breach = over_caps(now, last, caps).or_else(|| tracker.over_limit(&limits));
+                    last = now;
+                    breach
+                }
+                None => tracker.over_limit(&limits),
             };
-            last_size = size;
             // A large folder takes a while to measure: at most a twentieth of the time goes there.
             next_check = Instant::now() + CHECK_EVERY.max(began.elapsed() * 20);
             if let Some(breach) = breach {
@@ -378,10 +397,24 @@ mod imp {
         }
     }
 
+    /// The cap the folder is over, if any. Over the cap and still growing: a command that deletes
+    /// its way back under is left alone. A folder that could not be read, or had too many entries
+    /// to count, is over whatever it was before.
+    fn over_caps(now: Usage, last: Usage, caps: Usage) -> Option<LimitHit> {
+        if now.bytes == Usage::UNREADABLE || (now.bytes > caps.bytes && now.bytes > last.bytes) {
+            return Some(LimitHit::WorkspaceSize);
+        }
+        if now.entries == u64::MAX || (now.entries > caps.entries && now.entries > last.entries) {
+            return Some(LimitHit::WorkspaceEntries);
+        }
+        None
+    }
+
     pub(super) async fn run(workspace: &Workspace, command: &str, options: &RunOptions) -> Result<Output, Error> {
         let started = Instant::now();
         let spec = Spec {
             folder: &workspace.root,
+            record: Some(&workspace.record),
             cwd: &workspace.dir,
             command,
             env: super::environment(&workspace.dir, &workspace.home, &workspace.tmp, &options.env)?,
@@ -411,12 +444,13 @@ mod imp {
 
         let (hit_sender, mut hit_receiver) = tokio::sync::oneshot::channel();
         {
-            let (tracker, stop, folder) = (tracker.clone(), stop.clone(), workspace.root.clone());
-            let (max_bytes, limits) = (workspace.max_bytes, options.limits.clone());
+            let (tracker, stop, meter) = (tracker.clone(), stop.clone(), workspace.meter.clone());
+            let caps = Usage { bytes: workspace.max_bytes, entries: workspace.max_entries };
+            let limits = options.limits.clone();
             std::thread::Builder::new()
                 .name("shell-monitor".into())
                 .stack_size(256 * 1024)
-                .spawn(move || monitor(tracker, stop, folder, max_bytes, limits, hit_sender))
+                .spawn(move || monitor(tracker, stop, meter, caps, limits, hit_sender))
                 .map_err(|e| Error::Sandbox(format!("could not start the monitor thread: {e}")))?;
         }
         let cap = options.max_output_bytes;
@@ -448,6 +482,11 @@ mod imp {
         .map_err(|e| Error::io("Waiting for the command", e))?;
         running.finished = true;
         drop(running);
+        if all_processes_ended {
+            // Its sessions are empty: nothing in them for a later sweep, and their numbers may be
+            // given to other processes.
+            let _ = std::fs::remove_file(&workspace.record);
+        }
         // A limit found while the shell was already ending still counts.
         if limit.is_none() {
             limit = hit_receiver.try_recv().ok();

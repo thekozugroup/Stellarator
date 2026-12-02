@@ -208,7 +208,15 @@ impl Drop for SampleRepl {
     fn drop(&mut self) {
         // Deleting the folder can take a while: off the async threads where there is a runtime.
         if let (Some(workspace), Ok(runtime)) = (self.workspace.take(), tokio::runtime::Handle::try_current()) {
-            runtime.spawn_blocking(move || drop(workspace));
+            runtime.spawn_blocking(move || {
+                // The last holder deletes it. A folder that could not be deleted is tried again
+                // when its slot is next taken, or by the next sweep.
+                if let Ok(workspace) = Arc::try_unwrap(workspace) {
+                    if let Err(error) = workspace.close() {
+                        tracing::warn!(%error, "a sample's workspace could not be deleted");
+                    }
+                }
+            });
         }
     }
 }
@@ -240,6 +248,10 @@ impl SampleRepl {
         let limit = output.limit.map(|hit| {
             let (name, note) = match hit {
                 LimitHit::WorkspaceSize => ("workspace_size", format!("the working directory grew past its limit of {} bytes", workspace.max_bytes())),
+                LimitHit::WorkspaceEntries => (
+                    "workspace_entries",
+                    format!("the working directory has more than {} files and folders", workspace.max_entries()),
+                ),
                 LimitHit::Memory => ("memory", "a process used more memory than the limit".to_string()),
                 LimitHit::Processes => ("processes", "the command started more processes than the limit".to_string()),
             };

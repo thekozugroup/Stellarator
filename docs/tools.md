@@ -1108,8 +1108,8 @@ workspace, and exits 0 only if they ran.
 `/var/tmp/stellarator/<n>/workspace` on Linux and `/private/tmp/stellarator/<n>/workspace` on
 macOS, where `<n>` is the lowest free number. The folder is made at the sample's first `REPL` call,
 as a copy of `workspace_template` when the run has one, and deleted when the sample ends. A sample
-that is retried starts from the template again. A template over 1 GiB, or one that is gone when
-the run starts, pauses the run with the reason.
+that is retried starts from the template again. A template over 1 GiB or with more than 200,000
+files and folders, or one that is gone when the run starts, pauses the run with the reason.
 
 **What stays out of the data.**
 
@@ -1158,7 +1158,7 @@ Each entry of `calls` has a `kind`:
 
 | `kind` | `method`, `tool` | `arguments` | `result` | More |
 | --- | --- | --- | --- | --- |
-| `shell` | `$`, `Bash` | `{"command": ...}` as bash got it, with `env` when the script set one | The standard output | `shell`: `exit_code`, `stdout`, `stderr`, `timed_out`, and `limit` (`workspace_size`, `memory` or `processes`) when one stopped the command. `is_error` is true for an exit code other than 0 |
+| `shell` | `$`, `Bash` | `{"command": ...}` as bash got it, with `env` when the script set one | The standard output | `shell`: `exit_code`, `stdout`, `stderr`, `timed_out`, and `limit` (`workspace_size`, `workspace_entries`, `memory` or `processes`) when one stopped the command. `is_error` is true for an exit code other than 0 |
 | `edit` | `edit`, `Edit` | `{"path", "old_text", "new_text"}` | `Edited <path>.` | `is_error` and the message when it threw |
 | `read` | `read`, `Read` | `{"path"}` | The text | |
 | `write` | `write`, `Write` | `{"path", "text"}` | `Wrote <path>.` | |

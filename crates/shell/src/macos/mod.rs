@@ -119,6 +119,22 @@ impl Mark {
         }
     }
 
+    /// The mark every command of one sample's folder carries, the same in every Stellarator
+    /// process: after a crash, the next one finds what the dead one's commands left by it
+    /// ([`kill_leftovers`]). The name is a hash of the folder's path.
+    fn for_folder(folder: &Path) -> Self {
+        use std::os::unix::ffi::OsStrExt as _;
+        // FNV-1a, 64 bits: stable across processes and releases, unlike the standard hasher.
+        let hash = folder.as_os_str().as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let name = format!("stellarator.folder.{hash:016x}");
+        Self {
+            refused: CString::new(format!("{name}.not")).expect("no NUL in the name"),
+            allowed: CString::new(name).expect("no NUL in the name"),
+        }
+    }
+
     fn rule(&self) -> String {
         format!(
             "\n; This command's processes are found by this name when it ends.\n\
@@ -192,6 +208,11 @@ fn profile(spec: &Spec<'_>, mark: Option<&Mark>) -> Result<(String, Vec<OsString
         None if SESSIONS_HELD.load(Ordering::Relaxed) => text.push_str(NO_NEW_SESSION),
         None => {}
     }
+    text.push_str(&format!(
+        "\n; Every command of this sample's folder: found by this name if Stellarator dies.\n\
+         (allow mach-lookup (global-name \"{}\"))\n",
+        Mark::for_folder(spec.folder).allowed.to_string_lossy()
+    ));
     Ok((text, definitions))
 }
 
@@ -338,6 +359,30 @@ impl Tracker {
         false
     }
 
+    /// Bytes on the file system `device` that the command's processes hold in files they deleted
+    /// but keep open: no folder lists them, and the disk is not freed until they are closed.
+    pub(crate) fn held_bytes(&self, device: u64) -> u64 {
+        let mut seen = std::collections::HashSet::new();
+        let mut total = 0u64;
+        for pid in self.members() {
+            for fd in vnode_descriptors(pid) {
+                // SAFETY: a zeroed struct of plain numbers, filled by the kernel up to its size.
+                let mut info: VnodeFdInfo = unsafe { std::mem::zeroed() };
+                let size = size_of::<VnodeFdInfo>() as libc::c_int;
+                let filled = unsafe { libc::proc_pidfdinfo(pid, fd, PROC_PIDFDVNODEINFO, (&mut info as *mut VnodeFdInfo).cast(), size) };
+                if filled < size {
+                    continue;
+                }
+                let stat = &info.pvi.vi_stat;
+                let regular = stat.vst_mode & libc::S_IFMT == libc::S_IFREG;
+                if regular && stat.vst_nlink == 0 && stat.vst_dev as i32 as u64 == device && seen.insert(stat.vst_ino) {
+                    total = total.saturating_add((stat.vst_blocks.max(0) as u64).saturating_mul(512));
+                }
+            }
+        }
+        total
+    }
+
     /// The limits the kernel does not keep on macOS, checked from outside: the number of the
     /// command's processes, and the memory of each.
     pub(crate) fn over_limit(&self, limits: &Limits) -> Option<LimitHit> {
@@ -359,6 +404,70 @@ impl Tracker {
             footprint > limit
         });
         over.then_some(LimitHit::Memory)
+    }
+}
+
+/// `PROC_PIDFDVNODEINFO` of `<sys/proc_info.h>`: what an open file is.
+const PROC_PIDFDVNODEINFO: libc::c_int = 1;
+
+/// `struct proc_fileinfo`.
+#[repr(C)]
+struct ProcFileInfo {
+    open_flags: u32,
+    status: u32,
+    offset: libc::off_t,
+    kind: i32,
+    guard_flags: u32,
+}
+
+/// `struct vnode_fdinfo`.
+#[repr(C)]
+struct VnodeFdInfo {
+    pfi: ProcFileInfo,
+    pvi: libc::vnode_info,
+}
+
+/// The descriptors of `pid` that are files or folders.
+fn vnode_descriptors(pid: libc::pid_t) -> Vec<libc::c_int> {
+    let entry = size_of::<libc::proc_fdinfo>();
+    // SAFETY: a null buffer asks for the size; then a buffer of that size, filled by the kernel.
+    unsafe {
+        let room = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0);
+        if room <= 0 {
+            return Vec::new();
+        }
+        let mut list: Vec<libc::proc_fdinfo> = (0..room as usize / entry + 16).map(|_| std::mem::zeroed()).collect();
+        let bytes = (list.len() * entry) as libc::c_int;
+        let filled = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, list.as_mut_ptr().cast(), bytes);
+        list.truncate(filled.max(0) as usize / entry);
+        list.into_iter().filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32).map(|f| f.proc_fd).collect()
+    }
+}
+
+/// Kills what the commands of a sample's folder left running when the Stellarator that ran them
+/// died, before the folder is deleted or used again: every process whose profile carries the
+/// folder's mark ([`Mark::for_folder`]). Where the sandbox library does not answer as expected
+/// (`support()` reports `process_tree_killed: false`), none is found.
+pub(crate) fn kill_leftovers(folder: &Path, _record: &Path) {
+    let mark = Mark::for_folder(folder);
+    let own = std::process::id() as libc::pid_t;
+    let (mut quiet, mut killed) = (0, false);
+    for _ in 0..200 {
+        let found: Vec<_> = all_pids().into_iter().filter(|pid| *pid > 0 && *pid != own && mark.is_on(*pid)).collect();
+        for pid in &found {
+            // SAFETY: a signal to one process, found under the folder's profile a moment ago.
+            unsafe { libc::kill(*pid, libc::SIGKILL) };
+        }
+        // After a kill, one more empty pass: a process may have started another as it died.
+        if found.is_empty() {
+            quiet += 1;
+            if !killed || quiet >= 2 {
+                return;
+            }
+        } else {
+            (quiet, killed) = (0, true);
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

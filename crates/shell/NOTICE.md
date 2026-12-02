@@ -25,7 +25,9 @@ The profile was modified:
   programs refused, Unix socket pairs allowed, three settings every program reads at start
   (`kern.bootargs`, `kern.iossupportversion`, `security.mac.lockdown_mode_state`), `/dev/tty`.
 - Added per command, from `src/macos/mod.rs`: a Mach service name that only this command's
-  profile allows, by which its processes are found; the System V calls refused by number.
+  profile allows, by which its processes are found; a Mach service name made from the sample
+  folder's path, by which a later Stellarator finds the processes a dead one's commands left; the
+  System V calls refused by number.
 - The network rules allow IPv4 and IPv6 by address and the resolver's socket, not every Unix
   socket.
 
