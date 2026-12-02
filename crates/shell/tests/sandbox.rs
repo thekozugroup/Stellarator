@@ -866,6 +866,22 @@ async fn data_moved_out_of_the_checks_way_still_counts() {
     assert!(!output.stdout.text.contains("dodged") && output.signal == Some(9), "{output:?}");
 }
 
+/// The check stops the command's processes while it walks the folder and continues only those it
+/// stopped: a process the command stopped itself stays stopped.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_the_command_stopped_stays_stopped() {
+    require_sandbox();
+    let workspace = workspace();
+    let long = RunOptions { timeout: Duration::from_secs(30), ..RunOptions::default() };
+    // The child stops itself and writes `resumed` if anything continues it. Six seconds is three
+    // checks at least (one at most every 2 s).
+    let script = "sh -c 'kill -STOP $$; echo yes > resumed' & p=$!; sleep 6; kill -9 $p; wait $p; echo done";
+    let output = run(&workspace, script, &long).await;
+    assert!(output.stdout.text.contains("done"), "{}", text(&output));
+    assert!(!workspace.path().join("resumed").exists(), "a check continued a process the command had stopped");
+}
+
 /// Hides `x` from the size check, as a command that wants to pass the cap would: when a check
 /// opens `f` to list it (inotify tells), `x` moves from `f` to the folder the check has listed
 /// already, and back once the check is past `f`. `f` holds 20,000 empty files, so that listing it

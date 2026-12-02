@@ -140,7 +140,8 @@ These hold on every platform:
   in them, and it can tell when a check starts (the widened mode, or on Linux inotify), so: on
   Linux its `rename` and `link` wait while the check walks (the supervisor holds them); on macOS
   the command's processes are stopped (SIGSTOP) while the check walks, and continued after: none
-  can move or change anything meanwhile. A process the scan for them misses (below, "Finding a
+  can move or change anything meanwhile. A process the command had stopped itself is left out and
+  stays stopped. A process the scan for them misses (below, "Finding a
   command's processes is a scan") is not stopped; a program outside the sandbox that moved the
   data out of the walk's way at each check hid 80 MB from it in the test.
 - **Files a command deleted but keeps open** still take disk space and no folder lists them. The

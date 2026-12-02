@@ -595,13 +595,25 @@ impl Tracker {
     /// on it reports), or change back a mode the walk widened.
     pub(crate) fn pause(&self) -> Paused {
         let mut stopped: Vec<libc::pid_t> = Vec::new();
+        // Stopped before the check (the command's own `kill -STOP`): left out, so that the check
+        // does not continue it. Only another of the command's processes could continue it, and
+        // those are stopped.
+        let mut stopped_already: Vec<libc::pid_t> = Vec::new();
         // One found running may start another before it stops: until a look finds no new one.
         for _ in 0..8 {
-            let found: Vec<libc::pid_t> = self.members().into_iter().filter(|pid| !stopped.contains(pid)).collect();
+            let found: Vec<libc::pid_t> = self
+                .members()
+                .into_iter()
+                .filter(|pid| !stopped.contains(pid) && !stopped_already.contains(pid))
+                .collect();
             if found.is_empty() {
                 break;
             }
             for pid in found {
+                if is_stopped_or_gone(pid) {
+                    stopped_already.push(pid);
+                    continue;
+                }
                 // SAFETY: a signal to one process, found to be the command's a moment ago.
                 unsafe { libc::kill(pid, libc::SIGSTOP) };
                 stopped.push(pid);
