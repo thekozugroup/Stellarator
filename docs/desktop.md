@@ -353,6 +353,38 @@ served as `application/wasm`, the build's `.br` and `.gz` files go to browsers t
 and unknown paths get `index.html`, so the screens' addresses (`/runs/4`, `/prompts/import`) open
 directly. [docker.md](docker.md) covers the image.
 
+## Third-party notices
+
+`THIRD-PARTY-NOTICES.md` (the repository root) lists the code and data of others in everything
+Stellarator ships, with their licenses: the Rust packages compiled into each build (the Docker
+image's binaries on amd64 and arm64, the app on each desktop, the web UI), and the fonts, icons,
+JavaScript and installer parts that are not Rust packages. Where to read it:
+
+| Where | How |
+| --- | --- |
+| The app and the web UI | Settings > About > Licenses: Stellarator's license, the list grouped by license or searched, each entry's license texts |
+| macOS | `Stellarator.app/Contents/Resources/THIRD-PARTY-NOTICES.md` |
+| Windows | `%LOCALAPPDATA%\Programs\Stellarator\THIRD-PARTY-NOTICES.md` (both installers) |
+| Linux | `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md` (the `.deb`; the AppImage has it at the same path inside) |
+| The Docker image, a server | `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md`; `stellarator-server notices` prints it |
+
+`tools/notices/notices.py` (Python 3, nothing to install) writes the file from `Cargo.lock`,
+`app/Cargo.lock` and the crates' own license files. After changing a dependency, fetch the crates
+and write it again:
+
+```sh
+cargo fetch --locked && cargo fetch --locked --manifest-path app/Cargo.toml
+python3 tools/notices/notices.py           # writes THIRD-PARTY-NOTICES.md
+python3 tools/notices/notices.py --check   # what CI runs: fails when the file is out of date
+```
+
+The app's executable is the runner `nsh package` builds around `app/`, which links more of nsh than
+`app/` does. `app/packaging/runner` declares the runner's dependencies so that `app/Cargo.lock` pins
+them; after an nsh update, copy the dependency lines of `app/.nsh/rust/rust-*/Cargo.toml` there.
+The packaging jobs check the runner nsh really built against the file
+(`notices.py --verify-runner`). Material outside Cargo is listed in `OTHER` in the script, with its
+license files in the repository (`tools/notices/vendor/` for the installers' parts).
+
 ## Troubleshooting
 
 | Symptom | Fix |

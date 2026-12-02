@@ -332,3 +332,7 @@ must pass.
 ## License
 
 MIT © The Kozu Group
+
+The code and data of others that Stellarator includes, and their licenses, are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which also ships with the app, the installers and
+the Docker image ([docs/desktop.md](docs/desktop.md#third-party-notices)).

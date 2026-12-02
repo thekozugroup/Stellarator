@@ -183,6 +183,11 @@ Runs that were in progress when the container stopped are recovered on start.
   WebAssembly. The first build takes longer than the server alone; later builds reuse BuildKit's
   cache.
 - The health check is the binary itself (`stellarator-server healthcheck`); the image has no curl.
+- Third-party notices: the licenses of the code in the image's binaries and in the web UI are in
+  `/usr/share/doc/stellarator/THIRD-PARTY-NOTICES.md`, and in the web UI under Settings > About >
+  Licenses. `docker run --rm stellarator:latest stellarator-server notices` prints them. The
+  Debian packages of the base image keep theirs in `/usr/share/doc/<package>/copyright`.
+  [desktop.md](desktop.md#third-party-notices) says how the file is made.
 - A data volume made by the earlier Python image opens as is: the database is upgraded in place.
 - Stopping the container pauses in-flight requests; check the run page after a restart.
 - Behind a TLS-intercepting proxy, pass its CA bundle at build time:

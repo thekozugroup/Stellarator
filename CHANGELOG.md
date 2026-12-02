@@ -4,6 +4,21 @@ Each version's section is copied into its GitHub release under "What's new".
 
 ## Unreleased
 
+### Third-party notices
+
+- `THIRD-PARTY-NOTICES.md` lists the third-party code in everything Stellarator ships, with the
+  license texts: the 519 Rust packages compiled into the Docker image (amd64, arm64), the app
+  (macOS, Windows, Linux) and the web UI, and 14 other items (fonts, icons, code mode's JavaScript,
+  the macOS sandbox profile, the AppImage runtime, Inno Setup). `tools/notices/notices.py` writes it
+  from the lock files; CI fails when a dependency changes and the file does not.
+- Settings > About > Licenses shows it in the app and the web UI: Stellarator's own license, the
+  packages grouped by license or found by a search, and each one's license texts.
+- The installers put it beside the app (macOS `Contents/Resources`, the Windows install folder,
+  `/usr/share/doc/stellarator` for the `.deb` and the AppImage); the Docker image has it in
+  `/usr/share/doc/stellarator`, and `stellarator-server notices` prints it.
+- `app/Cargo.lock` now pins the crates of the runner `nsh package` builds (`app/packaging/runner`),
+  which nsh used to resolve anew at each build.
+
 ### Tool use from MCP servers
 
 - Runs can give the model tools from MCP servers. Stellarator runs each call on its server, sends
