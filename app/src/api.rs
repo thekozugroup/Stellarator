@@ -158,6 +158,17 @@ impl Api {
         self.put("/api/settings", &serde_json::json!({ "hf_token": token })).await
     }
 
+    /// `GET /api/notices`: Stellarator's license and the third-party packages and material with
+    /// their licenses (THIRD-PARTY-NOTICES.md), without the license texts.
+    pub async fn notices(&self) -> Result<types::NoticesOut, ApiError> {
+        self.get("/api/notices").await
+    }
+
+    /// `GET /api/notices/texts/{id}`: one license text.
+    pub async fn notice_text(&self, id: u32) -> Result<types::NoticeText, ApiError> {
+        self.get(&format!("/api/notices/texts/{id}")).await
+    }
+
     // ----------------------------------------------------------------------------- a run
 
     /// `GET /api/runs/{id}/live`: the run, its requests in flight, its rates and its throughput

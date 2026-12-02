@@ -86,6 +86,8 @@ pub enum Route {
     PreferenceSet { id: i64 },
     /// Every component on one screen (`STELLARATOR_GALLERY=1`), under Settings.
     Gallery,
+    /// Stellarator's license and the third-party notices, under Settings (its About group).
+    Licenses,
 }
 
 impl Route {
@@ -97,7 +99,7 @@ impl Route {
             Route::Endpoints => Destination::Endpoints,
             Route::Tools => Destination::Tools,
             Route::Preferences | Route::PreferenceSet { .. } => Destination::Preferences,
-            Route::Settings | Route::Gallery => Destination::Settings,
+            Route::Settings | Route::Gallery | Route::Licenses => Destination::Settings,
         }
     }
 
@@ -122,6 +124,7 @@ impl Route {
             Route::Import => "Import prompts".into(),
             Route::PreferenceSet { id } => format!("Preference set {id}"),
             Route::Gallery => "Components".into(),
+            Route::Licenses => "Licenses".into(),
         }
     }
 
@@ -142,6 +145,7 @@ impl Route {
             Route::PreferenceSet { id } => format!("/preferences/{id}"),
             Route::Settings => "/settings".into(),
             Route::Gallery => "/settings/components".into(),
+            Route::Licenses => "/settings/licenses".into(),
         }
     }
 
@@ -167,6 +171,7 @@ impl Route {
             ["preferences", n] => Route::PreferenceSet { id: id(n)? },
             ["settings"] => Route::Settings,
             ["settings", "components"] => Route::Gallery,
+            ["settings", "licenses"] => Route::Licenses,
             _ => return None,
         })
     }
@@ -544,6 +549,7 @@ mod tests {
             (Route::PreferenceSet { id: 3 }, "/preferences/3"),
             (Route::Settings, "/settings"),
             (Route::Gallery, "/settings/components"),
+            (Route::Licenses, "/settings/licenses"),
         ];
         for (route, path) in all {
             assert_eq!(route.path(), path);

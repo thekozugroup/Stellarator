@@ -10,6 +10,7 @@ pub mod export;
 pub mod new_run;
 mod gallery;
 mod import;
+mod licenses;
 mod preferences;
 mod prompts;
 mod run;
@@ -39,5 +40,6 @@ pub fn view(route: Route) -> AnyElement {
         Route::Import => import::screen().into_element(),
         Route::PreferenceSet { id } => preferences::review_screen(id).into_element(),
         Route::Gallery => gallery::screen().into_element(),
+        Route::Licenses => licenses::screen().into_element(),
     }
 }

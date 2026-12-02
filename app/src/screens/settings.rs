@@ -1,6 +1,6 @@
 //! Settings (frontend/src/pages/settings.tsx): grouped forms at most 640 px wide. Hugging Face
 //! (the token: add, replace, remove), Storage (the data folder), Appearance (Light, Dark, System)
-//! and About (the icon, the version, how the app runs).
+//! and About (the icon, the version, how the app runs, and Licenses: screens/licenses.rs).
 
 use nsh_core::prelude::*;
 
@@ -8,7 +8,8 @@ use crate::api::Settings;
 use crate::data::{Load, call};
 use crate::theme::appearance::{Choice, choice, set_choice};
 use crate::theme::text::{body, meta, mono, title};
-use crate::theme::{muted_ink, token};
+use crate::nav::{self, Route};
+use crate::theme::{muted_ink, radius, token};
 use crate::ui::blocks::{bar, error_block};
 use crate::ui::button::{Button, Size, Variant, button};
 use crate::ui::choice::segmented_with_get;
@@ -326,6 +327,37 @@ fn about(settings: impl Fn() -> Option<Settings> + Copy + 'static) -> impl IntoE
                 .child(mode),
         )
         .into_element(),
+        licenses_row().into_element(),
     ])
     .title("About")
+}
+
+/// "Licenses": Stellarator's license and the third-party notices (screens/licenses.rs).
+fn licenses_row() -> impl IntoElement {
+    view()
+        .min_h(px(if is_phone() { 44.0 } else { 36.0 }))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(16.0))
+        .px(px(12.0))
+        .py(px(4.0))
+        .rounded(px(radius::XL))
+        .role(AccessibilityRole::Link)
+        .label("Licenses")
+        .focusable(true)
+        .focus_visible(|s| s.ring(px(2.0)).ring_color(token("ring")))
+        .cursor(Cursor::Pointer)
+        .active(|s| s.bg(move || nsh_base::theme().accent))
+        .on_press(|| nav::push(Route::Licenses, None))
+        .child(body(text("Licenses")))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(4.0))
+                .min_w(px(0.0))
+                .child(body(text("Third-party notices")).text_color(muted_ink).number_of_lines(1))
+                .child(icon::icon(icon::CHEVRON_RIGHT, 16.0, muted_ink)),
+        )
 }
