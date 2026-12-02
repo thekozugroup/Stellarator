@@ -162,8 +162,11 @@ jobs:
           EOF
           sed -i "s/@V@/$version/g" body.md
           if [ -f CHANGELOG.md ]; then
+            # Links relative to the repository would resolve against the release page;
+            # they point at the tagged files instead.
             awk -v v="## $version" '$0 == v { on = 1; next } on && /^## / { exit } on { print }' CHANGELOG.md \
-              | sed 's/^### /#### /' > notes.md
+              | sed 's/^### /#### /' \
+              | sed -E "s#\]\(([^)#:][^):]*)\)#](https://github.com/$GITHUB_REPOSITORY/blob/$tag/\1)#g" > notes.md
             if [ -s notes.md ] && grep -q '[^[:space:]]' notes.md; then
               { printf "## What's new\n"; cat notes.md; printf "\n"; cat body.md; } > body.new && mv body.new body.md
             fi
