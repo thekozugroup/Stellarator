@@ -967,8 +967,11 @@ async fn threads_are_limited_per_command() {
     require_sandbox();
     let workspaces = workspaces();
     let workspace = workspaces.create(&WorkspaceOptions::default()).unwrap();
+    // Small stacks: each thread's stack counts toward the memory limit (`ulimit -s`, 8 or 16 MiB
+    // a thread by default), which would end the test before the thread limit does.
     let hold = "python3 -c '
 import threading, time
+threading.stack_size(256 * 1024)
 started = 0
 try:
     for _ in range(300):

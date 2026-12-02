@@ -182,6 +182,10 @@ Linux:
   that start is then no longer counted, and each such process can start one more than the limit.
 - **Threads cost a round trip.** Each new thread waits for the supervisor's answer: about 30 µs
   more per thread on the 4-core VM (38 µs to 70 µs to start and join one).
+- **A thread's stack counts toward its process's memory limit** (`RLIMIT_DATA`): 8 MiB a thread
+  by default (`ulimit -s`; some systems give 16 MiB), so with the default 4 GiB one process can
+  start about 500 threads (509 measured; 255 with 16 MiB stacks) before `threads` is reached.
+  Programs that set a smaller stack size start more.
 - **`kernel.yama.ptrace_scope`.** The supervisor reads the path that a `chmod` names from the
   caller's memory, which this setting can forbid. With 2 or 3, `chmod`, `chown` and `touch -d` by
   path fail inside the workspace too. With 1 (Ubuntu's default) they fail only for a process whose
