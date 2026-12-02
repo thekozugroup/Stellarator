@@ -166,7 +166,14 @@ async fn a_command_cannot_read_outside_its_workspace() {
     // Linux: private keys beside the certificate stores (a command run as root owns them), and what
     // names the computer's services, processes, boot and network interfaces.
     if cfg!(target_os = "linux") {
-        let keys = "cat /etc/ssl/private/* /etc/pki/tls/private/* /etc/pki/entitlement/* 2>/dev/null; ls /etc/ssl /etc/pki";
+        // Each key by the name the test sees from outside (a glob inside fails already at listing).
+        let names: Vec<String> = ["/etc/ssl/private", "/etc/pki/tls/private", "/etc/pki/entitlement"]
+            .iter()
+            .filter_map(|folder| std::fs::read_dir(folder).ok())
+            .flat_map(|entries| entries.flatten().map(|e| format!("'{}'", e.path().display())))
+            .collect();
+        let keys = format!("ls /etc/ssl /etc/pki; cat /etc/ssl/private/* {}", names.join(" "));
+        let keys = keys.as_str();
         let identity = "cat /proc/sys/kernel/random/boot_id; ls /proc/sys/net/ipv4/conf /proc/sys/net/ipv6/conf; \
                         cat /proc/sys/kernel/hostname";
         // The cgroup tree names services and lists process numbers. With show_processes, the
@@ -181,9 +188,7 @@ async fn a_command_cannot_read_outside_its_workspace() {
                 let options = RunOptions { show_processes, ..options.clone() };
                 let output = run(&workspace, keys, &options).await;
                 assert!(output.stdout.text.is_empty(), "{name}: {}", text(&output));
-                if std::fs::read_dir("/etc/ssl/private").is_ok_and(|mut d| d.next().is_some()) {
-                    assert!(output.stderr.text.contains("Permission denied"), "{name}: {}", text(&output));
-                }
+                assert!(output.stderr.text.contains("Permission denied"), "{name}: {}", text(&output));
                 // With show_processes all of /proc is readable, as documented.
                 if !show_processes {
                     for command in [identity, cgroups] {
