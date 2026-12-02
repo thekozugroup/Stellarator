@@ -22,7 +22,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::types::Json as SqlJson;
 use sqlx::Row;
-use stellarator_core::config::{Config, SHELL_BLOCKED, STDIO_MCP_BLOCKED, TEMPLATE_BLOCKED};
+use stellarator_core::config::{Config, SHELL_BLOCKED, SHELL_NETWORK_BLOCKED, STDIO_MCP_BLOCKED, TEMPLATE_BLOCKED};
 use stellarator_core::error::Validate;
 use stellarator_core::schemas::{
     check_run_tools, CodeFormat, CodeModeOptions, McpTransport, MetricPoint, Page, RunCreate, RunLive, RunOut, RunParams, RunPatch,
@@ -230,14 +230,14 @@ async fn check_repl(config: &Config, code: &CodeModeOptions) -> Result<(), ApiEr
         if !config.allow_shell {
             return Err(ApiError::new(StatusCode::FORBIDDEN, SHELL_BLOCKED));
         }
+        // A command with the network reaches this machine's services, this API among them.
+        if code.network && !config.allow_shell_network {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, SHELL_NETWORK_BLOCKED));
+        }
         // Found at startup; this reads the answer.
         let support = tokio::task::spawn_blocking(|| stellarator_shell::support().clone()).await.map_err(anyhow::Error::from)?;
         if !support.available {
-            let reason = support.reason.unwrap_or_else(|| "this computer has no sandbox for commands.".into());
-            return Err(ApiError::field(
-                "params.tools.code.shell",
-                format!("Shell commands cannot run on this computer: {reason} {}", crate::repl::SHELL_WAYS_OUT),
-            ));
+            return Err(ApiError::field("params.tools.code.shell", crate::repl::no_sandbox_message("Shell commands cannot run on this computer", support.reason.as_deref())));
         }
     }
     if let Some(template) = &code.workspace_template {

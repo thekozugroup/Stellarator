@@ -12,19 +12,22 @@ use stellarator_core::schemas::ShellSupportOut;
 use stellarator_shell::{Mechanism, RunOptions, Support, WorkspaceOptions, Workspaces};
 
 /// What `GET /api/settings` says about the shell: the sandbox this computer has and whether the
-/// settings allow runs to use it.
-pub fn support_out(support: &Support, allowed: bool) -> ShellSupportOut {
+/// settings allow runs to use it (`allowed`) and to give commands the network (`network_allowed`).
+/// A sandbox that is there but failed its self-test is reported as `none`: commands cannot run.
+pub fn support_out(support: &Support, allowed: bool, network_allowed: bool) -> ShellSupportOut {
+    let mechanism = match support.mechanism {
+        _ if !support.available => "none",
+        Mechanism::Landlock { .. } => "landlock",
+        Mechanism::Seatbelt => "seatbelt",
+        Mechanism::None => "none",
+    };
     ShellSupportOut {
         available: support.available,
-        mechanism: match support.mechanism {
-            Mechanism::Landlock { .. } => "landlock",
-            Mechanism::Seatbelt => "seatbelt",
-            Mechanism::None => "none",
-        }
-        .to_string(),
+        mechanism: mechanism.to_string(),
         reason: support.reason.clone(),
         notes: support.notes.clone(),
         allowed,
+        network_allowed: allowed && network_allowed,
     }
 }
 
@@ -50,8 +53,9 @@ fn enforced(support: &Support) -> Vec<&'static str> {
     .collect()
 }
 
-/// The report, and whether commands can run here.
-pub async fn report(allowed: bool) -> (String, bool) {
+/// The report, and whether commands can run here. `allowed` and `network_allowed` are the
+/// operator's switches (STELLARATOR_ALLOW_SHELL, STELLARATOR_ALLOW_SHELL_NETWORK).
+pub async fn report(allowed: bool, network_allowed: bool) -> (String, bool) {
     let support = tokio::task::spawn_blocking(|| stellarator_shell::support().clone())
         .await
         .unwrap_or_else(|e| Support {
@@ -98,6 +102,14 @@ pub async fn report(allowed: bool) -> (String, bool) {
     lines.push(format!(
         "Runs may use the shell (STELLARATOR_ALLOW_SHELL=1 in server mode): {}",
         if allowed { "yes" } else { "no, the operator has not allowed it" }
+    ));
+    lines.push(format!(
+        "Runs may give commands the network (STELLARATOR_ALLOW_SHELL_NETWORK=1 as well): {}",
+        if allowed && network_allowed {
+            "yes; such a command also reaches this machine's own services"
+        } else {
+            "no, the operator has not allowed it"
+        }
     ));
     lines.push(if ok {
         "Result: the sandbox works here.".to_string()

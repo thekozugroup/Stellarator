@@ -30,8 +30,8 @@ async fn main() -> anyhow::Result<()> {
         std::process::exit(if healthy(bind.port()).await { 0 } else { 1 });
     }
     if std::env::args().nth(1).as_deref() == Some("shell-check") {
-        let allowed = stellarator_core::Config::from_env().allow_shell;
-        let (report, ok) = stellarator_server::shellcheck::report(allowed).await;
+        let config = stellarator_core::Config::from_env();
+        let (report, ok) = stellarator_server::shellcheck::report(config.allow_shell, config.allow_shell_network).await;
         print!("{report}");
         std::process::exit(if ok { 0 } else { 1 });
     }

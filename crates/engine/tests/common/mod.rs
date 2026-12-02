@@ -44,22 +44,47 @@ pub async fn env_with_tps(tps: f64) -> Env {
     env_with(tps, |_| {}).await
 }
 
-/// A fresh engine whose settings allow the `repl` format's shell and workspace templates, as the
-/// desktop app's do and a server's with STELLARATOR_ALLOW_SHELL=1.
+/// A fresh engine whose settings allow the `repl` format's shell and workspace templates, as a
+/// server's with STELLARATOR_ALLOW_SHELL=1 (and not the network of commands).
 pub async fn env_allowing_shell() -> Env {
     env_with(400.0, |config| config.allow_shell = true).await
 }
 
+/// A fresh engine that also allows commands the network, as the desktop app does and a server
+/// with STELLARATOR_ALLOW_SHELL_NETWORK=1 as well.
+pub async fn env_allowing_shell_network() -> Env {
+    env_with(400.0, |config| {
+        config.allow_shell = true;
+        config.allow_shell_network = true;
+    })
+    .await
+}
+
+/// Whether a computer without a sandbox fails the tests that need one, rather than skipping
+/// them: in CI (`CI` set, as GitHub sets it) and with STELLARATOR_REQUIRE_SANDBOX=1, except on
+/// Windows, which has no sandbox.
+pub fn sandbox_required(ci: Option<&str>, require: Option<&str>, windows: bool) -> bool {
+    let set = |v: Option<&str>| v.is_some_and(|v| !v.trim().is_empty() && v.trim() != "0" && !v.trim().eq_ignore_ascii_case("false"));
+    !windows && (set(ci) || set(require))
+}
+
 /// True when shell commands can run on this computer. Where they cannot (Windows, Linux before
 /// 6.2), says on the test log that `test` was skipped and why, and returns false. The line is
-/// written past the test harness's capture, so that it shows in a CI log.
+/// written past the test harness's capture, so that it shows in a CI log. In CI and with
+/// STELLARATOR_REQUIRE_SANDBOX=1 a missing sandbox fails the test instead, except on Windows
+/// ([`sandbox_required`]).
 pub fn shell_or_skip(test: &str) -> bool {
     let support = stellarator_shell::support();
     if support.available {
         return true;
     }
-    use std::io::Write as _;
     let reason = support.reason.as_deref().unwrap_or("no sandbox");
+    let (ci, require) = (std::env::var("CI").ok(), std::env::var("STELLARATOR_REQUIRE_SANDBOX").ok());
+    assert!(
+        !sandbox_required(ci.as_deref(), require.as_deref(), cfg!(windows)),
+        "{test}: shell commands cannot run on this computer ({reason}), and this run needs the sandbox (CI or STELLARATOR_REQUIRE_SANDBOX=1)"
+    );
+    use std::io::Write as _;
     let _ = writeln!(std::io::stderr(), "SKIPPED {test}: shell commands cannot run on this computer ({reason})");
     false
 }
@@ -69,6 +94,7 @@ pub async fn env_with(tps: f64, adjust: impl FnOnce(&mut Config)) -> Env {
     let mut config = Config::new(dir.path().to_path_buf(), Mode::Native);
     // Whatever the environment of the test run says: the tests set what they need.
     config.allow_shell = false;
+    config.allow_shell_network = false;
     adjust(&mut config);
     let ctx = Ctx::open(config).await.expect("open database");
     let db = ctx.db.clone();

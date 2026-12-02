@@ -762,7 +762,9 @@ pub struct CodeModeOptions {
     #[serde(default = "d_true", skip_serializing_if = "is_true")]
     pub shell: bool,
     /// `repl` only: shell commands may use the network (IPv4 and IPv6). False by default: a
-    /// command has no network at all.
+    /// command has no network at all. With it a command also reaches this machine's own
+    /// services (loopback, the local network, link-local and cloud metadata addresses), so in
+    /// server mode it needs STELLARATOR_ALLOW_SHELL_NETWORK=1 besides STELLARATOR_ALLOW_SHELL=1.
     #[serde(default, skip_serializing_if = "is_false")]
     pub network: bool,
     /// `repl` only: a folder on the computer that runs Stellarator, copied into every sample's
@@ -770,6 +772,12 @@ pub struct CodeModeOptions {
     /// template needs STELLARATOR_ALLOW_SHELL=1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_template: Option<String>,
+    /// `repl` only, with a `workspace_template`: keep the template's version-control folders
+    /// (`.git`, `.hg`, `.svn`, at any depth) in each sample's copy. False by default: they hold
+    /// author names, emails, remote URLs (with any token in them) and the path the template was
+    /// cloned from, which a command would print into the data. Nothing else is left out.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub template_vcs: bool,
     /// `repl` only: the file helpers scripts have. All three by default.
     #[serde(default, skip_serializing_if = "ReplHelpers::all_on")]
     pub helpers: ReplHelpers,
@@ -793,7 +801,8 @@ impl Serialize for CodeModeOptions {
 impl<'de> Deserialize<'de> for CodeModeOptions {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut options = CodeModeOptions::deserialize(deserializer)?;
-        if options.tool_name.is_empty() {
+        // Blank means left out, as for the other optional texts of the settings.
+        if options.tool_name.trim().is_empty() {
             options.tool_name = options.format.default_tool_name().to_string();
         }
         Ok(options)
@@ -1846,6 +1855,12 @@ pub struct ShellSupportOut {
     /// Runs may use the shell and a workspace template: always in the desktop app; in server
     /// mode only with STELLARATOR_ALLOW_SHELL=1.
     pub allowed: bool,
+    /// Runs may also give their commands the network (`network: true`): always in the desktop
+    /// app; in server mode only with STELLARATOR_ALLOW_SHELL_NETWORK=1 besides
+    /// STELLARATOR_ALLOW_SHELL=1. A command with the network reaches this machine's own services,
+    /// Stellarator's API among them (docs/tools.md, "Where the shell runs").
+    #[serde(default)]
+    pub network_allowed: bool,
 }
 
 #[derive(Deserialize, Debug, Clone, Default, Serialize, PartialEq)]
@@ -1977,18 +1992,23 @@ mod tests {
         assert_eq!(named.tool_name, "js");
         let empty: CodeModeOptions = serde_json::from_value(serde_json::json!({"tool_name": ""})).unwrap();
         assert_eq!(empty.tool_name, "codemode");
+        // Blank is empty: the format's default, not a name the check refuses.
+        let blank: CodeModeOptions = serde_json::from_value(serde_json::json!({"format": "repl", "tool_name": " \t "})).unwrap();
+        assert_eq!(blank.tool_name, "REPL");
         // Stored settings: the resolved name, and the repl settings only where they differ.
         let saved = serde_json::to_value(&r).unwrap();
         assert_eq!((saved["format"].clone(), saved["tool_name"].clone()), (serde_json::json!("repl"), serde_json::json!("REPL")));
-        for key in ["shell", "network", "workspace_template", "helpers", "tool_pattern"] {
+        for key in ["shell", "network", "workspace_template", "template_vcs", "helpers", "tool_pattern"] {
             assert!(saved.get(key).is_none(), "{key}");
         }
+        assert!(!r.template_vcs);
         assert!(serde_json::to_value(CodeModeOptions::default()).unwrap().get("shell").is_none());
         let off: CodeModeOptions = serde_json::from_value(serde_json::json!({
             "format": "repl", "shell": false, "network": true, "helpers": {"write": false}, "workspace_template": "/srv/project",
-            "tool_pattern": "{tool}"})).unwrap();
+            "template_vcs": true, "tool_pattern": "{tool}"})).unwrap();
         assert_eq!((off.shell, off.network, off.helpers), (false, true, ReplHelpers { read: true, write: false, edit: true }));
         let saved = serde_json::to_value(&off).unwrap();
+        assert_eq!(saved["template_vcs"], true);
         assert_eq!(saved["helpers"], serde_json::json!({"read": true, "write": false, "edit": true}));
         assert_eq!((saved["shell"].clone(), saved["tool_pattern"].clone()), (serde_json::json!(false), serde_json::json!("{tool}")));
         assert_eq!(serde_json::from_value::<CodeModeOptions>(saved).unwrap(), off);

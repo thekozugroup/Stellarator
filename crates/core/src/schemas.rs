@@ -253,6 +253,9 @@ pub fn check_code_options(code: &mut CodeModeOptions, prefix: &str, e: &mut Fiel
         if code.workspace_template.is_some() {
             e.add(&f("workspace_template"), format!("A workspace template {only_repl}"));
         }
+        if code.template_vcs {
+            e.add(&f("template_vcs"), format!("The template_vcs setting {only_repl}"));
+        }
         if !code.helpers.all_on() {
             e.add(&f("helpers"), format!("The helpers setting {only_repl}"));
         }
@@ -267,6 +270,15 @@ pub fn check_code_options(code: &mut CodeModeOptions, prefix: &str, e: &mut Fiel
             }
             if code.namespaces == CodeNamespaces::Codemode {
                 e.add(&f("namespaces"), "The repl format puts every MCP tool under `tools`. Leave namespaces out.");
+            }
+            if !code.server_instructions {
+                e.add(
+                    &f("server_instructions"),
+                    "Server instructions belong to the runtime format. Set format to \"runtime\", or leave them out.",
+                );
+            }
+            if code.template_vcs && code.workspace_template.is_none() {
+                e.add(&f("template_vcs"), "The template_vcs setting is for a workspace template. Give a template, or leave it out.");
             }
             if code.network && !code.shell {
                 e.add(&f("network"), "The network setting is for shell commands. Turn the shell on, or leave it out.");

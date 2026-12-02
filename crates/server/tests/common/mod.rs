@@ -63,6 +63,7 @@ fn build_with(
     config.allow_stdio_mcp = allow_stdio_mcp;
     // Whatever the environment of the test run says.
     config.allow_shell = false;
+    config.allow_shell_network = false;
     // No proxy: the fake servers are on 127.0.0.1.
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     let ctx = Ctx { db, config: Arc::new(config), http };

@@ -31,12 +31,24 @@ pub struct Config {
     /// copy a workspace template from this computer. Always in the desktop app; in server mode
     /// only when the operator sets STELLARATOR_ALLOW_SHELL=1.
     pub allow_shell: bool,
+    /// Runs in the `repl` format may also give their commands the network. A command with the
+    /// network reaches this machine's own services, and in server mode that includes
+    /// Stellarator's API, which has no sign-in. Always in the desktop app (no port); in server
+    /// mode only when the operator sets STELLARATOR_ALLOW_SHELL_NETWORK=1 besides
+    /// STELLARATOR_ALLOW_SHELL=1.
+    pub allow_shell_network: bool,
 }
 
 /// Why a `repl` run cannot use the shell in server mode.
 pub const SHELL_BLOCKED: &str = "Shell commands run on this machine, so the shell is off in server mode, which has no \
      sign-in. The operator can allow it by starting Stellarator with STELLARATOR_ALLOW_SHELL=1. \
      Without it, turn the shell off: the file helpers and MCP tools still work.";
+
+/// Why a `repl` run cannot give its commands the network in server mode.
+pub const SHELL_NETWORK_BLOCKED: &str = "With the network on, a command can reach this machine's own services, \
+     Stellarator's API among them, which has no sign-in in server mode. The operator can allow it by starting \
+     Stellarator with STELLARATOR_ALLOW_SHELL_NETWORK=1 as well as STELLARATOR_ALLOW_SHELL=1. Without it, leave \
+     the network off: commands still run.";
 
 /// Why a `repl` run cannot take a workspace template in server mode.
 pub const TEMPLATE_BLOCKED: &str = "A workspace template is a folder of this machine, so templates are off in server \
@@ -78,6 +90,9 @@ impl Config {
             allow_stdio_mcp: mode == Mode::Desktop
                 || std::env::var("STELLARATOR_ALLOW_STDIO_MCP").is_ok_and(|v| v.trim() == "1"),
             allow_shell: mode == Mode::Desktop || std::env::var("STELLARATOR_ALLOW_SHELL").is_ok_and(|v| v.trim() == "1"),
+            allow_shell_network: mode == Mode::Desktop
+                || (std::env::var("STELLARATOR_ALLOW_SHELL").is_ok_and(|v| v.trim() == "1")
+                    && std::env::var("STELLARATOR_ALLOW_SHELL_NETWORK").is_ok_and(|v| v.trim() == "1")),
         }
     }
 

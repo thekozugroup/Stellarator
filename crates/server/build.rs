@@ -6,7 +6,10 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 fn main() {
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../THIRD-PARTY-NOTICES.md");
+    // Read when the script runs, not when it is compiled: a target folder shared by two checkouts
+    // keeps one compiled script for both.
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let source = PathBuf::from(manifest).join("../../THIRD-PARTY-NOTICES.md");
     println!("cargo:rerun-if-changed={}", source.display());
     let text = std::fs::read(&source).unwrap_or_else(|e| {
         panic!(

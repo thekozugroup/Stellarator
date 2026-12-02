@@ -31,8 +31,8 @@ async fn out(ctx: &Ctx) -> SettingsOut {
         shell: {
             // Found once at startup (the engine's recover); this reads the answer. Off the async
             // threads all the same: an app without the engine finds it here.
-            let allowed = ctx.config.allow_shell;
-            match tokio::task::spawn_blocking(move || crate::shellcheck::support_out(stellarator_shell::support(), allowed)).await {
+            let (allowed, network) = (ctx.config.allow_shell, ctx.config.allow_shell_network);
+            match tokio::task::spawn_blocking(move || crate::shellcheck::support_out(stellarator_shell::support(), allowed, network)).await {
                 Ok(out) => out,
                 Err(e) => stellarator_core::schemas::ShellSupportOut {
                     available: false,
@@ -40,6 +40,7 @@ async fn out(ctx: &Ctx) -> SettingsOut {
                     reason: Some(format!("The check of the shell sandbox stopped: {e}.")),
                     notes: Vec::new(),
                     allowed,
+                    network_allowed: allowed && network,
                 },
             }
         },

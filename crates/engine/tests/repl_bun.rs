@@ -27,6 +27,7 @@ use serde_json::{json, Map, Value};
 use stellarator_codemode::{code_tool, CallAnswer, FileOp, HostError, ReplHost, ReplLimits, ShellResult};
 use stellarator_core::schemas::{CodeModeOptions, LiveCode};
 use stellarator_engine::repl::{ReplRun, SampleRepl};
+use stellarator_engine::tools::Allowed;
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../codemode/tests/bun");
 
@@ -84,7 +85,7 @@ async fn the_dollar_of_the_repl_answers_as_buns_does() {
     let options: CodeModeOptions = serde_json::from_value(json!({"format": "repl"})).unwrap();
     let built = code_tool(&[], &options).unwrap();
     let limits = ReplLimits { timeout: Duration::from_secs(30), memory_bytes: 128 << 20, budget: None, store_chars: 100_000 };
-    let run = ReplRun::open(&built.snapshot, &options, limits, true).await.unwrap();
+    let run = ReplRun::open(&built.snapshot, &options, limits, Allowed { shell: true, shell_network: true, ..Allowed::default() }).await.unwrap();
 
     // The cause each listed case is under.
     let mut failures: Vec<String> = Vec::new();

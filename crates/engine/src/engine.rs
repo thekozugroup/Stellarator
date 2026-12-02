@@ -560,7 +560,11 @@ impl RunTask {
             caps: ServerCaps::default(),
             tool_snapshot: run.tools,
             tools: Mutex::new(None),
-            allowed: Allowed { stdio_mcp: engine.ctx.config.allow_stdio_mcp, shell: engine.ctx.config.allow_shell },
+            allowed: Allowed {
+                stdio_mcp: engine.ctx.config.allow_stdio_mcp,
+                shell: engine.ctx.config.allow_shell,
+                shell_network: engine.ctx.config.allow_shell_network,
+            },
             st: Mutex::new(State {
                 concurrency: run.concurrency.max(1) as usize,
                 total: run.total,

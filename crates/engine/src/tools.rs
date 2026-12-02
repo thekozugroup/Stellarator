@@ -83,6 +83,9 @@ pub struct Allowed {
     pub stdio_mcp: bool,
     /// The `repl` format's shell and workspace templates.
     pub shell: bool,
+    /// The `repl` format's commands with the network (`network: true`), which reach this
+    /// machine's own services.
+    pub shell_network: bool,
 }
 
 impl ToolRuntime {
@@ -95,7 +98,7 @@ impl ToolRuntime {
         settings: RunTools,
         allow_stdio: bool,
     ) -> Result<ToolRuntime, String> {
-        Self::open_with(db, snapshot, settings, Allowed { stdio_mcp: allow_stdio, shell: false }).await
+        Self::open_with(db, snapshot, settings, Allowed { stdio_mcp: allow_stdio, ..Allowed::default() }).await
     }
 
     /// [`ToolRuntime::open`], with everything the computer's settings allow the run.
@@ -111,7 +114,7 @@ impl ToolRuntime {
                     budget: options.result_budget().map(|(chars, _)| chars.max(1) as usize),
                     store_chars: settings.max_result_chars.max(1) as usize,
                 };
-                Some(ReplRun::open(code, &options, limits, allowed.shell).await?)
+                Some(ReplRun::open(code, &options, limits, allowed).await?)
             }
             None => None,
         };
