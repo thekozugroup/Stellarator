@@ -941,21 +941,24 @@ impl RunTask {
             Ok(Value::Array(list)) => list,
             _ => Vec::new(),
         };
-        let seq = Arc::new(Seq {
-            sample_id: item.sample_id,
-            prompt_idx: item.prompt_idx,
-            sample_idx: item.sample_idx,
-            prompt_preview: preview(&last_user_text(&messages), PREVIEW_CHARS),
-            started: Instant::now(),
-            progress: Mutex::new(Progress::default()),
-        });
-        let key = {
+        let prompt_preview = preview(&last_user_text(&messages), PREVIEW_CHARS);
+        // The start time is taken under the same lock that hands out the key, so a later key
+        // never has an earlier start and the live view's oldest-first order holds.
+        let (key, seq) = {
             let mut st = self.st.lock();
+            let seq = Arc::new(Seq {
+                sample_id: item.sample_id,
+                prompt_idx: item.prompt_idx,
+                sample_idx: item.sample_idx,
+                prompt_preview,
+                started: Instant::now(),
+                progress: Mutex::new(Progress::default()),
+            });
             st.dispatched += 1;
             let key = st.next_key;
             st.next_key += 1;
             st.in_flight.insert(key, seq.clone());
-            key
+            (key, seq)
         };
         self.writer.send(Op::Mark { run_id: self.run_id, sample_id: item.sample_id }).await;
         let prepared = prepare_messages(&messages, &self.params);
@@ -1211,6 +1214,8 @@ impl RunTask {
             let st = self.st.lock();
             (st.in_flight.len() as i64, st.in_flight.values().take(limit).cloned().collect())
         };
+        // One clock reading for the whole list, so elapsed times keep the list's order.
+        let now = Instant::now();
         let list = seqs
             .iter()
             .map(|s| {
@@ -1223,7 +1228,7 @@ impl RunTask {
                     phase: p.phase,
                     tokens: p.tokens,
                     tail: p.tail.clone(),
-                    elapsed_ms: s.started.elapsed().as_millis() as i64,
+                    elapsed_ms: now.saturating_duration_since(s.started).as_millis() as i64,
                     attempt: p.attempt,
                     round: p.round,
                     tools: p.tools.clone(),
