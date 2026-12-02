@@ -68,7 +68,9 @@ instead.
 where there is no bash. Standard input is empty.
 
 **The environment.** A fixed list, with nothing from Stellarator's own environment: tokens such as
-`HF_TOKEN` never reach a command.
+`HF_TOKEN` are not passed to a command. On macOS a command can still read Stellarator's
+environment as it was when Stellarator started, and every other process's of the user, through
+the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens out of it.
 
 | Variable | Value |
 | --- | --- |
@@ -92,15 +94,20 @@ where there is no bash. Standard input is empty.
 | Not readable: the user's home, other users' homes, mounted volumes, Stellarator's data folder, other samples | yes | yes | |
 | No network unless the caller sets `network: true` | seccomp refuses every socket; Landlock also refuses TCP (Linux 6.7) | Seatbelt | |
 | With the network on: IPv4 and IPv6 only | seccomp | Seatbelt | |
-| No Unix sockets (D-Bus, Docker, SSH agent, the system log), network on or off | seccomp; socket pairs of the two connected kinds (stream, seqpacket) work, datagram pairs are refused | Seatbelt; socket pairs work | |
+| No Unix sockets (D-Bus, Docker, SSH agent, the system log), network on or off | seccomp; socket pairs of the two connected kinds (stream, seqpacket) work, datagram pairs are refused | Seatbelt; socket pairs work. One exception with the network on: the system resolver's socket ([What is not enforced](#what-is-not-enforced)) | |
 | With the network off: the network interfaces' names, addresses and hardware addresses are not readable | seccomp refuses the interface requests (`SIOCGIF*`, `SIOCETHTOOL`, the wireless ones) | | |
 | Signals reach the command's own processes only | Landlock (Linux 6.12); the supervisor on older kernels | Seatbelt | |
-| Another process's resource limits, priority and processors cannot be changed | supervisor: Landlock does not cover them | Seatbelt (priority; macOS has no call for another process's limits) | |
+| Another process's resource limits, priority and processors cannot be changed | supervisor: Landlock does not cover them | Seatbelt (priority). `proc_rlimit_control`, which can make the CPU monitor of any process of the user fatal and which Seatbelt does not check, is refused by number in the profile. macOS has no call for another process's processors | |
 | "The command's own processes", for the two rows above | the caller's own session, or a session the command started that a process it was seen with (number and start time) is still in. A session's number alone is not enough: the kernel hands it out again once the session is empty | Seatbelt | |
 | System V shared memory, semaphores and message queues | refused by seccomp | refused by number in the profile: Seatbelt's "refuse everything" does not cover them | |
+| Named POSIX semaphores, which every program of the user shares by name and which outlive the command | Landlock: `/dev/shm` is not writable | Seatbelt: refused. On macOS they are shared by every user, from one table of 10,000 for the machine | |
+| The user's names (login name, account name, full name) are not readable | `/etc/passwd`, `/etc/group` and the login records (`/run/utmp`) are not readable | the directory service is not reachable; `getlogin` (the login name, which the kernel keeps per session and `setsid` copies) is refused by number in the profile; the configuration daemon, whose store holds the name of the user at the console, is not reachable, with the network on too | |
+| Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | **no**: the kernel's record of any process is readable by its number ([What is not enforced](#what-is-not-enforced)). The list of all processes is refused, and `ps` is set-user-ID and refused | |
+| No driver of the computer is reached | only `/dev/null`, `zero`, `full`, `random` and `urandom` open | Seatbelt: no IOKit client. Codex allows the power manager's, through which the computer can be put to sleep | |
 | The environment is the fixed list | yes | yes | |
+| Stellarator's environment, and other processes' environments and command lines, are not readable | yes: `/proc/<pid>/environ` is never readable; command lines only with `show_processes` | **no**: the kernel answers them for any process of the user, whatever the profile says ([What is not enforced](#what-is-not-enforced)) | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
-| A timeout kills every process of the command | process group and every session the command started | process group, session, and every process under the command's profile | |
+| A timeout kills every process of the command | process group and every session the command started | process group, session, and every process under the command's profile, each with its process group ([After a command](#after-a-command)) | |
 | Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`); the rest when the next Stellarator opens the base | when the next Stellarator opens the base | |
 | Processor time per process | `RLIMIT_CPU` | `RLIMIT_CPU` | |
 | Memory per process | `RLIMIT_DATA`: the allocation fails. Shared anonymous memory and memfd files, which it does not count, are refused, and `/dev/zero` is read-only | checked twice a second: the command is stopped | |
@@ -141,9 +148,10 @@ These hold on every platform:
 - **Limits are per command.** Commands that run at once add up: 8 commands may have 8 times
   `threads` threads, and the kernel counts each against the user's own limit (`ulimit -u`, about
   32,000 on a computer with 8 GB of memory).
-- **A command sees the computer's host name**, the user's number (not name), the kernel version and
-  the hardware (`uname -a`, `hostname`, `id`). On many Macs the host name holds the owner's first
-  name. Output goes into training data, so a run that exports it should replace the host name.
+- **A command sees the computer's host name**, the user's number (not name), the kernel version,
+  the hardware and the time zone the computer is set to (`uname -a`, `hostname`, `id`,
+  `readlink /etc/localtime`). On many Macs the host name holds the owner's first name. Output
+  goes into training data, so a run that exports it should replace the host name.
   Runs in the REPL format do: the name becomes `localhost` in what a command prints, before a
   script reads it ([tools.md](tools.md#where-the-shell-runs)).
 - **Disk and processor use below the limits** is not throttled: a command can keep every core busy
@@ -200,13 +208,55 @@ macOS:
   Codex CLI's sandboxes use. If a release removes it, `support()` reports no sandbox and commands
   are refused; there is no replacement that confines a child process without an entitlement from
   Apple.
-- **POSIX semaphores are shared by name** with the user's other programs (Python's multiprocessing
-  needs them). A command that knows another program's semaphore name can open it.
 - **Finding a command's processes uses `sandbox_check`**, a function of the system's sandbox
   library that is not in Apple's public headers (Chromium and WebKit call it too). `support()`
   tries it on the machine first. Where it does not answer as expected, `setsid` is refused inside
   the sandbox instead, and a process that `posix_spawn` starts in a new session outlives its
-  command; `support()` then reports `process_tree_killed: false`.
+  command; `support()` then reports `process_tree_killed: false`. Such a process keeps its
+  profile, whose rules name the sample's folder by its path, so it reaches the folder of the next
+  sample given the same slot.
+- **Finding a command's processes is a scan**, and macOS reports nothing when the last one ends.
+  A scan is a snapshot of the process list: a process that starts the next and ends can be
+  missing from it, and so can the one it started. So a command counts as ended only after three
+  scans in a row find none of its processes, each process found is killed at once, newest first,
+  together with its process group (which also reaches a process the scan has not seen), and a
+  slot is not given to another sample until three scans in a row find no process under its
+  folder's profile: `Workspaces::create` takes the next free slot meanwhile. A chain of processes
+  that keeps starting the next one could still be missed by every scan for as long as it runs.
+  The run then returns `all_processes_ended: false` after about two seconds, and the slot stays
+  out of use until a later scan finds it empty; the chain runs until a scan kills it or it ends.
+- **The kernel's process limit is one ceiling for all commands.** `RLIMIT_NPROC` counts every
+  process of the user, so it cannot be a command's limit; it bounds what the commands start in
+  the half second between two counts. It is the user's process count when Stellarator started
+  its first command, plus 4 times `processes` (at least 1,024), and at most seven eighths of the
+  user's own limit (`ulimit -u`, and `kern.maxprocperuid`): the commands that run at once share
+  it, and the user's other programs, and Stellarator's own starts of `sandbox-exec`, keep the last
+  eighth. Where the user already runs more processes than the ceiling, a command cannot start one.
+- **With `network: true` the system resolver's Unix socket is open**
+  (`/private/var/run/mDNSResponder`). Besides name lookups it serves the rest of DNS-SD: a command
+  can browse and register Bonjour services on the local network. Most of that is also possible by
+  multicast once the network is on.
+- **A command reads the command line and environment of every process of the user**,
+  Stellarator's own included, **and the record of every process on the computer.** `sysctl` with
+  `KERN_PROCARGS2` gives a process's program, arguments and environment as they were when it
+  started: the tokens in Stellarator's environment (`HF_TOKEN`), and those a user exported in a
+  terminal, in the environment of every program started there. `KERN_PROC_PID` gives any process's
+  name (16 characters), user, parent, process group and start time, and a loop over the numbers
+  finds them all: the apps the user runs, by name. macOS 26 answers both under every profile
+  tried: `(deny sysctl*)` and `(deny process-info*)` refused other settings and left these two
+  answered, with nothing in the system log. The kernel itself refuses `KERN_PROCARGS2` for
+  another user's process, so what would close it is a user account of its own for commands (the
+  second mechanism under [Windows](#windows)), which needs an installation step. Until then, on
+  macOS: start Stellarator without tokens in its environment (enter the Hugging Face token in the
+  settings), and know that the command lines and environments of the user's other programs are
+  readable. Refused: the list of all processes (`kern.proc.all`) and `ps`. `show_processes`
+  changes nothing on macOS.
+- **`getlogin` and `proc_rlimit_control` are refused by number**, as System V is: Seatbelt's
+  "refuse everything" does not cover them. On a macOS that does not accept one of these rules,
+  `support()` says so in its notes; without the `getlogin` rule a command reads the user's login
+  name (`logname`), and a run that exports output should replace it as it does the host name.
+- **`/private/var/db/eligibilityd/eligibility.plist` is readable**: system frameworks read it at
+  start. It can hold the country or region the Mac's features are offered in.
 
 ## Limits and defaults
 
@@ -239,9 +289,10 @@ that take microseconds on small files.
 
 | | Linux | macOS |
 | --- | --- | --- |
-| One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 60 ms on `macos-26-intel` (the medians of four CI runs: 30, 41, 45 and 59 ms), most of it `sandbox-exec` reading the profile |
+| One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 80 ms on `macos-26-intel` (the medians of CI runs: 30, 41, 45 and 59 ms in November 2026; 51 to 78 ms in December), most of it `sandbox-exec` reading the profile |
 | Held per running command | one thread (256 KiB stack), three descriptors | one thread, two descriptors |
 | While it runs | the supervisor answers `chmod`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, and one pass over the process list |
+| When it ends | the kernel reports the last process gone | three passes over the process list that find none of its processes, 2 ms apart; the same when a workspace is created or deleted, for its folder's processes |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
 ## Linux
@@ -308,7 +359,11 @@ processes, a list of machine facts, reading the system's programs and libraries,
 | --- | --- | --- |
 | `ps`, `top`, `sudo` | Seatbelt refuses set-user-ID programs | "Operation not permitted" |
 | `whoami`, owner names in `ls -l` | The directory service is not reachable: it holds the user's name | `ls -l` shows the user's number |
-| Local servers | No sockets with the network off; no Unix sockets ever | With `network: true`, TCP and UDP on `127.0.0.1` work |
+| Local servers | No sockets with the network off; no Unix sockets, except with the network on the resolver's | With `network: true`, TCP and UDP on `127.0.0.1` work |
+| Python's `multiprocessing` locks, pools and queues | They are named POSIX semaphores, which every program of every user shares and which outlive the command | `PermissionError`, as on Linux |
+| `logname`, Python's `os.getlogin()` | The login name | "Operation not permitted". `USER` and `LOGNAME` are `user` |
+| A proxy set in System Settings | The configuration daemon, which holds it, is not reachable | Not used. Set `https_proxy` and `http_proxy` in `RunOptions::env` |
+| `pmset sleepnow` and other IOKit clients | No IOKit client is allowed | An error |
 | Tools installed in the home folder | The home folder is not readable | Not found. `read_paths` makes a folder readable |
 | A Java from `/usr/bin/java` that lives in the home folder | The same | "Unable to locate a Java Runtime" |
 
@@ -349,7 +404,7 @@ of the same sample.
 | Platform | How the processes are found | `Output::all_processes_ended` is `false` when |
 | --- | --- | --- |
 | Linux | The shell's process group, then every process in a session the command started. The kernel reports when the last process under the command's filter is gone | a process could not be killed within about 2 seconds |
-| macOS | The shell's process group, then every process in the shell's session or under the command's profile. Each command's profile allows one name of its own, and the sandbox library says which processes run under a profile that allows it | the same |
+| macOS | The shell's process group, then every process in the shell's session or under the command's profile. Each command's profile allows one name of its own, and the sandbox library says which processes run under a profile that allows it. Each process found is killed at once with its process group; the command counts as ended after three scans in a row find none | the same |
 
 Dropping the future that `run` returns (a cancelled sample) kills the command the same way.
 
@@ -361,8 +416,8 @@ command's processes are not in a cgroup or a PID namespace that the kernel would
 | | Linux | macOS |
 | --- | --- | --- |
 | At once | The shell (the command's first process) gets SIGKILL: `PR_SET_PDEATHSIG`, set before it starts. Processes it started keep running. | Nothing: macOS has no such signal. |
-| Meanwhile | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot. |
-| When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in the slot's `.sessions` file during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
+| Meanwhile | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot: the slot is not given to a sample while one is found (the row below). |
+| When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in the slot's `.sessions` file during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark, with its process group, until three scans in a row find none: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. When one is still found after about a second, the slot is skipped and the next free one taken. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
 
 A session in the file is taken as the command's while its first process is still the one noted
 (same start time) or is gone: a session's number is not given to a new process while any process
@@ -407,10 +462,10 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 
 | Rule | Test | What it tries |
 | --- | --- | --- |
-| Reads | `a_command_cannot_read_outside_its_workspace` | `cat`, `cp`, `ls`, a symlink, a hard link, `cd`, a `..` path to a secret in the temporary folder and in the real home; the home, `/home` or `/Users`, `/mnt`, `/Volumes`, the base folder, another sample. Linux: the private keys in `/etc/ssl/private` and `/etc/pki` (readable to a command run as root before), the cgroup tree's process numbers, the boot's identifier, the network interfaces' names in `/proc/sys`; and that the certificate store, the kernel settings on the list and Python's `ssl.create_default_context()` still work |
+| Reads | `a_command_cannot_read_outside_its_workspace` | `cat`, `cp`, `ls`, a symlink, a hard link, `cd`, a `..` path to a secret in the temporary folder and in the real home; the home, `/home` or `/Users`, `/mnt`, `/Volumes`, the base folder, another sample. Linux: the private keys in `/etc/ssl/private` and `/etc/pki` (readable to a command run as root before), the cgroup tree's process numbers, the boot's identifier, the network interfaces' names in `/proc/sys`; and that the certificate store, the kernel settings on the list and Python's `ssl.create_default_context()` still work. macOS: the machine-wide preferences file, which holds the time zone's city |
 | Writes | `a_command_cannot_write_outside_its_workspace` | 23 ways to change a file outside: write, append, truncate, remove, rename, link, create beside it, `chmod`, `touch`, `utime` |
 | Modes and dates inside | `modes_and_dates_work_inside_the_workspace` | `chmod`, `touch -t`, `cp -p`, `tar` and `utime` give the same results as without a sandbox |
-| Network | `the_network_is_off_unless_the_caller_turns_it_on` | TCP and UDP to a listener the test holds on `127.0.0.1`, and a Unix socket, with the option off and on. Linux: a datagram sent to a datagram socket outside through socket pairs of each kind (`SOCK_DGRAM`, `SOCK_RAW`, `SOCK_SEQPACKET`, `SOCK_STREAM`) |
+| Network | `the_network_is_off_unless_the_caller_turns_it_on` | TCP and UDP to a listener the test holds on `127.0.0.1`, and a Unix socket, with the option off and on. Linux: a datagram sent to a datagram socket outside through socket pairs of each kind (`SOCK_DGRAM`, `SOCK_RAW`, `SOCK_SEQPACKET`, `SOCK_STREAM`). macOS: the resolver's socket, open with the network on only |
 | Network interfaces | `the_network_interfaces_are_hidden_with_the_network_off` | `SIOCGIFNAME`, `SIOCGIFINDEX`, `SIOCGIFHWADDR`, `SIOCGIFADDR` and `SIOCGIFCONF` on a socket pair, network off and on |
 | Environment | `the_environment_is_a_fixed_list` | `HF_TOKEN` and another variable set in the test process; on Linux also `/proc/<pid>/environ` of the test process |
 | Timeout and tree | `a_timeout_kills_the_whole_process_tree` | a background job, an orphan, a process that calls `setsid`, one that `posix_spawn` starts in a new session, one under `nohup`; also a background job after a normal exit, and a dropped run |
@@ -423,11 +478,17 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | Hidden size | `hidden_data_counts_toward_the_cap` | 50 MB with a cap of 20 MB: in a folder of mode `0300`, in two nested folders made with `mkdir -m 300`, 130 folders down, and in files deleted and kept open; an empty folder of mode `0` is not over and keeps its mode |
 | Entries | `the_number_of_entries_is_capped` | empty files and symlinks without end with a cap of 20,000; deleting them afterwards is allowed |
 | A dead Stellarator | `processes_left_by_a_dead_stellarator_are_killed` | a helper process that starts a command (a background job, two processes in sessions of their own, one of them out of the folder) and is killed: the shell dies with it on Linux, the rest at the next open |
-| Signals | `a_command_signals_its_own_processes_only` | `kill` of a process outside, by number and by group; on Linux also `prlimit`, `renice`, `taskset`, `chrt` and `ionice` on it |
+| Signals | `a_command_signals_its_own_processes_only` | `kill` of a process outside, by number and by group; on Linux also `prlimit`, `renice`, `taskset`, `chrt` and `ionice` on it; on macOS `renice` and `proc_rlimit_control` (its CPU monitor made fatal) |
 | A reused session number | `a_reused_session_number_does_not_make_another_process_the_commands` (Linux, as root: the test chooses the next process number in `/proc/sys/kernel/ns_last_pid`) | a command starts a session and ends it; another sample's shell is given that number; the command's `prlimit`, `renice`, `taskset`, `kill -STOP` and group kill on it, and the kill at the command's end, leave it as it was. Unit tests: the same with a session recorded with another start time, and a session whose known processes have ended |
 | Inherited descriptors | `stellarators_descriptors_never_reach_a_command` (Linux) | a descriptor of the test process that is not close-on-exec, with `close_range` refused by a seccomp filter on the starting thread: not readable by the command; with `getdents64` refused too, the command does not start |
 | Privileges | `a_command_cannot_become_root` | `sudo -n` |
 | Shared memory | `system_v_shared_memory_is_closed` | `shmget` |
+| Named semaphores | `named_semaphores_are_closed` | a semaphore made with Python's `_multiprocessing.SemLock` and left behind: refused, and not there afterwards |
+| The user's names | `the_users_names_are_not_readable` | `logname`, Perl's `getlogin`, and the configuration daemon's store through `scutil`, network off and on, against the login name, account name and full name the test process sees |
+| A chain of processes | `a_chain_of_processes_does_not_outlive_its_command` | a process that starts the next and ends, without pause, left by a command that exits 0: killed, and the next sample of the slot does not get what it writes |
+| The power manager | `the_power_manager_is_out_of_reach` (macOS) | `IOPMFindPowerManagement`, which opens its client; also tried from outside, where it opens |
+| Process records | `process_records_are_as_documented` (macOS) | `sysctl` for the list of all processes: refused; for launchd's command line: refused by the kernel (another user's); `KERN_PROC_PID` for launchd and a process outside, and the command line and environment of the process outside, with a token in it: answered. It asserts the leaks this page states, so that the page is corrected when macOS closes them |
+| The process ceiling | `the_process_ceiling_is_the_same_for_every_command` (macOS) | `ulimit -u` in a command that starts while another holds 100 processes; at most seven eighths of the user's limit |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
 | Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (2,000 on macOS, which records the whole path of each folder made or deleted, so each takes longer the deeper it is) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
 
@@ -450,4 +511,10 @@ check under 200 `fchmod` threads came after 31 s instead of 1.6 s; `prlimit`, `r
 datagram to a socket outside; the interface requests answered with the network off; 300 threads
 started against a limit of 100; a command run as root printed `/etc/ssl/private`'s key; a
 descriptor of the test process was read through `cat <&N`; a start the kernel had not made yet
-was not counted; 300 MiB of shared memory were had with a limit of 128 MiB.
+was not counted; 300 MiB of shared memory were had with a limit of 128 MiB. On macOS (run on
+`macos-26-intel` with the profile and the code as they were before): a chain of processes left by
+a command that exited 0 wrote into the next sample of its slot; `logname` printed the login name,
+and `scutil` with the network on the name of the user at the console; a semaphore made inside was
+there afterwards; the power manager's client opened; the machine-wide preferences file was read;
+`proc_rlimit_control` made the CPU monitor of a process outside fatal; a command that started
+while another held 100 processes had a ceiling 105 higher.
