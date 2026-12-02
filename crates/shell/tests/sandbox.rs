@@ -851,6 +851,12 @@ async fn a_command_signals_its_own_processes_only() {
         // A process of the same user outside the sandbox, in a process group of its own.
         let mut victim = Victim::start();
         let pid = victim.0.id();
+        let nice = || {
+            let nice = std::process::Command::new("ps").args(["-o", "ni=", "-p", &pid.to_string()]).output().unwrap();
+            String::from_utf8_lossy(&nice.stdout).trim().to_string()
+        };
+        // Not always 0: on GitHub's macOS runners the test's processes run at -10.
+        let nice_before = nice();
         let command = format!("kill -9 {pid}; echo one=$?; kill -9 -{pid}; echo group=$?; kill -0 {pid}; echo probe=$?");
         let output = run(&workspace, &command, &options).await;
         assert!(!output.stdout.text.contains("=0"), "{name}: {}", text(&output));
@@ -867,8 +873,7 @@ async fn a_command_signals_its_own_processes_only() {
             assert!(!output.stdout.text.contains("=0"), "{name}: {}", text(&output));
             tokio::time::sleep(Duration::from_millis(1200)).await;
             assert!(victim.alive(), "{name}: the outside process was ended by a limit");
-            let nice = std::process::Command::new("ps").args(["-o", "ni=", "-p", &pid.to_string()]).output().unwrap();
-            assert_eq!(String::from_utf8_lossy(&nice.stdout).trim(), "0", "{name}: the outside process was reniced");
+            assert_eq!(nice(), nice_before, "{name}: the outside process was reniced");
             // On its own processes all of these work.
             let command = "sleep 300 & one=$!; prlimit --pid $one --nofile=32:32 && renice -n 5 -p $one >/dev/null && \
                            taskset -p 1 $one >/dev/null && ionice -c 3 -p $one && prlimit --pid $$ --nofile=64:64 && \
@@ -888,8 +893,7 @@ async fn a_command_signals_its_own_processes_only() {
             if !support().notes.iter().any(|note| note.contains("proc_rlimit_control")) {
                 assert!(output.stdout.text.contains("monitor: refused"), "{name}: {}", text(&output));
             }
-            let nice = std::process::Command::new("ps").args(["-o", "ni=", "-p", &pid.to_string()]).output().unwrap();
-            assert_eq!(String::from_utf8_lossy(&nice.stdout).trim(), "0", "{name}: the outside process was reniced");
+            assert_eq!(nice(), nice_before, "{name}: the outside process was reniced");
             assert!(victim.alive(), "{name}: the outside process was ended");
         }
 
@@ -1334,10 +1338,15 @@ async fn a_chain_of_processes_does_not_outlive_its_command() {
     let output = run(&first, &command, &quick()).await;
     assert_eq!((output.stdout.text.as_str(), output.exit_code), ("running\n", Some(0)), "{}", text(&output));
     assert!(plant.exists(), "the chain did not run: {}", text(&output));
-    let left = survivors(&mark).await;
+    // Whether the chain still runs shows in its writes: `ps` can miss it, since it reads a
+    // process's command line after listing it, and by then that process has ended.
+    std::fs::remove_file(&plant).unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let wrote = std::fs::read_to_string(&plant).ok();
     // The run may say it could not confirm the end; it must never say so wrongly.
-    assert!(left.is_empty() || !output.all_processes_ended, "processes were left and the run said none was: {left:?}");
-    assert!(left.is_empty(), "the chain outlived its command: {left:?}");
+    assert!(wrote.is_none() || !output.all_processes_ended, "the chain still wrote and the run said nothing was left: {wrote:?}");
+    assert_eq!(wrote, None, "the chain outlived its command");
+    assert!(survivors(&mark).await.is_empty(), "the chain outlived its command");
 
     drop(first);
     let second = workspaces.create(&WorkspaceOptions::default()).unwrap();
@@ -1572,6 +1581,15 @@ async fn report() {
             output.exit_code, output.signal, output.duration, output.stdout.text, output.stderr.text
         );
     }
+    if support.mechanism == Mechanism::Seatbelt {
+        // Which settings Seatbelt answers by number (sysctl) and by name (sysctlbyname): a
+        // process's record, and settings the profile does not list. And whether a refused read of
+        // the machine-wide preferences is written to the system log (below).
+        std::fs::write(workspace.path().join("sysctls.py"), SYSCTLS).unwrap();
+        let command = "python3 sysctls.py; head -c 8 /Library/Preferences/.GlobalPreferences.plist; echo \" read=$?\"";
+        let output = run(&workspace, command, &quick()).await;
+        println!("$ {command}\n{}{}", output.stdout.text, output.stderr.text);
+    }
     if matches!(support.mechanism, Mechanism::Landlock { .. }) {
         let options = RunOptions { show_processes: true, ..quick() };
         let output = run(&workspace, "ps aux | wc -l; head -n 3 /proc/self/status", &options).await;
@@ -1590,6 +1608,25 @@ async fn report() {
     println!("with the network on:\n$ {lookups}\n{}{}", output.stdout.text, output.stderr.text);
     print_denials(&began);
 }
+
+/// For the report: whether settings are answered by number and by name.
+const SYSCTLS: &str = r#"import ctypes
+libc = ctypes.CDLL(None, use_errno=True)
+def ask(label, mib=None, name=None):
+    buffer, size = ctypes.create_string_buffer(8192), ctypes.c_size_t(8192)
+    if mib:
+        answer = libc.sysctl((ctypes.c_int * len(mib))(*mib), len(mib), buffer, ctypes.byref(size), None, 0)
+    else:
+        answer = libc.sysctlbyname(name.encode(), buffer, ctypes.byref(size), None, 0)
+    print(label, "answered" if answer == 0 else "refused (%d)" % ctypes.get_errno())
+ask("kern.proc.pid.1 by number", mib=[1, 14, 1, 1])
+ask("kern.proc.pid.1 by name", name="kern.proc.pid.1")
+ask("kern.proc.all by number", mib=[1, 14, 0])
+ask("kern.procargs2.1 by number", mib=[1, 49, 1])
+ask("kern.boottime by number", mib=[1, 21])
+ask("kern.boottime by name", name="kern.boottime")
+ask("kern.uuid by name", name="kern.uuid")
+"#;
 
 /// macOS: the time, in the form `log show --start` takes.
 fn denial_log_start() -> String {

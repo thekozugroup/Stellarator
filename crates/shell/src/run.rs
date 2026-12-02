@@ -63,7 +63,8 @@ pub struct RunOptions {
     /// The command and everything it started are killed after this long.
     pub timeout: Duration,
     /// `false` (the default): no network at all, the computer's own addresses included.
-    /// `true`: IPv4 and IPv6 as the user has them.
+    /// `true`: IPv4 and IPv6 as the user has them; on macOS also the system resolver's Unix
+    /// socket, which besides name lookups browses and registers Bonjour services.
     pub network: bool,
     /// The most bytes kept of stdout, and of stderr. Past it the beginning and the end are kept
     /// and the middle is dropped; the command keeps running.
@@ -79,7 +80,11 @@ pub struct RunOptions {
     /// Linux: let the command read all of `/proc`, as `ps`, `top` and the Java runtime expect. It
     /// then sees the names and command lines of every process on the computer (never their
     /// environment or memory). Off by default: only its own numbers (`/proc/cpuinfo`, `meminfo`,
-    /// ...) are readable. No effect on macOS, where a command sees its own processes only.
+    /// ...) are readable. macOS: let the command read the kernel's record of any process by
+    /// `sysctl` (`kern.proc.pid.<n>`: its name, user, parent and start time, not its command
+    /// line), which `psutil` and Java's `ProcessHandle` read for the command's own processes too.
+    /// Off by default: it is refused for every process, since the rule cannot name the command's
+    /// own; `ps` stays refused (it is set-user-ID).
     pub show_processes: bool,
     /// For this crate's tests: use Landlock as a kernel with this ABI would.
     #[doc(hidden)]

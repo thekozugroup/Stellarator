@@ -17,7 +17,16 @@ The profile was modified:
   `com.apple.system.opendirectoryd.libinfo` and the per-user temporary folder
   `com.apple.bsd.dirhelper`.
 - `/private/etc`, `/Library` and `/private/var/db` are lists of files and folders instead of whole
-  folders; `/Library/Preferences` is not readable.
+  folders. Of `/Library/Preferences` only Xcode's license file (`com.apple.dt.Xcode.plist`) is
+  readable, and with the network on networkd's settings; `.GlobalPreferences.plist`, which Codex
+  allows, holds the time zone's city and its coordinates.
+- Left out of what Codex allows: POSIX semaphores (`ipc-posix-sem`: their names are shared by
+  every program of every user and the machine has 10,000 of them), the power manager's IOKit
+  client (`RootDomainUserClient`, through which the computer can be put to sleep), the kernel's
+  record of any process by `sysctl` (`kern.proc.pid.` and `kern.proc.pgrp.`, added only when the
+  caller sets `show_processes`), and from the network rules the configuration daemon
+  (`com.apple.SystemConfiguration.configd`, whose store holds the name of the user at the
+  console).
 - Added: Homebrew (`/opt/homebrew`, `/usr/local`) without its `var` and `etc`, the developer tools
   (`/Library/Developer/CommandLineTools`, Xcode's `Developer` folder), `/System/Cryptexes`,
   `/private/var/select`, and the sample's folder as the one writable place.
@@ -27,7 +36,8 @@ The profile was modified:
 - Added per command, from `src/macos/mod.rs`: a Mach service name that only this command's
   profile allows, by which its processes are found; a Mach service name made from the sample
   folder's path, by which a later Stellarator finds the processes a dead one's commands left; the
-  System V calls refused by number.
+  System V calls, `getlogin` and `proc_rlimit_control` refused by number; the machine-wide
+  preferences file refused without a line in the system log.
 - The network rules allow IPv4 and IPv6 by address and the resolver's socket, not every Unix
   socket.
 
