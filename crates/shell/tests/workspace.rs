@@ -227,6 +227,12 @@ mod build {
     }
 }
 
+/// How deep the test trees go. macOS records the whole path of every folder made or deleted (for
+/// FSEvents), so each takes longer the deeper it is; 2,000 levels there are still past 256
+/// descriptors and past its 1,024-byte path limit.
+#[cfg(unix)]
+const DEEP: usize = if cfg!(target_os = "macos") { 2_000 } else { 20_000 };
+
 /// A command can leave a tree no recursive or path-based delete handles: 20,000 folders deep (one
 /// descriptor and one stack frame per level would run out of both), a path over 4,096 bytes with
 /// a folder at its end that its owner may not read, folders without permissions on the way.
@@ -234,18 +240,39 @@ mod build {
 #[cfg(unix)]
 #[test]
 fn deep_and_long_folders_are_deleted() {
+    use std::io::{Read as _, Write as _};
     let own = OwnBase::new("deep");
     // In a process of its own: the descriptor limit is the whole process's.
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
+    let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "deletion_helper", "--ignored", "--nocapture", "--test-threads=1"])
         .env("STELLARATOR_SHELL_TEST_DELETE", &own.0)
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .expect("the helper runs");
-    let log = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    if !(output.status.success() && log.contains("ALL DELETED")) {
+    let began = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = helper.try_wait().unwrap() {
+            break Some(status);
+        }
+        if began.elapsed() > std::time::Duration::from_secs(900) {
+            let _ = helper.kill();
+            let _ = helper.wait();
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let mut log = String::new();
+    let _ = helper.stdout.take().unwrap().read_to_string(&mut log);
+    let _ = helper.stderr.take().unwrap().read_to_string(&mut log);
+    // For the CI log, past the test harness's capture: how long each part took.
+    for line in log.lines().filter(|l| l.contains("TOOK")) {
+        let _ = writeln!(std::io::stderr(), "deep_and_long_folders_are_deleted: {}", line.trim());
+    }
+    if !(status.is_some_and(|s| s.success()) && log.contains("ALL DELETED")) {
         // What is left is too deep for the test's own cleanup.
         std::mem::forget(own);
-        panic!("{:?}: {log}", output.status);
+        panic!("{status:?} after {:?}: {log}", began.elapsed());
     }
 }
 
@@ -264,19 +291,26 @@ fn deletion_helper() {
         std::thread::Builder::new().stack_size(256 * 1024).spawn(work).unwrap().join().expect("the delete did not crash");
     };
     let workspaces = Workspaces::open(&base).unwrap();
+    let mut clock = std::time::Instant::now();
+    let mut took = |what: &str| {
+        println!("TOOK {what}: {:?}", clock.elapsed());
+        clock = std::time::Instant::now();
+    };
 
     // 20,000 folders deep, the one halfway without permissions, the deepest only writable, with a
     // file in it: closed.
     let deep = workspaces.create(&WorkspaceOptions::default()).unwrap();
     let root = deep.path().parent().unwrap().to_path_buf();
-    let halfway = build::nest(build::open(deep.path()), "d", 10_000);
-    let bottom = build::nest(halfway.try_clone().unwrap(), "d", 10_000);
+    let halfway = build::nest(build::open(deep.path()), "d", DEEP / 2);
+    let bottom = build::nest(halfway.try_clone().unwrap(), "d", DEEP / 2);
     build::write(&bottom, "f", 1000);
     build::chmod(&bottom, 0o300);
     build::chmod(&halfway, 0);
     drop((bottom, halfway));
+    took(&format!("making {DEEP} folders"));
     on_small_stack(Box::new(move || deep.close().expect("close deletes the deep tree")));
     assert!(!root.exists(), "{} is left", root.display());
+    took("close");
 
     // 18 folders of 250 characters, then one its owner may not read with 1 MB in it: dropped.
     let long = workspaces.create(&WorkspaceOptions::default()).unwrap();
@@ -288,14 +322,17 @@ fn deletion_helper() {
     drop(locked);
     on_small_stack(Box::new(move || drop(long)));
     assert!(!root.exists(), "{} is left", root.display());
+    took("the long path");
 
     // Left by a process that died: a slot's folder without its lock, 20,000 deep. Swept by the
     // next open.
     let left = workspaces.base().join("9");
     std::fs::create_dir(&left).unwrap();
-    drop(build::nest(build::open(&left), "d", 20_000));
+    drop(build::nest(build::open(&left), "d", DEEP));
+    took(&format!("making {DEEP} more"));
     on_small_stack(Box::new(move || drop(Workspaces::open(&base).unwrap())));
     assert!(!left.exists(), "{} is left", left.display());
+    took("the sweep");
     println!("ALL DELETED");
 }
 

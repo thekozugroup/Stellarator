@@ -425,7 +425,7 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | Privileges | `a_command_cannot_become_root` | `sudo -n` |
 | Shared memory | `system_v_shared_memory_is_closed` | `shmget` |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
-| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
+| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (2,000 on macOS, which records the whole path of each folder made or deleted, so each takes longer the deeper it is) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
 
 Where they run: the Linux tests in `cargo test --workspace` on the `ubuntu-latest` runner, and
 `tests/sandbox.rs` once more as root there; the macOS tests on `macos-26-intel` and the Windows
