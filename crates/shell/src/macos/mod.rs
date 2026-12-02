@@ -5,15 +5,16 @@
 //! Claude Code's and Codex CLI's sandboxes use: there is no other way to confine a child process
 //! without an entitlement.
 //!
-//! Three parts of this module use what not every macOS release may have, so [`probe`] tries each
+//! Some parts of this module use what not every macOS release may have, so [`probe`] tries each
 //! on the machine and the sandbox works without the ones that fail:
 //!
 //! - the mark ([`Mark`]): how every process of a command is found when the command ends, whatever
 //!   session or process group it moved to;
 //! - [`NO_NEW_SESSION`]: the fallback when the mark cannot be read, which keeps processes in the
 //!   shell's session by refusing `setsid`;
-//! - [`NO_SYSTEM_V`]: System V shared memory, which the profile's "refuse everything" does not
-//!   cover.
+//! - system calls that the profile's "refuse everything" does not cover, refused by number:
+//!   [`NO_SYSTEM_V`], [`NO_LOGIN_NAME`], [`NO_CPU_MONITOR`];
+//! - [`QUIET`]: refusals that are not written to the system log.
 
 use std::ffi::{CStr, CString, OsString};
 use std::io;
@@ -35,7 +36,14 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const PROFILE: &str = include_str!("profile.sbpl");
 
 /// Added when the caller turns the network on: IPv4 and IPv6, name lookups, and the services TLS
-/// libraries ask about certificates. Unix sockets stay closed except the resolver's.
+/// libraries ask about certificates. Unix sockets stay closed except the resolver's
+/// (`mDNSResponder`), which answers name lookups and the rest of DNS-SD: browsing and registering
+/// Bonjour services.
+///
+/// Not here, though Codex allows it: `com.apple.SystemConfiguration.configd`. Its store gives any
+/// client the short and the full name of the user at the console and the computer's name, and
+/// Seatbelt can only allow the whole service. Name lookups do not use it. Without it a program sees
+/// no proxy set in System Settings (curl, Python's `urllib`); the proxy variables still work.
 const NETWORK: &str = r#"
 ; ---- The network (the caller turned it on) --------------------------------------------------------
 (allow network-outbound (remote ip "*:*"))
@@ -48,7 +56,6 @@ const NETWORK: &str = r#"
     (socket-protocol 2)))
 (allow mach-lookup
   (global-name "com.apple.SystemConfiguration.DNSConfiguration")
-  (global-name "com.apple.SystemConfiguration.configd")
   (global-name "com.apple.dnssd.service")
   (global-name "com.apple.networkd")
   (global-name "com.apple.SecurityServer")
@@ -58,6 +65,18 @@ const NETWORK: &str = r#"
   (global-name "com.apple.TrustEvaluationAgent"))
 (allow sysctl-read (sysctl-name-prefix "net.routetable."))
 (allow file-read* (literal "/Library/Preferences/com.apple.networkd.plist"))
+"#;
+
+/// Added when the caller sets `show_processes`: the kernel's record of any process by its number
+/// or its process group's (name, user, parent, group, start time; not its command line). The
+/// kernel checks only the setting's name, which holds the number, so these cannot be limited to the
+/// command's own processes: without them a command cannot read its own either, as on Linux, where
+/// `/proc/self` is closed unless the caller sets `show_processes`.
+const SHOW_PROCESSES: &str = r#"
+; ---- Every process's name, user, parent and start time (the caller set show_processes) -----------
+(allow sysctl-read
+  (sysctl-name-prefix "kern.proc.pgrp.")
+  (sysctl-name-prefix "kern.proc.pid."))
 "#;
 
 /// Refuses `setsid` ("Operation not permitted"), so that no process leaves the command's session
@@ -80,10 +99,50 @@ const NO_SYSTEM_V: &str = r#"
     SYS_msgsys SYS_msgctl SYS_msgget SYS_msgsnd SYS_msgrcv))
 "#;
 
+/// Refuses `getlogin` ("Operation not permitted"): it answers with the user's login name, which the
+/// kernel keeps in the session and `setsid` copies into a new one, and no Seatbelt operation
+/// covers it. `logname`, Python's `os.getlogin()` and Perl's `getlogin` then fail as `whoami` does.
+const NO_LOGIN_NAME: &str = r#"
+; ---- The user's login name --------------------------------------------------------------------------
+(deny syscall-unix (syscall-number SYS_getlogin))
+"#;
+
+/// Refuses `proc_rlimit_control`. It takes the number of any process of the same user, Seatbelt
+/// does not check it, and it can make that process's CPU monitor fatal. Programs call it only for
+/// themselves, through private interfaces (`proc_set_cpumon_params`).
+const NO_CPU_MONITOR: &str = r#"
+; ---- Another process's CPU and wake-up monitors ---------------------------------------------------
+(deny syscall-unix (syscall-number SYS_proc_rlimit_control))
+"#;
+
+/// Files refused without a line in the system log: programs that read them at start would add one
+/// each time. Without this block they are refused all the same, by the profile's first rule.
+///
+/// `.GlobalPreferences.plist` holds the time zone's city and its coordinates; CoreFoundation reads
+/// it for the language and region, which come from `LANG` without it. Codex allows it.
+const QUIET: &str = r#"
+; ---- Refused without a line in the system log -----------------------------------------------------
+(deny file-read* (with no-report)
+  (literal "/Library/Preferences/.GlobalPreferences.plist"))
+"#;
+
 /// What [`probe`] found this macOS to accept.
 static MARKS_WORK: AtomicBool = AtomicBool::new(false);
 static SESSIONS_HELD: AtomicBool = AtomicBool::new(false);
 static SYSTEM_V_CLOSED: AtomicBool = AtomicBool::new(false);
+static LOGIN_NAME_HIDDEN: AtomicBool = AtomicBool::new(false);
+static CPU_MONITOR_CLOSED: AtomicBool = AtomicBool::new(false);
+static QUIET_WORKS: AtomicBool = AtomicBool::new(false);
+
+/// The blocks of rules that [`probe`] tries, each with what says whether this macOS took it.
+fn optional_rules() -> [(&'static str, &'static AtomicBool); 4] {
+    [
+        (NO_SYSTEM_V, &SYSTEM_V_CLOSED),
+        (NO_LOGIN_NAME, &LOGIN_NAME_HIDDEN),
+        (NO_CPU_MONITOR, &CPU_MONITOR_CLOSED),
+        (QUIET, &QUIET_WORKS),
+    ]
+}
 
 // The sandbox library's query function, part of libSystem. It is not in Apple's public headers;
 // Chromium and WebKit call it the same way. `probe` checks that it answers as expected before
@@ -200,8 +259,13 @@ fn profile(spec: &Spec<'_>, mark: Option<&Mark>) -> Result<(String, Vec<OsString
     if spec.options.network {
         text.push_str(NETWORK);
     }
-    if SYSTEM_V_CLOSED.load(Ordering::Relaxed) {
-        text.push_str(NO_SYSTEM_V);
+    if spec.options.show_processes {
+        text.push_str(SHOW_PROCESSES);
+    }
+    for (rules, taken) in optional_rules() {
+        if taken.load(Ordering::Relaxed) {
+            text.push_str(rules);
+        }
     }
     match mark {
         Some(mark) => text.push_str(&mark.rule()),
@@ -226,14 +290,7 @@ pub(crate) struct Prepared {
 pub(crate) fn prepare(spec: &Spec<'_>) -> Result<(Command, Prepared), Error> {
     let mark = MARKS_WORK.load(Ordering::Relaxed).then(Mark::new);
     let (profile, definitions) = profile(spec, mark.as_ref())?;
-    // SAFETY: geteuid cannot fail.
-    let uid = unsafe { libc::geteuid() };
-    // The kernel's process limit counts every process of the user, so it cannot be the command's
-    // limit: the commands of other samples would use it up. It is set far above, as the bound on
-    // what a command can start in the half second between two counts of its own processes.
-    let backstop =
-        spec.options.limits.processes.map(|limit| user_processes(uid) + limit.saturating_mul(4).max(1024));
-    let limits = Rlimits::new(&spec.options.limits, backstop);
+    let limits = Rlimits::new(&spec.options.limits, spec.options.limits.processes.map(process_ceiling));
 
     let mut command = Command::new(SANDBOX_EXEC);
     command.arg("-p").arg(profile).args(definitions).arg("--").arg(unix::shell()).arg("-c").arg(spec.command);
@@ -273,6 +330,54 @@ extern "C" {
     fn proc_listpids(kind: u32, info: u32, buffer: *mut libc::c_void, size: libc::c_int) -> libc::c_int;
 }
 
+/// `RLIMIT_NPROC` of every command. The kernel compares it with the number of processes of the
+/// whole user, so it cannot be one command's limit (the commands of other samples would use it up);
+/// it bounds what the commands start in the half second between two counts of their processes
+/// ([`Tracker::over_limit`]).
+///
+/// It is the same for every command: the user's process count when the first command started, plus
+/// 4 times `processes` (at least 1,024), and at most seven eighths of the user's own limit, so that
+/// the user's other programs, and Stellarator's own starts of `sandbox-exec`, keep the last eighth.
+/// A count taken per command would include what the commands running at that moment have started,
+/// and the ceiling would climb with each command that starts while others run.
+fn process_ceiling(processes: u64) -> u64 {
+    static AT_FIRST: OnceLock<(u64, u64)> = OnceLock::new();
+    let (running, user_limit) = *AT_FIRST.get_or_init(|| {
+        // SAFETY: geteuid cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        (user_processes(uid), user_limit())
+    });
+    running.saturating_add(processes.saturating_mul(4).max(1024)).min(user_limit - user_limit / 8)
+}
+
+/// The most processes the user may have: this process's `RLIMIT_NPROC`, and `kern.maxprocperuid`,
+/// which the kernel holds every user but root to.
+fn user_limit() -> u64 {
+    let mut own = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: an rlimit for the kernel to fill.
+    let soft = match unsafe { libc::getrlimit(libc::RLIMIT_NPROC, &mut own) } {
+        0 if own.rlim_cur > 0 => own.rlim_cur as u64,
+        _ => u64::MAX,
+    };
+    let mut per_user: libc::c_int = 0;
+    let mut size = size_of::<libc::c_int>();
+    // SAFETY: a NUL-terminated name and a buffer of the size given.
+    let read = unsafe {
+        libc::sysctlbyname(
+            c"kern.maxprocperuid".as_ptr(),
+            (&mut per_user as *mut libc::c_int).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if read == 0 && per_user > 0 {
+        soft.min(per_user as u64)
+    } else {
+        soft
+    }
+}
+
 /// How many processes `uid` runs: what the kernel compares `RLIMIT_NPROC` with.
 fn user_processes(uid: u32) -> u64 {
     // SAFETY: a null buffer asks for a size that fits every process; then a buffer of that size,
@@ -289,7 +394,7 @@ fn user_processes(uid: u32) -> u64 {
     }
 }
 
-/// Every process on the machine.
+/// Every process on the machine, the newest first: the order in which the kernel keeps them.
 fn all_pids() -> Vec<libc::pid_t> {
     // SAFETY: a null buffer asks for the count; then a buffer of the size given.
     unsafe {
@@ -305,6 +410,59 @@ fn all_pids() -> Vec<libc::pid_t> {
     }
 }
 
+/// Scans of the process list in a row that must find none of a command's processes before they
+/// count as gone. macOS gives no signal for "the last one ended", and one scan is a snapshot: a
+/// process that started another and ended between the snapshot and its check is not seen, and
+/// neither is the one it started.
+const QUIET_SCANS: u32 = 3;
+/// The pause between two scans that found nothing.
+const QUIET_PAUSE: Duration = Duration::from_millis(2);
+
+/// Kills every process that `is_member` accepts, scan after scan, until [`QUIET_SCANS`] scans in a
+/// row find none; `false` when that did not happen within `rounds` scans. `spared` is left alone
+/// (a shell that was killed and not yet waited for).
+///
+/// A process is killed the moment it is found, newest first, and its process group with it. The
+/// group holds the command's processes only (a group belongs to one session, and the command
+/// started every session its processes are in), and one signal to it also reaches a process
+/// that the scan has not seen yet: the next one of a chain of processes that each start the next
+/// and end.
+fn kill_until_quiet(rounds: u64, spared: Option<libc::pid_t>, is_member: impl Fn(libc::pid_t) -> bool) -> bool {
+    let own = std::process::id() as libc::pid_t;
+    // SAFETY: getpgrp cannot fail.
+    let own_group = unsafe { libc::getpgrp() };
+    let mut quiet = 0;
+    for round in 0..rounds {
+        let mut found = 0;
+        for pid in all_pids() {
+            if pid <= 0 || pid == own || Some(pid) == spared || !is_member(pid) {
+                continue;
+            }
+            found += 1;
+            // SAFETY: signals to one process, found to be the command's a moment ago, and to its
+            // process group, read before the process could end.
+            unsafe {
+                let group = libc::getpgid(pid);
+                libc::kill(pid, libc::SIGKILL);
+                if group > 1 && group != own_group {
+                    libc::kill(-group, libc::SIGKILL);
+                }
+            }
+        }
+        if found == 0 {
+            quiet += 1;
+            if quiet >= QUIET_SCANS {
+                return true;
+            }
+            std::thread::sleep(QUIET_PAUSE);
+        } else {
+            quiet = 0;
+            std::thread::sleep(Duration::from_millis((1 + round).min(10)));
+        }
+    }
+    false
+}
+
 /// The processes of one command: those under its profile (by the mark), and those in the session
 /// its shell started.
 pub(crate) struct Tracker {
@@ -313,14 +471,15 @@ pub(crate) struct Tracker {
 }
 
 impl Tracker {
+    fn is_member(&self, pid: libc::pid_t) -> bool {
+        // SAFETY: getsid reads one process's session number.
+        let in_session = unsafe { libc::getsid(pid) } == self.root;
+        in_session || self.mark.as_ref().is_some_and(|m| m.is_on(pid))
+    }
+
     fn members(&self) -> Vec<libc::pid_t> {
         let own = std::process::id() as libc::pid_t;
-        all_pids()
-            .into_iter()
-            .filter(|pid| *pid > 0 && *pid != own)
-            // SAFETY: getsid reads one process's session number.
-            .filter(|pid| unsafe { libc::getsid(*pid) } == self.root || self.mark.as_ref().is_some_and(|m| m.is_on(*pid)))
-            .collect()
+        all_pids().into_iter().filter(|pid| *pid > 0 && *pid != own && self.is_member(*pid)).collect()
     }
 
     /// Nothing to answer on macOS: Seatbelt decides in the kernel.
@@ -333,30 +492,29 @@ impl Tracker {
         false
     }
 
+    /// Whether [`QUIET_SCANS`] scans in a row find none of the command's processes. Takes a few
+    /// milliseconds.
     pub(crate) fn is_empty(&self) -> bool {
-        self.members().is_empty()
+        for scan in 0..QUIET_SCANS {
+            if !self.members().is_empty() {
+                return false;
+            }
+            if scan + 1 < QUIET_SCANS {
+                std::thread::sleep(QUIET_PAUSE);
+            }
+        }
+        true
     }
 
-    /// Kills every process of the command. Returns whether none is left.
+    /// Kills every process of the command. Returns whether none is left: [`QUIET_SCANS`] scans in a
+    /// row found none within about two seconds.
     pub(crate) fn kill(&self, root_running: bool) -> bool {
         if root_running {
             // SAFETY: the group is the shell's (it called setsid), and the shell is unreaped.
             unsafe { libc::kill(-self.root, libc::SIGKILL) };
         }
-        for round in 0..200u64 {
-            let members = self.members();
-            // The shell itself stays a member until it is waited for.
-            let others: Vec<_> = members.into_iter().filter(|pid| !(root_running && *pid == self.root)).collect();
-            if others.is_empty() {
-                return true;
-            }
-            for pid in others {
-                // SAFETY: a signal to one process, found to be the command's a moment ago.
-                unsafe { libc::kill(pid, libc::SIGKILL) };
-            }
-            std::thread::sleep(Duration::from_millis((1 + round).min(10)));
-        }
-        false
+        // The shell itself stays a member until it is waited for.
+        kill_until_quiet(200, root_running.then_some(self.root), |pid| self.is_member(pid))
     }
 
     /// Bytes on the file system `device` that the command's processes hold in files they deleted
@@ -444,31 +602,15 @@ fn vnode_descriptors(pid: libc::pid_t) -> Vec<libc::c_int> {
     }
 }
 
-/// Kills what the commands of a sample's folder left running when the Stellarator that ran them
-/// died, before the folder is deleted or used again: every process whose profile carries the
-/// folder's mark ([`Mark::for_folder`]). Where the sandbox library does not answer as expected
+/// Kills what the commands of a sample's folder left running, before the folder is deleted or
+/// used again: every process whose profile carries the folder's mark ([`Mark::for_folder`]). Such
+/// a process would reach a new folder at the same path, since the profile names the folder by its
+/// path. Returns whether [`QUIET_SCANS`] scans in a row then found none; when not, the slot must not
+/// be given to another sample yet. Where the sandbox library does not answer as expected
 /// (`support()` reports `process_tree_killed: false`), none is found.
-pub(crate) fn kill_leftovers(folder: &Path, _record: &Path) {
+pub(crate) fn kill_leftovers(folder: &Path, _record: &Path) -> bool {
     let mark = Mark::for_folder(folder);
-    let own = std::process::id() as libc::pid_t;
-    let (mut quiet, mut killed) = (0, false);
-    for _ in 0..200 {
-        let found: Vec<_> = all_pids().into_iter().filter(|pid| *pid > 0 && *pid != own && mark.is_on(*pid)).collect();
-        for pid in &found {
-            // SAFETY: a signal to one process, found under the folder's profile a moment ago.
-            unsafe { libc::kill(*pid, libc::SIGKILL) };
-        }
-        // After a kill, one more empty pass: a process may have started another as it died.
-        if found.is_empty() {
-            quiet += 1;
-            if !killed || quiet >= 2 {
-                return;
-            }
-        } else {
-            (quiet, killed) = (0, true);
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    kill_until_quiet(200, None, |pid| mark.is_on(pid))
 }
 
 fn sandbox_exec(extra: &str, program: &[&str]) -> Command {
@@ -529,25 +671,36 @@ pub(crate) fn probe() -> Support {
     }
     let marks = marks_work();
     let sessions_held = !marks && accepts(NO_NEW_SESSION).is_ok();
-    let system_v_closed = accepts(NO_SYSTEM_V).is_ok();
+    // One start of sandbox-exec when this macOS takes every block, one per block when it does not.
+    let all: String = optional_rules().iter().map(|(rules, _)| *rules).collect();
+    let all_taken = accepts(&all).is_ok();
+    for (rules, taken) in optional_rules() {
+        taken.store(all_taken || accepts(rules).is_ok(), Ordering::Relaxed);
+    }
     MARKS_WORK.store(marks, Ordering::Relaxed);
     SESSIONS_HELD.store(sessions_held, Ordering::Relaxed);
-    SYSTEM_V_CLOSED.store(system_v_closed, Ordering::Relaxed);
+    let system_v_closed = SYSTEM_V_CLOSED.load(Ordering::Relaxed);
 
     let mut notes = vec![
         "Apple marks sandbox-exec deprecated; a macOS release without it would leave Stellarator without a sandbox.".to_string(),
         "Memory and the number of processes are checked twice a second, not held by the kernel: a command can pass either limit for up to half a second.".to_string(),
-        "Unix sockets are not available to commands, and with the network off no sockets at all.".to_string(),
+        "Unix sockets are not available to commands, except, with the network on, the system resolver's (mDNSResponder), which also browses and registers Bonjour services; with the network off there are no sockets at all.".to_string(),
     ];
     if !marks {
         notes.push(if sessions_held {
-            "The processes of a command cannot be told by their sandbox on this macOS, so setsid is refused instead; a process started in a new session by posix_spawn is not killed with its command.".to_string()
+            "The processes of a command cannot be told by their sandbox on this macOS, so setsid is refused instead; a process started in a new session by posix_spawn is not killed with its command, and keeps access to its folder's path, which a later sample of the same slot gets.".to_string()
         } else {
-            "The processes of a command cannot be told by their sandbox on this macOS: a process that starts its own session is not killed with its command.".to_string()
+            "The processes of a command cannot be told by their sandbox on this macOS: a process that starts its own session is not killed with its command, and keeps access to its folder's path, which a later sample of the same slot gets.".to_string()
         });
     }
     if !system_v_closed {
         notes.push("System V shared memory is not closed on this macOS: a command can attach a segment of another program of the user.".to_string());
+    }
+    if !LOGIN_NAME_HIDDEN.load(Ordering::Relaxed) {
+        notes.push("getlogin is not refused on this macOS: a command can read the user's login name (logname), so output that is exported should have it replaced.".to_string());
+    }
+    if !CPU_MONITOR_CLOSED.load(Ordering::Relaxed) {
+        notes.push("proc_rlimit_control is not refused on this macOS: a command can make the CPU monitor of another process of the user fatal.".to_string());
     }
     Support {
         available: true,

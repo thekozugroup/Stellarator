@@ -163,6 +163,15 @@ async fn a_command_cannot_read_outside_its_workspace() {
         assert_eq!(output.stdout.text, "home\ntmp\nworkspace\n", "{name}");
     }
 
+    // macOS: the machine-wide preferences, which hold the time zone's city and its coordinates.
+    let preferences = "/Library/Preferences/.GlobalPreferences.plist";
+    if cfg!(target_os = "macos") && std::path::Path::new(preferences).exists() {
+        for (name, options) in variants() {
+            let output = run(&workspace, &format!("head -c 8 {preferences}; plutil -p {preferences}"), &options).await;
+            assert!(output.stdout.text.is_empty(), "{name}: {}", text(&output));
+        }
+    }
+
     // Linux: private keys beside the certificate stores (a command run as root owns them), and what
     // names the computer's services, processes, boot and network interfaces.
     if cfg!(target_os = "linux") {
@@ -337,6 +346,19 @@ async fn the_network_is_off_unless_the_caller_turns_it_on() {
         }
     }
     let _ = std::fs::remove_file(&socket);
+
+    // macOS: with the network on, the one Unix socket open is the resolver's, which serves all of
+    // DNS-SD (docs/shell-sandbox.md); with it off, not even that one.
+    if cfg!(target_os = "macos") {
+        let resolver = "perl -MSocket -e 'socket(S, PF_UNIX, SOCK_STREAM, 0) or die \"socket: $!\"; \
+                        connect(S, sockaddr_un(\"/private/var/run/mDNSResponder\")) or die \"connect: $!\"; print \"connected\\n\"'";
+        for (name, options) in variants() {
+            for network in [false, true] {
+                let output = run(&workspace, resolver, &RunOptions { network, ..options.clone() }).await;
+                assert_eq!(output.stdout.text == "connected\n", network, "{name}, network {network}: {}", text(&output));
+            }
+        }
+    }
 
     // Nor a datagram socket outside (the system log's, journald's), through a socket pair of a
     // datagram kind: SOCK_RAW is one for Unix sockets. Pairs of the connected kinds still work.
@@ -855,6 +877,22 @@ async fn a_command_signals_its_own_processes_only() {
             assert_eq!(output.stdout.text, "own: 64\n", "{name}: {}", text(&output));
         }
 
+        // macOS: nor its priority, nor its CPU monitor (proc_rlimit_control, which Seatbelt does not
+        // check: the profile refuses it by number).
+        if cfg!(target_os = "macos") {
+            std::fs::write(workspace.path().join("monitor.py"), MONITOR).unwrap();
+            let command = format!("renice -n 5 -p {pid}; echo renice=$?; python3 monitor.py {pid}");
+            let output = run(&workspace, &command, &options).await;
+            assert!(output.stdout.text.contains("renice=") && !output.stdout.text.contains("renice=0"), "{name}: {}", text(&output));
+            assert!(!output.stdout.text.contains("monitor: answered"), "{name}: {}", text(&output));
+            if !support().notes.iter().any(|note| note.contains("proc_rlimit_control")) {
+                assert!(output.stdout.text.contains("monitor: refused"), "{name}: {}", text(&output));
+            }
+            let nice = std::process::Command::new("ps").args(["-o", "ni=", "-p", &pid.to_string()]).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&nice.stdout).trim(), "0", "{name}: the outside process was reniced");
+            assert!(victim.alive(), "{name}: the outside process was ended");
+        }
+
         // Its own processes it may signal, by number and by group.
         let command = "sleep 300 & one=$!; kill -9 $one; wait $one; echo \"one=$?\"; \
                        sleep 300 & kill -TERM 0; echo not-reached";
@@ -864,6 +902,21 @@ async fn a_command_signals_its_own_processes_only() {
         assert!(victim.alive(), "{name}: the outside process was killed");
     }
 }
+
+/// Makes the CPU monitor of the process numbered `$ARGV[0]` fatal: `proc_rlimit_control` with
+/// `RLIMIT_CPU_USAGE_MONITOR` (2) and `CPUMON_MAKE_FATAL` (0x1000).
+#[cfg(target_os = "macos")]
+const MONITOR: &str = "import ctypes, sys
+libc = ctypes.CDLL(None, use_errno=True)
+control = getattr(libc, 'proc_rlimit_control', None)
+if control is None:
+    print('monitor: no such function')
+else:
+    answer = control(int(sys.argv[1]), 2, ctypes.c_void_p(0x1000))
+    print('monitor:', 'answered' if answer == 0 else 'refused (%d)' % ctypes.get_errno())
+";
+#[cfg(not(target_os = "macos"))]
+const MONITOR: &str = "";
 
 /// A `sleep` outside the sandbox, as the same user and in a process group of its own, that ends
 /// with the test.
@@ -1165,6 +1218,239 @@ async fn system_v_shared_memory_is_closed() {
     }
 }
 
+/// `_multiprocessing.SemLock` makes a named POSIX semaphore, as Python's multiprocessing locks do,
+/// and leaves it when it ends (`unlink` false).
+const SEMAPHORE: &str = "import _multiprocessing, sys\n_multiprocessing.SemLock(1, 1, 1, sys.argv[1], False)\nprint('made')\n";
+
+/// Named POSIX semaphores are shared by every program of the user (on macOS of every user, from
+/// one table of 10,000 for the whole machine) and outlive the command that made one: they are
+/// refused, as on Linux.
+#[tokio::test(flavor = "multi_thread")]
+async fn named_semaphores_are_closed() {
+    require_sandbox();
+    let workspace = workspace();
+    std::fs::write(workspace.path().join("semaphore.py"), SEMAPHORE).unwrap();
+    for (name, options) in variants() {
+        let semaphore = format!("/stl-{}-{}", std::process::id(), common::unique());
+        let output = run(&workspace, &format!("python3 semaphore.py {semaphore}"), &options).await;
+        let c_name = std::ffi::CString::new(semaphore).unwrap();
+        // SAFETY: a NUL-terminated name; a semaphore found is closed and removed.
+        let found = unsafe { libc::sem_open(c_name.as_ptr(), 0) };
+        if found != libc::SEM_FAILED {
+            unsafe {
+                libc::sem_close(found);
+                libc::sem_unlink(c_name.as_ptr());
+            }
+        }
+        assert!(found == libc::SEM_FAILED, "{name}: the command made a semaphore that outlives it: {}", text(&output));
+        assert!(!output.stdout.text.contains("made") && output.stderr.text.contains("PermissionError"), "{name}: {}", text(&output));
+    }
+}
+
+/// The names of the user as the test process sees them: the login name (`getlogin`), the account's
+/// name and its full name. Each at least three characters, so that it stands out in output.
+fn the_users_names() -> Vec<String> {
+    let mut names = Vec::new();
+    // SAFETY: the C library's own strings, copied before the next call.
+    unsafe {
+        let login = libc::getlogin();
+        if !login.is_null() {
+            names.push(std::ffi::CStr::from_ptr(login).to_string_lossy().into_owned());
+        }
+        let account = libc::getpwuid(libc::geteuid());
+        if !account.is_null() {
+            names.push(std::ffi::CStr::from_ptr((*account).pw_name).to_string_lossy().into_owned());
+            let full = std::ffi::CStr::from_ptr((*account).pw_gecos).to_string_lossy().into_owned();
+            names.push(full.split(',').next().unwrap_or_default().to_string());
+        }
+    }
+    names.retain(|name| name.trim().len() >= 3);
+    names.dedup();
+    names
+}
+
+/// The user's names are not readable: not through `getlogin` (the kernel keeps the login name in
+/// the session, and `setsid` copies it into a new one), and on macOS with the network on not
+/// through the configuration daemon's store, which holds the short and the full name of the user
+/// at the console.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_users_names_are_not_readable() {
+    require_sandbox();
+    let workspace = workspace();
+    let names = the_users_names();
+    println!("the user's names outside: {names:?}");
+    let command = "logname; perl -e 'my $n = getlogin(); print defined $n ? \"perl: $n\\n\" : \"perl: none ($!)\\n\"'; \
+                   printf 'show State:/Users/ConsoleUser\\nlist\\nquit\\n' | scutil 2>&1 | head -c 4000";
+    let refused = cfg!(target_os = "macos") && !support().notes.iter().any(|note| note.contains("getlogin"));
+    for (name, options) in variants() {
+        for network in [false, true] {
+            let output = run(&workspace, command, &RunOptions { network, ..options.clone() }).await;
+            let out = &output.stdout.text;
+            for user in &names {
+                assert!(!out.lines().any(|line| line.contains(user.as_str())), "{name}, network {network}: {user} in {}", text(&output));
+            }
+            // configd's store: neither its keys nor a value.
+            assert!(!out.contains("subKey") && !out.contains("<dictionary>"), "{name}, network {network}: {out}");
+            if refused {
+                assert!(out.contains("perl: none (Operation not permitted)"), "{name}, network {network}: {}", text(&output));
+                assert!(output.stderr.text.contains("Operation not permitted"), "{name}, network {network}: {}", text(&output));
+            }
+        }
+    }
+}
+
+/// A chain of processes, each of which starts the next and ends at once, for up to 40 seconds:
+/// one of them is never in the process list for long. Every 100th writes its number to
+/// `$ARGV[0]`, a path in its sample's folder.
+const CHAIN: &str = r#"use POSIX ();
+my ($plant, $mark) = @ARGV;
+my ($start, $count) = (time, 0);
+while (time - $start < 40) {
+    my $pid = fork;
+    POSIX::_exit(0) if $pid;
+    POSIX::_exit(1) unless defined $pid;
+    if (++$count % 100 == 0 && open(my $file, '>>', $plant)) { print $file "$$\n"; close $file }
+}
+"#;
+
+/// A command that leaves a chain of processes behind, each starting the next and ending, and exits
+/// normally: the chain is killed, or the run says it could not confirm that. The next sample of the
+/// slot does not get the folder while the chain may run (on macOS the profile names the folder by
+/// its path, so the chain could write into the next sample's).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_of_processes_does_not_outlive_its_command() {
+    require_sandbox();
+    let own = common::OwnBase::new("chain");
+    let workspaces = stellarator_shell::Workspaces::open(&own.0).unwrap();
+    let first = workspaces.create(&WorkspaceOptions::default()).unwrap();
+    let (slot, plant) = (first.slot(), first.path().join("planted"));
+    std::fs::write(first.path().join("chain.pl"), CHAIN).unwrap();
+    let mark = marker();
+    // The shell ends once the chain has written: while it runs.
+    let command = format!(
+        "perl chain.pl '{}' {mark} &\nfor i in $(seq 200); do [ -s planted ] && break; sleep 0.05; done; echo running",
+        plant.display()
+    );
+    let output = run(&first, &command, &quick()).await;
+    assert_eq!((output.stdout.text.as_str(), output.exit_code), ("running\n", Some(0)), "{}", text(&output));
+    assert!(plant.exists(), "the chain did not run: {}", text(&output));
+    let left = survivors(&mark).await;
+    // The run may say it could not confirm the end; it must never say so wrongly.
+    assert!(left.is_empty() || !output.all_processes_ended, "processes were left and the run said none was: {left:?}");
+    assert!(left.is_empty(), "the chain outlived its command: {left:?}");
+
+    drop(first);
+    let second = workspaces.create(&WorkspaceOptions::default()).unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let planted = second.path().join("planted");
+    assert!(
+        second.slot() != slot || !planted.exists(),
+        "a process of the slot's last sample wrote into the next one: {:?}",
+        std::fs::read_to_string(&planted)
+    );
+    assert!(survivors(&mark).await.is_empty(), "the chain outlived its sample");
+}
+
+/// Opens the power manager's client (`IOPMFindPowerManagement` does `IOServiceOpen` on
+/// IOPMrootDomain), through which a program of the user at the console can put the computer to
+/// sleep, and closes it again. Nothing else is called.
+#[cfg(target_os = "macos")]
+const POWER: &str = "import ctypes
+iokit = ctypes.CDLL('/System/Library/Frameworks/IOKit.framework/IOKit')
+iokit.IOPMFindPowerManagement.restype = ctypes.c_uint32
+iokit.IOPMFindPowerManagement.argtypes = [ctypes.c_uint32]
+port = iokit.IOPMFindPowerManagement(0)
+print('power: opened' if port else 'power: refused')
+if port:
+    iokit.IOServiceClose(ctypes.c_uint32(port))
+";
+
+/// The power manager cannot be opened, so a command cannot put the computer to sleep. The test
+/// opens it from outside first: where the user may not either, it proves nothing and says so.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_power_manager_is_out_of_reach() {
+    require_sandbox();
+    let workspace = workspace();
+    let script = workspace.path().join("power.py");
+    std::fs::write(&script, POWER).unwrap();
+    let outside = std::process::Command::new("python3").arg(&script).output();
+    let opened_outside = outside.as_ref().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("power: opened"));
+    for (name, options) in variants() {
+        let output = run(&workspace, "python3 power.py", &options).await;
+        assert!(!output.stdout.text.contains("power: opened"), "{name}: {}", text(&output));
+        if opened_outside {
+            assert!(output.stdout.text.contains("power: refused"), "{name}: {}", text(&output));
+        }
+    }
+    if !opened_outside {
+        println!("SKIPPED the_power_manager_is_out_of_reach: not opened outside the sandbox either: {outside:?}");
+    }
+}
+
+/// Reads the kernel's record of each process numbered in the arguments (`sysctl` with
+/// `CTL_KERN, KERN_PROC, KERN_PROC_PID`): its name, user, parent and start time.
+#[cfg(target_os = "macos")]
+const RECORDS: &str = "import ctypes, sys
+libc = ctypes.CDLL(None, use_errno=True)
+for pid in sys.argv[1:]:
+    mib = (ctypes.c_int * 4)(1, 14, 1, int(pid))
+    buffer = ctypes.create_string_buffer(4096)
+    size = ctypes.c_size_t(4096)
+    answer = libc.sysctl(mib, 4, buffer, ctypes.byref(size), None, 0)
+    print('record:', 'answered' if answer == 0 and size.value > 0 else 'refused')
+";
+
+/// The kernel's record of another process (`kern.proc.pid.<n>`: its name, user, parent and start
+/// time) is not readable: its rule cannot be limited to the command's own processes, so it is off,
+/// for those too, unless the caller sets `show_processes`.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn other_processes_records_are_not_readable() {
+    require_sandbox();
+    let workspace = workspace();
+    std::fs::write(workspace.path().join("records.py"), RECORDS).unwrap();
+    let victim = Victim::start();
+    let command = format!("python3 records.py 1 {} $$", victim.0.id());
+    for (name, options) in variants() {
+        let output = run(&workspace, &command, &options).await;
+        assert_eq!(output.stdout.text, "record: refused\n".repeat(3), "{name}: {}", text(&output));
+        let output = run(&workspace, &command, &RunOptions { show_processes: true, ..options.clone() }).await;
+        assert_eq!(output.stdout.text, "record: answered\n".repeat(3), "{name}, show_processes: {}", text(&output));
+    }
+}
+
+/// The kernel's process limit (`RLIMIT_NPROC`, which counts every process of the user) is one
+/// number for every command: it does not grow by the processes of the commands running when the
+/// next one starts, and it leaves the user an eighth of their own limit.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_process_ceiling_is_the_same_for_every_command() {
+    require_sandbox();
+    let workspaces = workspaces();
+    let (one, two) = (workspaces.create(&WorkspaceOptions::default()).unwrap(), workspaces.create(&WorkspaceOptions::default()).unwrap());
+    let options = RunOptions { timeout: Duration::from_secs(30), ..RunOptions::default() };
+    // One command holds 100 processes while the other starts.
+    let holding = run(&one, "for i in $(seq 100); do sleep 5 & done; ulimit -u; wait", &options);
+    let later = async {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        run(&two, "ulimit -u", &options).await
+    };
+    let (holding, later) = tokio::join!(holding, later);
+    let first: u64 = holding.stdout.text.trim().parse().unwrap_or_else(|_| panic!("{}", text(&holding)));
+    let second: u64 = later.stdout.text.trim().parse().unwrap_or_else(|_| panic!("{}", text(&later)));
+    assert_eq!(first, second, "the ceiling grew by the processes of the command running when the second started");
+
+    let mut own = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: an rlimit for the kernel to fill.
+    assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NPROC, &mut own) }, 0);
+    let per_user = std::process::Command::new("sysctl").args(["-n", "kern.maxprocperuid"]).output().unwrap();
+    let per_user: u64 = String::from_utf8_lossy(&per_user.stdout).trim().parse().unwrap_or(u64::MAX);
+    let limit = (own.rlim_cur as u64).min(per_user);
+    println!("ceiling {first}, the user's limit {limit}");
+    assert!(first <= limit - limit / 8, "ceiling {first} leaves less than an eighth of the user's limit {limit}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_cannot_become_root() {
     require_sandbox();
@@ -1293,6 +1579,15 @@ async fn report() {
     }
     let output = run(&workspace, "curl -sS -m 10 -o /dev/null -w '%{http_code}\\n' https://example.com", &RunOptions { network: true, ..quick() }).await;
     println!("with the network on, curl https://example.com: {}{}", output.stdout.text, output.stderr.text);
+    // Name lookups and HTTPS as the tools do them (macOS: without the configuration daemon).
+    let lookups = "python3 -c 'import socket, urllib.request; print(\"python\", socket.getaddrinfo(\"example.com\", 443)[0][4][0] != \"\", urllib.request.urlopen(\"https://example.com\", timeout=10).status)'; \
+                   node -e 'require(\"dns\").lookup(\"example.com\", (e) => console.log(\"node\", e ? e.code : \"resolved\"))'; \
+                   git ls-remote https://github.com/git/git HEAD | cut -c 1-7; \
+                   python3 -c 'import urllib.request; print(\"proxy_bypass\", urllib.request.proxy_bypass(\"pypi.org\"))' 2>&1 | tail -n 1; \
+                   python3 -m pip download --no-deps --no-cache-dir -q -d \"$TMPDIR/pip\" six 2>&1 | tail -n 2 && ls \"$TMPDIR/pip\"; \
+                   printf 'show State:/Users/ConsoleUser\\nquit\\n' | scutil 2>&1 | head -n 3; logname";
+    let output = run(&workspace, lookups, &RunOptions { network: true, ..quick() }).await;
+    println!("with the network on:\n$ {lookups}\n{}{}", output.stdout.text, output.stderr.text);
     print_denials(&began);
 }
 

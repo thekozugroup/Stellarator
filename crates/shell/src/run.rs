@@ -484,9 +484,10 @@ mod imp {
         // Nothing of the command outlives it: what it left in the background goes now.
         let root_running = status.is_none();
         running.root_running = root_running;
-        let all_processes_ended = if !root_running && tracker.is_empty() {
-            true
-        } else {
+        // Also after a normal exit: on Linux the kill returns at once when the kernel reports the
+        // last process gone; on macOS, which has no such report, after several scans that found
+        // none (one scan can miss a process that started another and ended).
+        let all_processes_ended = {
             let tracker = tracker.clone();
             tokio::task::spawn_blocking(move || tracker.kill(root_running)).await.unwrap_or(false)
         };

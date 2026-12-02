@@ -6,8 +6,9 @@
 ; codex-rs/sandboxing/src/seatbelt_base_policy.sbpl and
 ; codex-rs/sandboxing/src/seatbelt_read_only_platform_defaults.sbpl. Modified: one profile; no
 ; terminal devices; no lookup of user accounts or of the per-user temporary folder; /private/etc,
-; /Library and /private/var/db narrowed to lists; Homebrew, the developer tools and the sample's
-; folder added. See crates/shell/NOTICE.md.
+; /Library and /private/var/db narrowed to lists; no POSIX semaphores, no power management client,
+; no other process's record by sysctl, no machine-wide preferences file; Homebrew, the developer
+; tools and the sample's folder added. See crates/shell/NOTICE.md.
 ;
 ; A later rule wins over an earlier one for the same operation. (param "FOLDER") is the sample's
 ; folder, the one place a command may write.
@@ -20,7 +21,10 @@
 ; Programs a command starts run under this same profile.
 (allow process-exec)
 (allow process-fork)
-; A command signals and inspects its own processes only.
+; A command signals and inspects its own processes only. The kernel's record of a process by
+; sysctl (kern.proc.pid.<n>) is not here: its rule can name the process only by number, so it would
+; give every process's name, user and start time. src/macos/mod.rs adds it when the caller sets
+; show_processes.
 (allow signal (target same-sandbox))
 (allow process-info* (target same-sandbox))
 
@@ -84,8 +88,6 @@
   (sysctl-name "kern.ostype")
   (sysctl-name "kern.osvariant_status")
   (sysctl-name "kern.osversion")
-  (sysctl-name-prefix "kern.proc.pgrp.")
-  (sysctl-name-prefix "kern.proc.pid.")
   (sysctl-name "kern.secure_kernel")
   ; Python's ProcessPoolExecutor asks for this through sysconf(_SC_SEM_NSEMS_MAX).
   (sysctl-name "kern.sysv.semmns")
@@ -100,12 +102,15 @@
 ; Java reads the processor type through a call that counts as a write.
 (allow sysctl-write (sysctl-name "kern.grade_cputype"))
 
-(allow iokit-open (iokit-registry-entry-class "RootDomainUserClient"))
+; No IOKit client. Codex allows the power manager's (RootDomainUserClient), through which a
+; program of the user at the console can put the computer to sleep.
 
 ; ---- Between a command's own processes ----------------------------------------------------------
 
-; POSIX semaphores: Python's multiprocessing locks.
-(allow ipc-posix-sem)
+; No POSIX semaphores, which Codex allows. Their names are shared by every program of every
+; user, they outlive the command until the user logs out, and the machine has 10,000 of them:
+; a command could take them all, or reach another sample through a name. Python's multiprocessing
+; locks fail with PermissionError, as on Linux.
 ; OpenMP runtimes (PyTorch, libomp) register themselves under this name.
 (allow ipc-posix-shm-read-data ipc-posix-shm-write-create ipc-posix-shm-write-unlink
   (ipc-posix-name-regex #"^/__KMP_REGISTERED_LIB_[0-9]+$"))
@@ -196,8 +201,9 @@
   (literal "/opt/homebrew/etc/gitattributes"))
 
 ; /private/etc is a list, not the folder. passwd and group hold system accounts only on macOS.
+; Of /Library/Preferences only Xcode's license file: .GlobalPreferences.plist, which Codex allows,
+; holds the time zone's city and its coordinates.
 (allow file-read* file-test-existence
-  (literal "/Library/Preferences/.GlobalPreferences.plist")
   ; Whether Xcode's license was accepted: without it every developer tool stops to say it was not.
   (literal "/Library/Preferences/com.apple.dt.Xcode.plist")
   (literal "/private/etc/ssh/ssh_config")

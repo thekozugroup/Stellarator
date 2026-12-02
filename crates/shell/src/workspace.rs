@@ -166,11 +166,15 @@ impl Workspaces {
     }
 
     /// Makes a free slot empty: kills the processes a command of it left (a Stellarator that died
-    /// could not), then deletes its folder. The slot's lock must be held.
+    /// could not), then deletes its folder. The slot's lock must be held. Fails while a process
+    /// that would reach a new folder at the slot's path may still run (macOS, where the sandbox
+    /// names the folder by its path): the slot is then not used until a later try finds none.
     fn clear(&self, slot: u32, root: &Path) -> std::io::Result<()> {
         let record = self.record(slot);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        crate::platform::kill_leftovers(root, &record);
+        if !crate::platform::kill_leftovers(root, &record) {
+            return Err(std::io::Error::other("a process of an earlier command of the slot could not be killed"));
+        }
         remove_tree(root)?;
         match fs::remove_file(&record) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
@@ -359,8 +363,9 @@ impl Workspace {
         let Some(lock) = self.lock.take() else { return Ok(()) };
         self.handle = None;
         // A process the end of a command could not kill (`Output::all_processes_ended`) goes now.
+        // One that outlives this keeps the slot from being used again (`Workspaces::clear`).
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        crate::platform::kill_leftovers(&self.root, &self.record);
+        let _ = crate::platform::kill_leftovers(&self.root, &self.record);
         let removed = remove_tree(&self.root).context(|| format!("Deleting the workspace {}", self.root.display()));
         let _ = fs::remove_file(&self.record);
         // Released after the delete: a slot is never handed out while its old folder is going.
