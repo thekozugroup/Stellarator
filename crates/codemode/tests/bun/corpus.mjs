@@ -368,6 +368,16 @@ echo b`.text(),
     }
   },
   "interp/date": async ($, v) => await $`printf '%s|' ${new Date(0)}`.text(),
+  // A value right after `$` or `~`, or inside braces, stays itself: no parameter, home folder,
+  // brace alternative or sequence comes of it.
+  "interp/after-a-dollar": async ($, v) => [await $`printf '%s|' $${"HOME"} "$${"HOME"}"`.text(), await $`echo Total: $${42}`.text()],
+  "interp/after-a-tilde": async ($, v) => await $`printf '%s|' ~${"root"}`.text(),
+  "interp/inside-braces": async ($, v) => [await $`printf '%s|' {a,${"b,c"}}`.text(), await $`printf '<%s>' {${"1..3"}}`.text()],
+  "interp/dots-and-commas": async ($, v) => await $`printf '%s|' ${"../x"} ${"a..b"} ${"a,b"}`.text(),
+  // A value in a comment stays in the comment, line breaks and all.
+  "interp/in-a-comment": async ($, v) => await $`printf '%s|' a # ${"x\nprintf '%s|' INJECTED"}`.text(),
+  // Half of a character (a lone surrogate) cannot be written to the shell.
+  "interp/lone-surrogate": async ($, v) => await $`printf '%s|' ${"a\uD83D"}`.text(),
 
   // ---------------------------------------------------------------- cwd and env
   "cwd/relative": async ($, v) => {
@@ -396,6 +406,18 @@ echo b`.text(),
     return [inside, outside];
   },
   "cwd/missing": async ($, v) => await $`echo unreachable`.cwd("no-such-folder").text(),
+  // Nothing of a command runs when its folder is missing, whatever follows a `;`.
+  "cwd/missing-then-more": async ($, v) => {
+    await $`touch keep.txt`.quiet();
+    try {
+      await $`echo start; rm -f keep.txt; echo after`.cwd("no-such-folder").quiet();
+    } catch (e) {
+      // Bun and bash fail differently (known-differences.json): what counts is that keep.txt stays.
+    }
+    return await $`ls`.text();
+  },
+  "cwd/named-like-an-option": async ($, v) => await $`pwd`.cwd("-P").text(),
+  "cwd/empty-command": async ($, v) => await $``.cwd(".").text(),
   "env/variable": async ($, v) => await $`/bin/sh -c 'printf %s "$FOO"'`.env({ FOO: "bar baz" }).text(),
   "env/number-and-undefined": async ($, v) => await $`/bin/sh -c 'printf "[%s][%s]" "$A" "$B"'`.env({ A: 5, B: undefined }).text(),
   "env/last-wins": async ($, v) => await $`/bin/sh -c 'printf "[%s][%s]" "$A" "$B"'`.env({ A: "1" }).env({ B: "2" }).text(),
@@ -407,6 +429,8 @@ echo b`.text(),
     return set;
   },
   "env/replaces-the-environment": async ($, v) => await $`/bin/sh -c 'test -n "$TERM" && printf set || printf unset'`.env({ FOO: "x" }).text(),
+  // Half of a character (a lone surrogate) in a value becomes U+FFFD.
+  "env/lone-surrogate": async ($, v) => await $`/bin/sh -c 'printf "[%s]" "$X"'`.env({ X: "a\uD83D" }).text(),
 
   // ---------------------------------------------------------------- $.escape
   "escape/documented": async ($, v) => $.escape('$(foo) `bar` "baz"'),

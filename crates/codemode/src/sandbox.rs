@@ -23,12 +23,13 @@ use futures::stream::{FuturesUnordered, StreamExt};
 use rquickjs::loader::{ImportAttributes, Loader, Resolver};
 use rquickjs::module::Declared;
 use rquickjs::promise::PromiseState;
-use rquickjs::{Context, Ctx, Function, Module, Object, Promise, Runtime, Value as JsValue};
+use rquickjs::{Context, Ctx, Function, Module, Object, Promise, Value as JsValue};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use stellarator_api::{CodeExecution, CodeFormat, CodeStatus, InnerCallKind, InnerToolCall, LiveCode};
 
 use crate::mcp::unwrap_mcp_result;
+use crate::memory::{self, Memory};
 use crate::util::{self, describe};
 
 /// The prelude: one function of `host`, made of the package's runtime code (for the value codec,
@@ -60,6 +61,8 @@ pub const LATE_CALL_MESSAGE: &str =
     "The code execution finished before this tool call settled. Await every tool call before returning.";
 /// Code that does not yield is interrupted this long after the timeout.
 const GRACE: Duration = Duration::from_millis(250);
+/// The error of an execution over its time (the executor's `Promise.race`, and ours).
+const TIMED_OUT: &str = "Execution timed out";
 /// The thread's stack and QuickJS's share of it.
 const THREAD_STACK: usize = 8 * 1024 * 1024;
 const JS_STACK: usize = 1024 * 1024;
@@ -258,7 +261,9 @@ pub async fn execute(
                 }
                 let i = calls.len();
                 let method = format!("{namespace}.{name}");
-                let first: Value = serde_json::from_str(&args).unwrap_or(Value::Null);
+                // Half of a character (a lone surrogate) in a text of the arguments reads as U+FFFD.
+                let parsed = serde_json::from_str::<Value>(&util::well_formed_json(&args));
+                let first = parsed.as_ref().ok().cloned().unwrap_or_else(|| Value::String(args.clone()));
                 let (server, tool) = host.route(&namespace, &name).unwrap_or_default();
                 calls.push((
                     InnerToolCall { kind: InnerCallKind::Mcp, method: method.clone(), server, tool, arguments: first.clone(), result: String::new(), is_error: false, truncated: false, latency_ms: 0, shell: None },
@@ -266,11 +271,14 @@ pub async fn execute(
                     false,
                 ));
                 live.calls += 1;
-                // Answered at once: too many calls, an unknown method, arguments that are not an object.
+                // Answered at once: too many calls, an unknown method, arguments that cannot be
+                // read or are not an object.
                 let early: Option<String> = if i >= MAX_CALLS {
                     Some(format!("Too many tool calls in one execution (the limit is {MAX_CALLS})."))
                 } else if host.route(&namespace, &name).is_none() {
                     Some(not_found(&namespace, &name))
+                } else if let Err(e) = &parsed {
+                    Some(format!("The arguments of {method} could not be read: {e}."))
                 } else {
                     match first {
                         Value::Null | Value::Object(_) => None,
@@ -339,7 +347,7 @@ pub async fn execute(
         if runtime && namespace == "codemode" {
             continue;
         }
-        let first: Value = serde_json::from_str(&args).unwrap_or(Value::Null);
+        let first = serde_json::from_str::<Value>(&util::well_formed_json(&args)).unwrap_or(Value::String(args));
         let (server, tool) = host.route(&namespace, &name).unwrap_or_default();
         calls.push((
             InnerToolCall { kind: InnerCallKind::Mcp, method: format!("{namespace}.{name}"), server, tool, arguments: first, result: String::new(), is_error: false, truncated: false, latency_ms: 0, shell: None },
@@ -489,8 +497,7 @@ fn run_thread(
         "normalized": normalized, "timeoutMs": timeout_ms, "providers": providers, "connectors": connectors, "runtime": runtime_format,
     }))?;
 
-    let rt = Runtime::new().map_err(|e| format!("Couldn't start the code sandbox: {e}."))?;
-    rt.set_memory_limit(limits.memory_bytes);
+    let (rt, memory) = memory::runtime(limits.memory_bytes).map_err(|e| format!("Couldn't start the code sandbox: {e}."))?;
     rt.set_max_stack_size(JS_STACK);
     rt.set_loader(Modules, Modules);
     let started = Instant::now();
@@ -512,11 +519,11 @@ fn run_thread(
         })));
     }
     let ctx = Context::full(&rt).map_err(|e| format!("Couldn't start the code sandbox: {e}."))?;
-    let (ended, record) = match built {
+    let (ended, record, out_of_memory) = match built {
         // A name the executor refuses: it answers with the error before loading anything.
-        Err(error) => (Ended::Answered(Answer { error: Some(error), ..Answer::default() }), None),
+        Err(error) => (Ended::Answered(Answer { error: Some(error), ..Answer::default() }), None, false),
         Ok(module) => ctx.with(|ctx| {
-            run_code(&ctx, &module, &providers, &connectors, runtime_format, limits, started, hard_deadline, &ev_tx, &reply_rx, &cancel, &armed, &interrupted, &exited)
+            run_code(&ctx, &module, &providers, &connectors, runtime_format, limits, &memory, started, hard_deadline, &ev_tx, &reply_rx, &cancel, &armed, &interrupted, &exited)
         }),
     };
     drop(ctx);
@@ -526,10 +533,17 @@ fn run_thread(
     }
 
     let answer = match ended {
+        // Code that hit the memory limit and failed failed for it, whatever it threw: when QuickJS
+        // cannot even make its "out of memory" error it throws null, and the executor's
+        // `err.message` turns that into a TypeError of its own.
+        Ended::Answered(a) if out_of_memory && (a.threw.is_some() || a.error.as_deref().is_some_and(|e| e != TIMED_OUT)) => {
+            Answer { error: Some("out of memory".into()), logs: a.logs, ..Answer::default() }
+        }
+        Ended::Threw(_) if out_of_memory => Answer { error: Some("out of memory".into()), ..Answer::default() },
         Ended::Answered(a) => a,
         Ended::Threw(t) => Answer { threw: Some(t), ..Answer::default() },
         // Code that never yields: the module's own race could not fire.
-        Ended::TimedOut => Answer { error: Some("Execution timed out".into()), ..Answer::default() },
+        Ended::TimedOut => Answer { error: Some(TIMED_OUT.into()), ..Answer::default() },
         Ended::Cancelled => unreachable!(),
     };
     // The code tool's host cannot send a result JSON refuses (the AI SDK throws there, and the
@@ -565,8 +579,8 @@ fn run_thread(
     let status = match (&answer.threw, error_text.as_deref()) {
         (Some(t), _) if t.message.starts_with("Failed to start Worker:") => CodeStatus::SyntaxError,
         (_, None) => CodeStatus::Ok,
-        (_, Some(e)) if e.contains("Execution timed out") => CodeStatus::Timeout,
-        (_, Some(e)) if e.contains("out of memory") => CodeStatus::MemoryLimit,
+        (_, Some(e)) if e.contains(TIMED_OUT) => CodeStatus::Timeout,
+        (_, Some(_)) if out_of_memory => CodeStatus::MemoryLimit,
         (_, Some(_)) => CodeStatus::Error,
     };
     Ok(Outcome {
@@ -628,6 +642,7 @@ fn run_code<'js>(
     connectors: &[String],
     runtime_format: bool,
     limits: &Limits,
+    memory: &Memory,
     started: Instant,
     hard_deadline: Instant,
     ev_tx: &tokio::sync::mpsc::UnboundedSender<Event>,
@@ -636,7 +651,7 @@ fn run_code<'js>(
     armed: &AtomicBool,
     interrupted: &AtomicBool,
     exited: &Arc<parking_lot::Mutex<Option<i64>>>,
-) -> (Ended, Option<Record>) {
+) -> (Ended, Option<Record>, bool) {
     let timers = Rc::new(RefCell::new(Timers { due: HashMap::new() }));
     let setup = || -> rquickjs::Result<Object<'js>> {
         let host = Object::new(ctx.clone())?;
@@ -692,7 +707,7 @@ fn run_code<'js>(
     };
     let helpers = match setup() {
         Ok(h) => h,
-        Err(e) => return (Ended::Threw(Thrown { name: "Error".into(), message: describe(ctx, e) }), None),
+        Err(e) => return (Ended::Threw(Thrown { name: "Error".into(), message: describe(ctx, e) }), None, memory.refused()),
     };
     let record_of = |helpers: &Object<'js>| -> Option<Record> {
         if !runtime_format {
@@ -722,9 +737,9 @@ fn run_code<'js>(
         Err(e) => {
             armed.store(false, Ordering::SeqCst);
             if let Some(ended) = stopped(interrupted) {
-                return (ended, None);
+                return (ended, None, memory.refused());
             }
-            return (Ended::Threw(failed_to_start(ctx, e)), None);
+            return (Ended::Threw(failed_to_start(ctx, e)), None, memory.refused());
         }
     };
     let start = || -> rquickjs::Result<Promise<'js>> {
@@ -742,7 +757,7 @@ fn run_code<'js>(
         Err(e) => {
             let thrown = Thrown { name: "Error".into(), message: describe(ctx, e) };
             armed.store(false, Ordering::SeqCst);
-            return (stopped(interrupted).unwrap_or(Ended::Threw(thrown)), record_of(&helpers));
+            return (stopped(interrupted).unwrap_or(Ended::Threw(thrown)), record_of(&helpers), memory.refused());
         }
     };
     let deliver: Option<Function> = helpers.get("deliver").ok();
@@ -785,14 +800,13 @@ fn run_code<'js>(
         }
     };
     armed.store(false, Ordering::SeqCst);
+    // Whether the code hit the memory limit: the allocator knows, whatever was thrown.
+    let out_of_memory = memory.refused();
     // The code may have used all its memory: make room to read the outcome.
-    unsafe {
-        let rt = rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
-        rquickjs::qjs::JS_SetMemoryLimit(rt, (limits.memory_bytes + RENDER_MEMORY) as _);
-    }
+    memory.set_limit(limits.memory_bytes + RENDER_MEMORY);
     let record = record_of(&helpers);
     let ended = if settled_at.is_some() { settled(ctx, &promise, &helpers) } else { ended };
-    (ended, record)
+    (ended, record, out_of_memory)
 }
 
 /// The module's answer as js/sandbox.js reads it, or the executor's failure when it rejected.

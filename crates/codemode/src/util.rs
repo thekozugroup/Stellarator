@@ -4,6 +4,7 @@
 //! fraction of a millisecond for the inputs code mode sees, and a request that runs longer than
 //! [`REQUEST_LIMIT`] is interrupted.
 
+use std::borrow::Cow;
 use std::sync::mpsc;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -245,4 +246,78 @@ pub(crate) fn repl_script(code: &str) -> Result<String, String> {
 /// `__stellarator.codeTool(spec)`: the description and the namespaces' methods, as JSON text.
 pub(crate) fn code_tool_json(spec: String) -> Result<String, String> {
     call_helper("codeTool", vec![spec]).and_then(|v| v.ok_or_else(|| "no code tool".to_string()))
+}
+
+/// JSON text that JavaScript's `JSON.stringify` wrote, with every escape of a lone UTF-16
+/// surrogate (`\ud83d` without its pair) replaced by `�`. A JavaScript string may hold half
+/// of a character, `JSON.stringify` writes such a half as an escape, and serde_json refuses it:
+/// this makes the text readable on the Rust side, with the replacement character where UTF-8 has
+/// no form for the half, as `TextEncoder` writes it.
+pub(crate) fn well_formed_json(text: &str) -> Cow<'_, str> {
+    if !text.contains("\\ud") && !text.contains("\\uD") {
+        return Cow::Borrowed(text);
+    }
+    let bytes = text.as_bytes();
+    // The code unit of the escape `\uXXXX` that starts at `at`, if there is one.
+    let unit = |at: usize| -> Option<u16> {
+        if bytes.get(at..at + 2)? != b"\\u" {
+            return None;
+        }
+        u16::from_str_radix(text.get(at + 2..at + 6)?, 16).ok()
+    };
+    let (mut out, mut copied, mut i, mut in_string) = (String::new(), 0, 0, false);
+    while i < bytes.len() {
+        match (in_string, bytes[i]) {
+            (false, b'"') => in_string = true,
+            (true, b'"') => in_string = false,
+            (true, b'\\') => {
+                let lone = match unit(i) {
+                    Some(0xD800..=0xDBFF) if matches!(unit(i + 6), Some(0xDC00..=0xDFFF)) => {
+                        i += 12;
+                        continue;
+                    }
+                    Some(0xD800..=0xDFFF) => true,
+                    Some(_) => false,
+                    // Any other escape is two characters.
+                    None => {
+                        i += 2;
+                        continue;
+                    }
+                };
+                if lone {
+                    out.push_str(&text[copied..i]);
+                    out.push_str("\\ufffd");
+                    copied = i + 6;
+                }
+                i += 6;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if copied == 0 {
+        return Cow::Borrowed(text);
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lone_surrogates_become_the_replacement_character() {
+        let read = |t: &str| serde_json::from_str::<serde_json::Value>(&well_formed_json(t)).unwrap();
+        assert_eq!(read(r#"{"a":"x\ud83d"}"#), serde_json::json!({"a": "x\u{fffd}"}));
+        assert_eq!(read(r#"["\udc00y", "\uD800"]"#), serde_json::json!(["\u{fffd}y", "\u{fffd}"]));
+        // A pair is one character, and an escaped backslash starts no escape.
+        assert_eq!(read(r#""😀""#), serde_json::json!("\u{1f600}"));
+        assert_eq!(read(r#""\\ud83d""#), serde_json::json!("\\ud83d"));
+        assert_eq!(read(r#"{"\ud83d":1, "b": "\ud83d😀"}"#), serde_json::json!({"\u{fffd}": 1, "b": "\u{fffd}\u{1f600}"}));
+        // Text without such an escape is not copied.
+        assert!(matches!(well_formed_json(r#"{"a":"é"}"#), Cow::Borrowed(_)));
+        assert!(matches!(well_formed_json(r#""\\ud83d""#), Cow::Borrowed(_)));
+    }
 }

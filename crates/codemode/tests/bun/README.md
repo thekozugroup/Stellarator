@@ -11,7 +11,7 @@ these recorded answers.
 
 | File | What it holds | Written by | Read by |
 | --- | --- | --- | --- |
-| `corpus.mjs` | 165 cases: each a function of `$` that returns a value | by hand | `case.mjs`, `generate.mjs` |
+| `corpus.mjs` | 175 cases: each a function of `$` that returns a value | by hand | `case.mjs`, `generate.mjs` |
 | `case.mjs` | Runs one case in Bun and writes what it returned or threw | by hand | `generate.mjs` |
 | `generate.mjs` | Runs every case in a Bun process and an empty folder of its own, and writes `fixtures.json` | by hand | you |
 | `fixtures.json` | Per case: its source, what it returned or threw, and what the process printed to stdout and stderr | `generate.mjs` | `crates/engine/tests/repl_bun.rs` |
@@ -34,8 +34,8 @@ Pinned in `package.json` and `package-lock.json`; `fixtures.json` repeats it und
 | `error/` | 24 | Exit codes, the error's fields and methods, `.nothrow()`, `.throws()`, `$.nothrow()` and `$.throws()` |
 | `start/` | 5 | A command starts when it is awaited; one that is running cannot be changed; `$` called without a template |
 | `echo/` | 12 | What is printed to stdout and stderr, and what `.quiet()`, `.text()`, `.json()` and `.lines()` keep back |
-| `interp/` | 60 | Interpolated strings with every kind of special character, numbers, arrays, `{ raw }`, values inside quotes and inside `$(...)`, values that are refused |
-| `cwd/`, `env/` | 12 | `.cwd()`, `.env()`, `$.cwd()`, `$.env()` |
+| `interp/` | 66 | Interpolated strings with every kind of special character, numbers, arrays, `{ raw }`, values inside quotes and inside `$(...)`, after a `$` or a `~`, inside braces and in a comment, half of a character, values that are refused |
+| `cwd/`, `env/` | 16 | `.cwd()` (a missing folder, one named like an option, an empty command), `.env()` (half of a character in a value), `$.cwd()`, `$.env()` |
 | `escape/` | 9 | `$.escape`, each ASCII character included |
 | `buffer/`, `missing/` | 7 | Where Bun's values are Buffers, and what the sandbox does not have |
 
@@ -90,7 +90,7 @@ It prints the counts and fails when:
 `BUN_ONLY=<text>` runs the cases whose id contains the text. The test needs the sandbox: on a
 computer without one (Windows, Linux before 6.2) it prints `SKIPPED ...` and returns.
 
-With Bun 1.4.5: 165 cases, 153 the same, 12 different.
+With Bun 1.4.5: 175 cases, 162 the same, 13 different.
 
 ## Known differences
 
@@ -101,7 +101,7 @@ difference belongs there only when the sandbox cannot match it; the table in `do
 | Cause | Cases | Bun | Stellarator |
 | --- | --- | --- | --- |
 | `stdout` and `stderr` are strings | 5 | Buffers: `typeof` is `object`, the JSON form is a list of bytes, `length` counts bytes, `text("base64")` encodes, bytes that are not UTF-8 are kept | Strings: `.toString()` and interpolation work the same; bytes that are not UTF-8 become U+FFFD |
-| bash runs the command line | 2 | A missing command exits with 1 and `bun: command not found`; `.cwd()` of a missing folder throws `No such file or directory` | bash's exit code 127 and message; `cd 'dir' && command`, so bash's `cd` fails and the command's error is a `ShellError` |
+| bash runs the command line | 3 | A missing command exits with 1 and `bun: command not found`; `.cwd()` of a missing folder, or of `-P`, throws `No such file or directory` | bash's exit code 127 and message; `cd './dir' \|\| exit 1` before the command, so bash's `cd` fails, nothing of the command runs, and the command's error is a `ShellError` |
 | `.env()` adds to the environment | 1 | `.env(vars)` replaces the whole environment | The sandbox's fixed variables stay; `vars` are added |
 | `JSON.parse`'s message | 1 | JavaScriptCore's wording | V8's wording, as in every code mode format |
 | `$.escape` of a backspace | 1 | Closes and reopens the quotes after the character | Leaves the text as it is; bash reads both the same |

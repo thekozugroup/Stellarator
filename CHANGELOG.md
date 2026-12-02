@@ -91,7 +91,10 @@ Each version's section is copied into its GitHub release under "What's new".
 - `params.tools.code.max_result_tokens` can be null, the default, which means the format's own:
   6,000 for `code_tool`, no truncation for `runtime`. Stored runs read as before.
 - Per run: the tool's name and description template, the namespaces, the execution timeout (60 s),
-  the result budget and a memory limit (128 MB). Executions have no network or file access.
+  the result budget and a memory limit (128 MB). Executions have no network or file access. The
+  sandbox's allocator keeps the memory limit and records when it refused memory, so code that hit
+  the limit ends with `out of memory` and status `memory_limit` whatever QuickJS then threw (when
+  it cannot even make its error it throws `null`).
 - The trace keeps, for each execution, the code as run, every MCP call it made (arguments, result,
   errors, latency), the console output and the error. The live view shows running code and the
   tool calls in progress. Samples and runs count these inner calls (`inner_tool_calls`).
@@ -149,9 +152,21 @@ Each version's section is copied into its GitHub release under "What's new".
 - `$` follows the documented API of Bun Shell's `$`: `.text()`, `.json()`, `.lines()`, `.quiet()`,
   `.nothrow()`, `.throws()`, `.cwd()`, `.env()`, an error with `exitCode`, `stdout` and `stderr`
   for a failing command, and interpolated values passed as single arguments. It is compared with
-  Bun 1.4.5 over 165 recorded cases (`crates/codemode/tests/bun`): 153 are the same byte for byte,
-  and the 12 that differ are listed by cause (strings where Bun has Buffers, bash running the
+  Bun 1.4.5 over 175 recorded cases (`crates/codemode/tests/bun`): 162 are the same byte for byte,
+  and the 13 that differ are listed by cause (strings where Bun has Buffers, bash running the
   command line, and a few more), each with the outcome Stellarator gives, which the test checks.
+- `$` quotes each value for where bash reads it, here-documents, comments and arithmetic included,
+  so no value runs as a command or changes the command's structure. Where quoting cannot keep a
+  value one argument, `$` throws instead of running the command: in the text or the delimiter of a
+  here-document, inside backticks, and after a `case` or a comment inside `$(...)`. `.cwd(dir)`
+  runs `cd './dir' || exit 1` on a line of its own before the command, so all of the command runs
+  in the folder, and none of it when the folder is missing.
+- A script cannot stall its sample: the REPL's own handling of calls, output and a script's end
+  uses the built-ins as they were before any script ran, and keeps the time limit on. Work a
+  script leaves running that cannot be stopped makes the REPL start a fresh context and say so. A
+  call that is still waiting when its script ends rejects at once in a later script; a file
+  helper's call that already started is waited for and recorded as it ended. A script that runs
+  out of memory, even while it takes a call's answer, ends with the memory error at once.
 - The tool's result is JSON with Claude Code's documented field names: `result`, `stdout`,
   `stderr`, `toolsUsed` (`Bash` for `$`, `Edit`, `Read`, `Write`, and each MCP tool's name), and
   `error` in place of `result` for a script that failed, timed out or ran out of memory. Each of

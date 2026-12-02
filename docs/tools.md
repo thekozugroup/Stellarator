@@ -733,7 +733,7 @@ Shell: $`command` runs the command with bash in the working directory.
 - `await $`ls src`` gives `{ stdout, stderr, exitCode }` and copies the command's output to `stdout` and `stderr`.
 - `.text()` gives the standard output as a string, `.json()` parses it, `.lines()` iterates over its lines. With these, and with `.quiet()`, the output is not copied to `stdout` and `stderr`.
 - An exit code other than 0 throws an error with `exitCode`, `stdout` and `stderr`. `.nothrow()` gives the output instead.
-- `${value}` in the command is passed as one argument, whatever characters it has. An array is passed as one argument per element.
+- `${value}` in the command is passed as one argument, whatever characters it has. An array is passed as one argument per element. A value cannot go in the text of a here-document (`<<`): write such a file with `write`.
 - `.cwd(dir)` runs the command in another folder. `.env({ NAME: "value" })` adds environment variables.
 - Every command starts a new shell: a `cd` or a variable set in one command is gone in the next, and a process left in the background ends with its command.
 - Commands have no network.
@@ -768,7 +768,7 @@ declare const tools: {
 	mcp__mock__add: (input: Mcp_Mock_AddInput) => Promise<Mcp_Mock_AddOutput>;
 }
 
-The working directory is a folder made for this conversation. It starts as a copy of a project folder. Commands can read the system's programs, and write only in the working directory. The file helpers cannot leave it.
+The working directory is a folder made for this conversation. It starts as a copy of a project folder. Commands can read the system's programs, and write only in the folder of this conversation that holds the working directory, `~` and `$TMPDIR`. The file helpers cannot leave the working directory.
 
 Not available: `fetch`, `require`, `import`, `process` and Node.js modules. A script is stopped after 60 seconds.
 ```
@@ -834,7 +834,7 @@ tool and how the format follows it.
 | The response has fields "such as" `code`, `result`, `stdout`, `stderr`, `toolsUsed`, and `error` "only when the code failed or was stopped"; `result` can be missing or null | The tool message has `result`, `stdout`, `stderr`, `toolsUsed` and `error`. `code` is kept in the trace and not sent back |
 | In the example, `` $`cat notes.txt`.text() `` gives `"toolsUsed": ["Bash"]` and an empty `stdout` | `$` counts as `Bash`; output a script captured is not in `stdout` |
 | "Your sandbox settings apply to the shell commands that code runs. The JavaScript itself and its file, web, and MCP tool calls run outside the sandbox." | Commands run in the operating system's sandbox. The JavaScript runs in QuickJS with no file or network access of its own; file helpers and MCP calls run in Stellarator |
-| A command in a folder named `app` can reach a hook as `cd 'app' && git push` | `.cwd(dir)` runs `cd 'dir' && command` |
+| A command in a folder named `app` can reach a hook as `cd 'app' && git push` | `.cwd(dir)` runs `cd './dir' \|\| exit 1` on a line of its own, then the command, so that all of the command runs in the folder |
 | Code stops after ten minutes | `timeout_s`, 60 seconds by default, up to 3600 |
 
 Not published by Claude Code, so Stellarator's choice:
@@ -900,9 +900,10 @@ A script is global code with `await` allowed at the top level.
 | Promises in the result | Awaited, at any depth of arrays and plain objects. One that rejects fails the script |
 | What stays for the next script | Top-level `let`, `const`, `var`, functions and classes, and assignments to names never declared |
 | Declaring a name again | Allowed: the new declaration replaces the old value |
-| A `const` of an earlier script | Can be assigned: at the top level it is stored as a `var` |
+| A top-level `const` | Can be assigned, in its own script and in later ones: at the top level it is stored as a `var` |
+| A top-level name read before its declaration | `undefined`, as a `var` is; `new` of a top-level class before its declaration throws `TypeError: not a function` |
 | A script that throws or times out midway | What ran before stays. Names declared after that point are `undefined` and can be declared again |
-| Inside one script | JavaScript's own rules: `let z = 1; let z = 2;` is a syntax error, and nothing of the script runs |
+| Inside one script | JavaScript's own rules apart from the two rows above: `let z = 1; let z = 2;` is a syntax error, and nothing of the script runs |
 | Blocks and functions | Their `let` and `const` keep their own scope and do not stay |
 
 The context keeps top-level declarations because the script is evaluated as global code (QuickJS's
@@ -923,12 +924,25 @@ What a script has besides `$`, the file helpers and `tools`:
 | `fetch`, `require`, `process`, `Buffer`, `navigator`, `Intl` | Not defined: using one is a `ReferenceError` |
 | `import("x")` | Rejects with `Cannot find module 'x': the REPL has no modules.` |
 
-When a script ends, what it did not wait for ends with it: its timers are cancelled, a command
-still running is killed, and a tool call still running is abandoned and recorded as unfinished. A
-`$` command that is never awaited does not start, as in Bun. A file helper call runs to its end
-once it has started, so the trace never records as unfinished a write or an edit that took place:
-a call that started is recorded with its outcome, and one that had not started when the script
-ended (one past the 8 that run at once, for example) does not run and is recorded as unfinished.
+When a script ends, what it did not wait for ends with it:
+
+| Left by the script | What happens |
+| --- | --- |
+| A timer | Cancelled |
+| A command still running | Killed, and recorded as unfinished |
+| A tool call still running | Abandoned, and recorded as unfinished |
+| A file helper call | Runs to its end once it has started, so the trace never records as unfinished a write or an edit that took place: a call that started is recorded with its outcome, and one that had not started when the script ended (one past the 8 that run at once, for example) does not run and is recorded as unfinished |
+| The promise of any of these | Rejects with `The script that made this call ended before the call finished.`, so that a later script that awaits it gets that error at once. Its `catch` and `then` handlers run as the script ends, for up to 1 second |
+| Promise jobs that keep queueing more | Run for up to 1 second after a timeout. When they still run after that, the REPL starts a fresh context, and the script's `error` (or its `stderr`) ends with `What the script left running could not be stopped, so the REPL was started again: the variables, functions and classes of earlier scripts are gone. Files are kept.` |
+
+A `$` command that is never awaited does not start, as in Bun.
+
+A script may replace the built-ins' methods (`Object.prototype`, `Promise.prototype.then`,
+`Array.prototype.push`, `JSON.stringify` and the like); that stays for the sample, as any global
+does. The REPL's own handling of calls, of output and of a script's end uses the built-ins as
+they were before the first script, so what a script replaces changes only its own code: answers
+of calls are read without `Object.prototype`, and no code of a script runs while the REPL reads
+what it wrote.
 
 ### Shell commands: `$`
 
@@ -948,7 +962,7 @@ of computer, or in the Docker image.
 | `.text()`, `.json()`, `.lines()`, `.bytes()`, `.arrayBuffer()` on the promise | The standard output as a string, parsed as JSON, as an async iterator of its lines, or as bytes. The output is not copied |
 | `.quiet()` | The output is not copied to `stdout` and `stderr` |
 | `.nothrow()`, `.throws(false)` | An exit code other than 0 does not throw |
-| `.cwd(dir)` | Runs `cd 'dir' && command` |
+| `.cwd(dir)` | Runs `cd './dir' \|\| exit 1` (an absolute folder as it is), then the command on the next line: all of the command runs in the folder, and when the folder cannot be entered none of it runs and the command fails with exit code 1 |
 | `.env({ NAME: "value" })` | Adds the variables to the command's environment |
 | `$.nothrow()`, `$.throws(bool)`, `$.cwd(dir)`, `$.env(vars)` | The same as defaults for later commands of the sample |
 | `$.escape(text)` | The text as one shell word, written as Bun writes it |
@@ -956,10 +970,13 @@ of computer, or in the Docker image.
 | Rule | Detail |
 | --- | --- |
 | A non-zero exit code | Throws a `ShellError` with `exitCode`, `stdout` and `stderr`, and the message `Failed with exit code N` |
-| `${value}` | One argument, whatever characters it holds. The value is quoted for where it stands: outside quotes, inside `"..."` or inside `'...'` |
+| `${value}` | One argument, whatever characters it holds. The value is quoted for where it stands: outside quotes, inside `"..."`, `'...'` or `$'...'`, inside `$(...)`, after a here-document. A value right after a `$` or a `~` of the command, or inside `{...}`, stays itself: `$${"HOME"}` is the text `$HOME`, `~${"root"}` is `~root`, and a `,` or `..` in a value adds no brace alternative or sequence |
+| `${value}` in a comment | Stays in the comment: its line breaks become spaces |
+| `${value}` in the text or the delimiter of a here-document (`<<`), inside backticks, or after a `case` or a comment inside `$(...)` | Refused: `$` throws (`A value cannot go inside the text of a here-document (<<): ...`, with what to write instead) and nothing runs. bash reads a here-document's text as it stands, so no quoting keeps a value one argument there; after a `case` or a comment inside `$(...)` the scanner cannot tell where the substitution ends. Write such a file with `write`, or pass the value as an argument (`printf '%s\n' ${value} > file`) or in `.env()` |
+| Half of a character (a lone UTF-16 surrogate, as `"\u{1F600}".slice(0, 1)` gives) | In the command: the command fails with Bun's `Shell script string contains invalid UTF-16`, and nothing runs. In an `.env()` value: replaced by U+FFFD, as Bun does |
 | A command that evaluates its argument | `$` never runs a value, but the command it is passed to can. `eval`, `bash -c` and `sh -c` run it; bash's builtins that read a variable name or an arithmetic expression (`test -v`, `[ -v ]`, `[[ -v ]]`, `printf -v`, `read`, `let`, `declare -i`, `(( ))`, `$(( ))`, and `[[ $n -eq ... ]]` with a variable that holds the value) evaluate an array subscript in it, and `$(...)` in that subscript runs: `` $`test -v ${"a[$(touch ran)]"}` `` creates `ran`. Pass such a value to them only when it is a plain name or number |
 | `${array}` | One argument per element; nested arrays are flattened; an empty array adds nothing |
-| `${{ raw: text }}` | The text as written, not quoted |
+| `${{ raw: text }}` | The text as written, not quoted; the scanner reads it as part of the command |
 | A plain object, or a symbol | Refused, with Bun's messages |
 | The text between values | Passed to bash as written, backslashes included |
 | When a command starts | When its promise is awaited or `.run()` is called. After that, `.cwd()` and the others throw `Shell is already running` |
@@ -1003,6 +1020,10 @@ resolve every path beneath the workspace's open folder.
 | A file that is not UTF-8 text (`read`, `edit`) | `<path> is not UTF-8 text` |
 | A file or a text over 1 MiB | `<what> is N bytes; the limit is 1048576` |
 | An argument that is not a string | `write(path, text): text must be a string` |
+| A path with half of a character (a lone UTF-16 surrogate) | `write(path, text): path has half of a character (a lone UTF-16 surrogate), which no file name can hold` |
+
+In a text to write or to replace, half of a character becomes U+FFFD, as `TextEncoder` writes it;
+the same holds for a tool's arguments and for what a script prints or returns.
 
 The rule of one exact match is the one Claude Code documents for its Edit tool (`old_string` "must
 appear in the file exactly as written" and "exactly once"). The Edit tool's `replace_all` and its
@@ -1038,11 +1059,12 @@ throws `read is the REPL's own and cannot be assigned`.
 | --- | --- |
 | The method's name | `tool_pattern` with the server's and the tool's names, then made a JavaScript identifier with the rules of the other formats (`sanitizeToolName`): `list-issues` of `issue-tracker` is `tools.mcp__issue_tracker__list_issues` |
 | Two tools with the same method name | The run is refused, with the names. A pattern without `{server}` makes this likely |
+| A method name `then`, `toJSON` or `__proto__`, or none | The run is refused, with the names: JavaScript gives these names a meaning of their own (`then` would make `tools` a promise). Only a pattern without a prefix, such as `{tool}`, can give them |
 | The argument | One object, the tool's arguments. Anything else throws `The arguments of tools.<name> must be an object of the tool's parameters.` |
 | What the call returns | What the other formats return to code: `structuredContent` when the result has one; for text results, the text parsed as JSON when it is JSON, otherwise the text; for other content, the whole MCP result |
 | Errors | A tool's error result throws an `Error` with the error text; a protocol error throws `MCP error <code>: <message>`; a call over `tool_timeout_s` throws `MCP error -32001: Request timed out` |
 | A name that is no tool | `tools.nope()` rejects with `Tool "nope" not found` |
-| Calls per script | At most 1,000 commands, helper calls and tool calls together, 8 at a time. Helper calls run one at a time among them, and commands also wait for a slot of the run and of Stellarator ([Shell commands](#shell-commands-)) |
+| Calls per script | At most 1,000 commands, helper calls and tool calls together, 8 at a time. Helper calls run one at a time among them, and commands also wait for a slot of the run and of Stellarator ([Shell commands](#shell-commands-)). Each call over 1,000 throws `Too many calls in one script (the limit is 1000).`; the trace records the first of them only, with how many there were |
 
 When an MCP server cannot be reached even after a reconnect, the sample fails as in the other
 modes, and **Retry failed** runs it again.
@@ -1069,7 +1091,7 @@ Claude Code's example.
 | A command failed and the script did not catch it | `"error":"ShellError: Failed with exit code 1: grep -rl \"no such text\" src"`. When the script captured the command's output (`.text()`, `.quiet()`), the command's `stderr` follows on the next lines |
 | Not JavaScript | `"error":"SyntaxError: Unexpected token (2:3)"`, with the line and column; nothing ran |
 | Over `timeout_s` | `"error":"The script ran past its time limit of 60 seconds and was stopped."` |
-| Over `memory_limit_mb` | `"error":"The script ran out of memory: the limit is 128 MB."` |
+| Over `memory_limit_mb` | `"error":"The script ran out of memory: the limit is 128 MB."`, also when the memory ran out while the script took a call's answer (the call is then recorded with `is_error` and `The script ran out of memory as it took this call's answer, so it did not get it.`). When earlier scripts held more than half of the limit as the script started, the error goes on: `What earlier scripts keep in variables counts toward it: set what is no longer needed to null.` |
 | The result cannot be written as JSON (it contains itself) | `"error":"The result could not be written as JSON: ..."` |
 | The input is not `{"code": string}` | `{"stdout":"","stderr":"","toolsUsed":[],"error":"The input must be a JSON object with one string, `code`: ..."}` |
 | The model called another tool | `There is no tool named "x". The tools are: REPL.` |
@@ -1087,8 +1109,14 @@ their first and last 500,000 characters.
 
 After a timeout or a memory error the sample's context goes on: the next script finds what earlier
 scripts left. Memory is the context's, so what a failed script still holds counts until the model
-drops it. Between rounds the assistant message goes back to the model as in direct mode: the
-call's arguments as the model wrote them.
+drops it. A script that starts in a context within 64 KiB of its limit gets 64 KiB more until its
+first `await`, enough to be compiled and to set what earlier scripts keep to `null`.
+
+The memory limit is kept by the allocator of the context, which records when it refused memory: a
+script that hit the limit and failed ends with the memory error whatever QuickJS threw (when it
+cannot make its own `out of memory` error, it throws `null`). A script that throws its own error
+with that text is an ordinary error. Between rounds the assistant message goes back to the model as
+in direct mode: the call's arguments as the model wrote them.
 
 ### Where the shell runs
 
@@ -1206,10 +1234,13 @@ is gone when the run starts, pauses the run with the reason.
 | Prints the host name | The script gets `localhost` |
 | Reads through a template's link that points outside | "Permission denied" for a command; `read` throws: the path is outside the workspace |
 | Allocates without end | Stopped at `memory_limit_mb`; the context goes on |
+| Replaces built-ins the REPL would use (`Map.prototype.clear`, `Function.prototype.call`, `Object.prototype.toJSON`) | Changes its own code only; the sample goes on |
+| Leaves promise jobs that keep queueing more | Stopped at `timeout_s`; when they still run a second later, the REPL starts a fresh context and says so |
 
 `crates/engine/tests/repl.rs` runs each of these with a real run, except the folder's limit of 1
-GiB, which `crates/shell` tests with a smaller limit. For the background processes it looks for
-them by their command lines after the run and fails if one is left.
+GiB, which `crates/shell` tests with a smaller limit, and the last two, which
+`crates/codemode/tests/repl.rs` runs. For the background processes it looks for them by their
+command lines after the run and fails if one is left.
 
 ### The trace and the counts
 
@@ -1236,9 +1267,11 @@ Each entry of `calls` has a `kind`:
 | `write` | `write`, `Write` | `{"path", "text"}` | `Wrote <path>.` | |
 | left out | `tools.<name>`, the MCP tool | The tool's arguments | What the script got | `server`; as in the other formats |
 
-Texts stored for a call (output, file texts, results) are cut to the run's `max_result_chars`,
-with `truncated`. A command still running when the script's time ran out has `timed_out: true` and
-the output it had printed.
+Texts stored for a call (the command, `env` values, paths, file texts, output, results) are cut to
+the run's `max_result_chars`, and a call with any text cut has `truncated: true`. A command still
+running when the script's time ran out has `timed_out: true` and the output it had printed. Of the
+calls over the limit of 1,000, the trace keeps the first, whose `result` says how many were
+refused.
 
 `tool_calls` counts the scripts run. `inner_tool_calls` counts the calls scripts made: shell
 commands, file helper calls and MCP tool calls together, per sample and per run. While a script
@@ -1278,7 +1311,7 @@ names, and the result fields above.
 
 ### The `$` of the REPL and Bun's
 
-`crates/codemode/tests/bun` holds a corpus of 165 uses of `$` and what Bun 1.4.5 returns, throws
+`crates/codemode/tests/bun` holds a corpus of 175 uses of `$` and what Bun 1.4.5 returns, throws
 and prints for each (`fixtures.json`, written by `generate.mjs`). The cases use commands that Bun's
 own shell and bash run the same way, on Linux and on macOS. A test
 (`crates/engine/tests/repl_bun.rs`) runs the same source in a sample's REPL and compares the
@@ -1287,9 +1320,9 @@ printed, byte for byte. CI runs it on Linux (bash 5) and on macOS (bash 3.2).
 
 | | Cases |
 | --- | --- |
-| In the corpus | 165 |
-| The same byte for byte | 153 |
-| Different | 12 |
+| In the corpus | 175 |
+| The same byte for byte | 162 |
+| Different | 13 |
 
 Every difference is listed with its cause in `crates/codemode/tests/bun/known-differences.json`,
 with what Stellarator gives for the case (`stellarator`; a text written `{"contains": "..."}`
@@ -1300,7 +1333,7 @@ in another way than recorded.
 | Cause | Cases | Bun | Stellarator |
 | --- | --- | --- | --- |
 | `stdout` and `stderr` are strings | 5 | Buffers: `typeof` is `object`, the JSON form is a list of bytes, `length` counts bytes, `text("base64")` encodes, bytes that are not UTF-8 are kept | Strings, so that a result is readable JSON. `.toString()` and interpolation work on both. Bytes that are not UTF-8 become U+FFFD |
-| bash runs the command line | 2 | A missing command exits with 1 and `bun: command not found`; `.cwd()` of a missing folder throws `No such file or directory` | bash's exit code 127 and message; `cd 'dir' && command`, so bash's `cd` fails and the error is a `ShellError` |
+| bash runs the command line | 3 | A missing command exits with 1 and `bun: command not found`; `.cwd()` of a missing folder, or of `-P`, throws `No such file or directory` | bash's exit code 127 and message; `cd './dir' \|\| exit 1` before the command, so bash's `cd` fails, nothing of the command runs, and the error is a `ShellError` with exit code 1 |
 | `.env()` adds to the environment | 1 | `.env(vars)` replaces the whole environment | The sandbox's fixed variables stay; `vars` are added. `HOME`, `TMPDIR` and `PWD` keep the sandbox's values whatever `vars` says (the corpus has no case of this yet) |
 | `JSON.parse`'s message | 1 | JavaScriptCore's wording | V8's wording, as in every code mode format |
 | `$.escape` of a backspace character | 1 | Closes and reopens the quotes after the character | Leaves the text as it is; bash reads both the same |
@@ -1311,7 +1344,10 @@ to and from JavaScript objects such as `Response` and `Buffer`), which the REPL 
 Claude Code's `$`, which is not public beyond the page's example. It also does not cover a
 character that is not ASCII written in a command's own text (`` $`echo 'é'` ``): Bun transpiles a
 script and runs it with the character as an escape, so the corpus is ASCII, and
-`crates/engine/tests/repl.rs` checks that such a command reaches bash as written.
+`crates/engine/tests/repl.rs` checks that such a command reaches bash as written. Bun's shell has
+no here-documents, and it reads comments its own way, so values in and after here-documents and
+after a `case` or a comment inside `$(...)` are checked against bash itself
+(`crates/codemode/tests/repl_bash.rs`).
 
 ## Tools run for real
 

@@ -52,10 +52,11 @@
     {
       "id": "bash-runs-the-command",
       "title": "bash runs the command line, not Bun's shell",
-      "reason": "A command line goes to `bash -c` in the sandbox (Claude Code's `$` goes to its Bash tool). A command that does not exist is bash's error (exit code 127, `command not found` in bash's words) where Bun's own shell answers 1 with its own message. `.cwd(dir)` becomes `cd 'dir' && command`, the form Claude Code's page shows, so a folder that does not exist is bash's `cd` failing (a ShellError with exit code 1) where Bun throws `No such file or directory` before it starts anything.",
+      "reason": "A command line goes to `bash -c` in the sandbox (Claude Code's `$` goes to its Bash tool). A command that does not exist is bash's error (exit code 127, `command not found` in bash's words) where Bun's own shell answers 1 with its own message. `.cwd(dir)` puts `cd './dir' || exit 1` on a line before the command, so a folder that does not exist (or a name such as `-P`, which is a folder name here and never an option of cd) is bash's `cd` failing: a ShellError with exit code 1, and nothing of the command runs. Bun throws `No such file or directory` before it starts anything.",
       "cases": [
         "error/command-not-found",
-        "cwd/missing"
+        "cwd/missing",
+        "cwd/named-like-an-option"
       ],
       "stellarator": {
         "error/command-not-found": {
@@ -76,6 +77,19 @@
             "stdout": "",
             "stderr": {
               "contains": "No such file or directory"
+            }
+          },
+          "stdout": "",
+          "stderr": ""
+        },
+        "cwd/named-like-an-option": {
+          "error": {
+            "name": "ShellError",
+            "message": "Failed with exit code 1",
+            "exitCode": 1,
+            "stdout": "",
+            "stderr": {
+              "contains": "./-P: No such file or directory"
             }
           },
           "stdout": "",

@@ -190,6 +190,21 @@ async fn the_memory_limit_stops_the_code() {
     let d = e.detail.unwrap();
     assert_eq!(d.status, CodeStatus::MemoryLimit, "{}", e.content);
     assert!(e.content.starts_with("Error: Code execution failed: ") && e.content.contains("out of memory"), "{}", e.content);
+    // Small objects to the last byte: QuickJS cannot even make its error and throws null, which
+    // the executor's `err.message` would turn into a TypeError. It is out of memory all the same.
+    let e = run_with("async () => { let head = null; for (;;) head = { next: head }; }", &l).await;
+    assert_eq!((e.detail.unwrap().status, e.content.as_str()), (CodeStatus::MemoryLimit, "Error: Code execution failed: out of memory"));
+    // An error of the code's own with that text is not.
+    let e = run_with("async () => { throw new Error(\"out of memory\"); }", &l).await;
+    assert_eq!(e.detail.unwrap().status, CodeStatus::Error, "{}", e.content);
+}
+
+#[tokio::test]
+async fn half_of_a_character_in_a_tools_arguments_reads_as_u_fffd() {
+    let e = run("async () => mock.lookup({ query: \"q\" + \"\u{1f600}\".slice(0, 1) })").await;
+    assert_eq!(e.content, "{\"result\":\"Entry for q\u{fffd}\"}");
+    let d = e.detail.unwrap();
+    assert_eq!((d.calls[0].arguments.clone(), d.calls[0].is_error), (json!({"query": "q\u{fffd}"}), false));
 }
 
 #[tokio::test]

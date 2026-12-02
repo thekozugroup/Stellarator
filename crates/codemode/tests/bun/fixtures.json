@@ -1414,6 +1414,69 @@
    }
   },
   {
+   "id": "interp/after-a-dollar",
+   "code": "async ($, v) => [await $`printf '%s|' $${\"HOME\"} \"$${\"HOME\"}\"`.text(), await $`echo Total: $${42}`.text()]",
+   "bun": {
+    "value": [
+     "$HOME|$HOME|",
+     "Total: $42\n"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/after-a-tilde",
+   "code": "async ($, v) => await $`printf '%s|' ~${\"root\"}`.text()",
+   "bun": {
+    "value": "~root|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/inside-braces",
+   "code": "async ($, v) => [await $`printf '%s|' {a,${\"b,c\"}}`.text(), await $`printf '<%s>' {${\"1..3\"}}`.text()]",
+   "bun": {
+    "value": [
+     "a|b,c|",
+     "<{1..3}>"
+    ],
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/dots-and-commas",
+   "code": "async ($, v) => await $`printf '%s|' ${\"../x\"} ${\"a..b\"} ${\"a,b\"}`.text()",
+   "bun": {
+    "value": "../x|a..b|a,b|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/in-a-comment",
+   "code": "async ($, v) => await $`printf '%s|' a # ${`x\nprintf '%s|' INJECTED`}`.text()",
+   "bun": {
+    "value": "a|",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "interp/lone-surrogate",
+   "code": "async ($, v) => await $`printf '%s|' ${\"a\\uD83D\"}`.text()",
+   "bun": {
+    "error": {
+     "name": "Error",
+     "message": "Shell script string contains invalid UTF-16"
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
    "id": "cwd/relative",
    "code": "async ($, v) => {\n    await $`mkdir -p sub/dir`.quiet();\n    return await $`sh -c 'basename \"$PWD\"'`.cwd(\"sub/dir\").text();\n  }",
    "bun": {
@@ -1474,6 +1537,36 @@
    }
   },
   {
+   "id": "cwd/missing-then-more",
+   "code": "async ($, v) => {\n    await $`touch keep.txt`.quiet();\n    try {\n      await $`echo start; rm -f keep.txt; echo after`.cwd(\"no-such-folder\").quiet();\n    } catch (e) {}\n    return await $`ls`.text();\n  }",
+   "bun": {
+    "value": "keep.txt\n",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/named-like-an-option",
+   "code": "async ($, v) => await $`pwd`.cwd(\"-P\").text()",
+   "bun": {
+    "error": {
+     "name": "Error",
+     "message": "No such file or directory"
+    },
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "cwd/empty-command",
+   "code": "async ($, v) => await $``.cwd(\".\").text()",
+   "bun": {
+    "value": "",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
    "id": "env/variable",
    "code": "async ($, v) => await $`/bin/sh -c 'printf %s \"$FOO\"'`.env({ FOO: \"bar baz\" }).text()",
    "bun": {
@@ -1523,6 +1616,15 @@
    "code": "async ($, v) => await $`/bin/sh -c 'test -n \"$TERM\" && printf set || printf unset'`.env({ FOO: \"x\" }).text()",
    "bun": {
     "value": "unset",
+    "stdout": "",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "env/lone-surrogate",
+   "code": "async ($, v) => await $`/bin/sh -c 'printf \"[%s]\" \"$X\"'`.env({ X: \"a\\uD83D\" }).text()",
+   "bun": {
+    "value": "[a�]",
     "stdout": "",
     "stderr": ""
    }

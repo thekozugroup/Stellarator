@@ -25,6 +25,7 @@
 //! outputs, and the reference harness that runs it on workerd.
 
 mod mcp;
+mod memory;
 mod repl;
 mod sandbox;
 mod url;

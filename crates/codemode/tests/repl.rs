@@ -4,7 +4,7 @@
 //! with Bun are in crates/engine/tests.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
@@ -16,10 +16,12 @@ use stellarator_codemode::{
 };
 
 /// A host that runs no real command: `say <text>` prints the text, `fail <n>` exits with n,
-/// `wait <seconds>` sleeps, `env <NAME>` prints a variable it was given.
+/// `wait <seconds>` sleeps, `env <NAME>` prints a variable it was given. Files live in a map; a
+/// write to a path that starts with `slow` takes 300 ms on a blocking thread, which goes on when
+/// its future is dropped, as the engine's file helpers do.
 #[derive(Default)]
 struct Fake {
-    files: Mutex<HashMap<String, String>>,
+    files: Arc<Mutex<HashMap<String, String>>>,
     commands: Mutex<Vec<String>>,
 }
 
@@ -54,8 +56,8 @@ impl ReplHost for Fake {
         Box::pin(async move {
             self.commands.lock().unwrap().push(command.clone());
             let ok = |stdout: String| Ok(ShellResult { exit_code: Some(0), stdout, ..ShellResult::default() });
-            // A command in another folder arrives as `cd 'dir' && command`.
-            let body = if command.starts_with("cd ") { command.split_once(" && ").map_or("", |(_, rest)| rest) } else { command.as_str() };
+            // A command in another folder arrives as `cd './dir' || exit 1`, then the command on the next line.
+            let body = if command.starts_with("cd ") { command.split_once('\n').map_or("", |(_, rest)| rest) } else { command.as_str() };
             let (name, rest) = body.split_once(' ').unwrap_or((body, ""));
             match name {
                 "say" => ok(format!("{rest}\n")),
@@ -83,6 +85,17 @@ impl ReplHost for Fake {
 
     fn file(&self, op: FileOp) -> BoxFuture<'_, Result<String, HostError>> {
         Box::pin(async move {
+            if let FileOp::Write { path, text } = &op {
+                if path.starts_with("slow") {
+                    let (files, path, text) = (self.files.clone(), path.clone(), text.clone());
+                    let wrote = tokio::task::spawn_blocking(move || {
+                        std::thread::sleep(Duration::from_millis(300));
+                        files.lock().unwrap().insert(path, text);
+                    });
+                    wrote.await.unwrap();
+                    return Ok(String::new());
+                }
+            }
             let mut files = self.files.lock().unwrap();
             match op {
                 FileOp::Read { path } => files.get(&path).cloned().ok_or_else(|| HostError::Thrown(format!("{path}: No such file or directory"))),
@@ -216,6 +229,8 @@ async fn a_name_can_be_declared_again() {
     assert_eq!(run(&s, &host, "let a; a === undefined").await.0["result"], true);
     // A `const` of an earlier script can be assigned: at the top level it is a `var`.
     assert_eq!(run(&s, &host, "b = 21; b").await.0["result"], 21);
+    // So within its own script too, and a top-level name read before its declaration is undefined.
+    assert_eq!(run(&s, &host, "const q = 1; q = 2; const r = [q, typeof early]; let early = 1; r").await.0["result"], json!([2, "undefined"]));
     // Inside one script the usual rule holds: nothing of it runs.
     let (v, e) = run(&s, &host, "marker = 'ran'; let z = 1; let z = 2;").await;
     assert_eq!(e.detail.unwrap().status, CodeStatus::SyntaxError);
@@ -341,7 +356,7 @@ async fn shell_commands_follow_buns_api() {
     // cwd and env.
     let v = run(&s, &host, "[await $`say in`.cwd('sub dir').text(), await $`env NAME`.env({ NAME: 'value', N: 5, GONE: undefined }).text()]").await.0;
     assert_eq!(v["result"], json!(["in\n", "value\n"]));
-    assert!(host.commands.lock().unwrap().contains(&"cd 'sub dir' && say in".to_string()));
+    assert!(host.commands.lock().unwrap().contains(&"cd './sub dir' || exit 1\nsay in".to_string()));
     assert_eq!(run(&s, &host, "$.env({ NAME: 'default' }); const t = await $`env NAME`.text(); $.env(undefined); [t, await $`env NAME`.text()]").await.0["result"], json!(["default\n", "\n"]));
     // `$` is a template tag.
     assert_eq!(once("$('say x')").await["error"], "Error: Please use '$' as a tagged template function: $`cmd arg1 arg2` (line 1)");
@@ -578,4 +593,256 @@ fn the_tool_declares_the_mcp_tools_under_their_claude_code_names() {
     // Nothing to offer: refused.
     let nothing: CodeModeOptions = serde_json::from_value(json!({"format": "repl", "shell": false, "helpers": {"read": false, "write": false, "edit": false}})).unwrap();
     assert!(code_tool(&[], &nothing).unwrap_err().contains("nothing to use"));
+}
+
+#[test]
+fn tools_whose_names_javascript_reads_its_own_way_are_refused() {
+    let named = |names: &[&str]| {
+        vec![SelectedServer {
+            server_id: 1,
+            name: "odd".into(),
+            transport: McpTransport::Http,
+            tools: names.iter().map(|n| tool(n, "A tool.", json!({"type": "object"}))).collect(),
+            instructions: None,
+        }]
+    };
+    let options: CodeModeOptions = serde_json::from_value(json!({"format": "repl", "tool_pattern": "{tool}"})).unwrap();
+    let refused = code_tool(&named(&["__proto__", "then", "toJSON", "fine"]), &options).unwrap_err();
+    for part in ["\"__proto__ of odd\" would be `tools.__proto__`", "\"then of odd\" would be `tools.then`", "\"toJSON of odd\" would be `tools.toJSON`", "mcp__{server}__{tool}"] {
+        assert!(refused.contains(part), "{part}: {refused}");
+    }
+    assert!(!refused.contains("fine"), "{refused}");
+    // With the default pattern the same tools are ordinary methods.
+    let options: CodeModeOptions = serde_json::from_value(json!({"format": "repl"})).unwrap();
+    let built = code_tool(&named(&["__proto__", "then", "toJSON"]), &options).unwrap();
+    let names: Vec<&str> = built.snapshot.namespaces[0].methods.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["mcp__odd____proto__", "mcp__odd__then", "mcp__odd__toJSON"]);
+}
+
+/// A session with `limits` changed by `change`.
+async fn session_with(change: impl FnOnce(&mut ReplLimits)) -> ReplSession {
+    let mut l = limits();
+    change(&mut l);
+    ReplSession::start(setup(l)).await.unwrap()
+}
+
+/// `run`, bounded: a script that never ends fails the test instead of hanging it.
+async fn bounded(session: &ReplSession, host: &Fake, code: &str, seconds: u64) -> (Value, Execution) {
+    tokio::time::timeout(Duration::from_secs(seconds), run(session, host, code)).await.unwrap_or_else(|_| panic!("still running after {seconds} s: {code}"))
+}
+
+#[tokio::test]
+async fn built_ins_a_script_replaced_do_not_stop_the_repl() {
+    let host = Fake::default();
+    let s = session_with(|l| l.timeout = Duration::from_secs(1)).await;
+    // What the REPL's own bookkeeping would call, replaced by code that never returns.
+    let (v, e) = bounded(&s, &host, "for (const name of ['clear', 'keys', 'forEach', 'get', 'set', 'delete']) Map.prototype[name] = function () { for (;;) {} };\nString.prototype.slice = function () { for (;;) {} };\n'patched'", 5).await;
+    assert_eq!((v["result"].clone(), e.detail.unwrap().status), (json!("patched"), CodeStatus::Ok));
+    let (v, _) = bounded(&s, &host, "console.log('out'); [await $`say x`.text(), await tools.mcp__mock__add({ a: 1, b: 2 })]", 5).await;
+    assert_eq!((v["result"].clone(), v["stdout"].clone()), (json!(["x\n", 3]), json!("out\n")));
+    // A result whose conversion never ends is the script's own: its time limit ends it.
+    let started = Instant::now();
+    let (v, e) = bounded(&s, &host, "Array.prototype.toJSON = function () { for (;;) {} };\n[1, 2]", 5).await;
+    assert_eq!(e.detail.unwrap().status, CodeStatus::Timeout, "{v}");
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    // A toJSON on every object that answers nothing: the script ends without a result.
+    let (v, e) = bounded(&s, &host, "delete Array.prototype.toJSON; Object.prototype.toJSON = () => undefined;\nconsole.log('still here');\n({ a: 1 })", 5).await;
+    assert_eq!((v.get("result"), v["stdout"].clone(), e.detail.unwrap().status), (None, json!("still here\n"), CodeStatus::Ok));
+    assert_eq!(bounded(&s, &host, "delete Object.prototype.toJSON; [1, 2].length", 5).await.0["result"], 2);
+}
+
+#[tokio::test]
+async fn what_a_script_does_to_the_built_ins_does_not_reach_the_repls_calls() {
+    let host = Fake::default();
+    let s = session().await;
+    let patch = "Object.prototype.error = 'polluted';\n\
+                 Promise.prototype.catch = function () { throw new Error('my own catch') };\n\
+                 Function.prototype.call = function () { throw new Error('my own call') };\n\
+                 Array.prototype.push = function () { return 0 };\n'patched'";
+    let (v, _) = run(&s, &host, patch).await;
+    assert_eq!(v["result"], "patched", "{v}");
+    let (v, e) = run(&s, &host, "await write('z.txt', 'z');\n[await read('z.txt'), await $`say ${['a b', 'c']}`.text(), await tools.mcp__mock__add({ a: 1, b: 2 })]").await;
+    assert_eq!(v["result"], json!(["z", "\"a b\" c\n", 3]), "{v}");
+    assert_eq!(v["toolsUsed"], json!(["Write", "Read", "Bash", "mcp__mock__add"]));
+    assert!(e.detail.unwrap().calls.iter().all(|c| !c.is_error));
+    // A script that throws still ends with its error, and the sample goes on. (The error's stack,
+    // and so its line, is built with the push this script replaced.)
+    let (v, e) = run(&s, &host, "throw new Error('mine')").await;
+    assert_eq!((v["error"].clone(), e.detail.unwrap().status), (json!("Error: mine"), CodeStatus::Error));
+}
+
+#[tokio::test]
+async fn half_of_a_character_never_becomes_an_empty_call() {
+    let host = Fake::default();
+    let s = session().await;
+    let lone = "const lone = '\u{1f600}'.slice(0, 1);\n";
+    // A command with it is refused, as in Bun, and nothing runs.
+    let (v, e) = run(&s, &host, &format!("{lone}await $`say ${{lone}}`.text().catch((e) => e.message)")).await;
+    assert_eq!(v["result"], "Shell script string contains invalid UTF-16");
+    assert!(e.detail.unwrap().calls.is_empty() && host.commands.lock().unwrap().is_empty());
+    // In a variable's value it becomes U+FFFD, as in Bun.
+    assert_eq!(run(&s, &host, &format!("{lone}await $`env NAME`.env({{ NAME: 'a' + lone }}).text()")).await.0["result"], "a\u{fffd}\n");
+    // No file name can hold it.
+    let (v, _) = run(&s, &host, &format!("{lone}await write('w' + lone, 'x').catch((e) => e.message)")).await;
+    assert_eq!(v["result"], "write(path, text): path has half of a character (a lone UTF-16 surrogate), which no file name can hold");
+    // In a text, a tool's argument or the output it is U+FFFD, and the call runs with all its arguments.
+    let (v, e) = run(&s, &host, &format!("{lone}await write('t.txt', 'note ' + lone);\nconsole.log('out ' + lone);\n[await read('t.txt'), await tools.mcp__mock__lookup({{ query: 'q' + lone, [lone]: 1 }}), 'r' + lone]")).await;
+    assert_eq!(v["result"], json!(["note \u{fffd}", "Entry for q\u{fffd}", "r\u{fffd}"]), "{v}");
+    assert_eq!(v["stdout"], "out \u{fffd}\n");
+    let calls = e.detail.unwrap().calls;
+    assert_eq!(calls[2].arguments, json!({"query": "q\u{fffd}", "\u{fffd}": 1}));
+    // A thrown error, and output cut in the middle of a pair, leave the sample going.
+    assert_eq!(run(&s, &host, &format!("{lone}throw new Error('bad ' + lone)")).await.0["error"], "Error: bad \u{fffd} (line 2)");
+    let (v, e) = run(&s, &host, "console.log('\u{1f600}'.repeat(600000)); 'done'").await;
+    assert_eq!(v["result"], "done");
+    let kept = e.detail.unwrap().stdout.unwrap();
+    assert!(kept.starts_with('\u{1f600}') && kept.ends_with("\u{1f600}\n") && !kept.contains('\u{fffd}'), "{}", kept.len());
+}
+
+#[tokio::test]
+async fn work_left_running_after_a_timeout_does_not_reach_the_next_script() {
+    let host = Fake::default();
+    let s = session_with(|l| l.timeout = Duration::from_secs(2)).await;
+    let chains = "globalThis.ticks = 0;\nfor (let i = 0; i < 20000; i++) (async () => { for (;;) { await null; if (++ticks % 100000 === 0) { console.log('tick from script 1'); $`say from script 1`.quiet().catch(() => {}); } } })();\nawait new Promise(() => {});";
+    let (v, e) = bounded(&s, &host, chains, 15).await;
+    assert_eq!(e.detail.unwrap().status, CodeStatus::Timeout, "{v}");
+    // Each interrupt ends one chain, and QuickJS checks for one only every 10,000 steps: most of
+    // the chains outlive the second after the timeout, and a fresh context takes over.
+    let error = v["error"].as_str().unwrap();
+    assert!(error.starts_with("The script ran past its time limit of 2 seconds and was stopped. What the script left running could not be stopped, so the REPL was started again"), "{error}");
+    let (v, e) = bounded(&s, &host, "console.log('second'); typeof ticks", 15).await;
+    assert_eq!((v["stdout"].clone(), v["result"].clone(), e.detail.as_ref().unwrap().calls.len()), (json!("second\n"), json!("undefined"), 0), "{v}");
+}
+
+#[tokio::test]
+async fn running_out_of_memory_while_taking_an_answer_ends_the_script_at_once() {
+    let host = Fake::default();
+    host.files.lock().unwrap().insert("big.txt".into(), "x".repeat(1 << 20));
+    let s = session_with(|l| {
+        l.memory_bytes = 8 << 20;
+        l.timeout = Duration::from_secs(10);
+    })
+    .await;
+    let started = Instant::now();
+    let (v, e) = bounded(&s, &host, "globalThis.kept = [];\nfor (let i = 0; i < 50; i++) { console.log('before ' + i); kept.push(await read('big.txt')); }", 20).await;
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    let detail = e.detail.unwrap();
+    assert_eq!((detail.status, v["error"].as_str()), (CodeStatus::MemoryLimit, Some("The script ran out of memory: the limit is 8 MB.")), "{v}");
+    // The read whose answer did not fit is not recorded as one the script got.
+    let last = detail.calls.last().unwrap();
+    assert!(last.is_error && last.result.contains("ran out of memory"), "{last:?}");
+    // What the script keeps counts for the next one, and the model is told so.
+    let (v, e) = run(&s, &host, "const more = []; for (let i = 0; i < 8; i++) more.push('y'.repeat(1 << 20)); more.length").await;
+    assert_eq!(e.detail.unwrap().status, CodeStatus::MemoryLimit, "{v}");
+    assert!(v["error"].as_str().unwrap().ends_with("What earlier scripts keep in variables counts toward it: set what is no longer needed to null."), "{v}");
+    assert_eq!(run(&s, &host, "kept = null; more = null; [1, 2, 3].map((x) => x * 2)").await.0["result"], json!([2, 4, 6]));
+}
+
+#[tokio::test]
+async fn a_memory_error_that_could_not_be_made_is_still_a_memory_error() {
+    let host = Fake::default();
+    let s = session_with(|l| l.memory_bytes = 16 << 20).await;
+    // Small objects to the last byte: QuickJS cannot make its error, and throws null.
+    let (v, e) = run(&s, &host, "let head = null;\nfor (;;) head = { next: head };").await;
+    assert_eq!((v["error"].as_str(), e.detail.unwrap().status), (Some("The script ran out of memory: the limit is 16 MB."), CodeStatus::MemoryLimit));
+    // The memory is still held: a script that needs a little more ends the same way, and says why.
+    let (v, e) = run(&s, &host, "const many = []; for (let i = 0; i < 100000; i++) many.push({ i }); many.length").await;
+    assert_eq!(e.detail.unwrap().status, CodeStatus::MemoryLimit, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("set what is no longer needed to null"), "{v}");
+    let (v, _) = run(&s, &host, "head = null; many = null; [1, 2, 3].map((x) => x * 2)").await;
+    assert_eq!(v["result"], json!([2, 4, 6]), "{v}");
+    // A script that throws its own error with that text is not out of memory.
+    let (v, e) = run(&s, &host, "throw new Error('out of memory')").await;
+    assert_eq!((v["error"].as_str(), e.detail.unwrap().status), (Some("Error: out of memory (line 1)"), CodeStatus::Error));
+}
+
+#[tokio::test]
+async fn calls_over_the_limit_are_counted_not_recorded() {
+    let host = Fake::default();
+    host.files.lock().unwrap().insert("a.txt".into(), "a".into());
+    let s = session_with(|l| l.store_chars = 100).await;
+    let (v, e) = run(&s, &host, "const all = [];\nfor (let i = 0; i < 1500; i++) all.push(read('a.txt').catch((e) => e.message));\n(await Promise.all(all)).filter((m) => m.startsWith('Too many')).length").await;
+    assert_eq!(v["result"], 500);
+    let calls = e.detail.unwrap().calls;
+    assert_eq!(calls.len(), 1001);
+    assert_eq!(calls[1000].result, "Too many calls in one script (the limit is 1000). This call and the 499 after it were refused.");
+    // Long texts are stored cut, and say so: the path, a written text, a command.
+    let long = "p".repeat(300);
+    let (_, e) = run(&s, &host, &format!("await read('{long}').catch(() => {{}}); await write('w.txt', 'x'.repeat(500)); await $`say ${{'y'.repeat(500)}}`.quiet()")).await;
+    let calls = e.detail.unwrap().calls;
+    assert!(calls[0].arguments["path"].as_str().unwrap().len() < 200 && calls.iter().all(|c| c.truncated), "{calls:?}");
+    assert_eq!(calls[1].result, "Wrote w.txt.");
+}
+
+#[tokio::test]
+async fn a_write_still_running_when_its_script_ends_is_recorded_as_it_ended() {
+    let host = Fake::default();
+    let s = session().await;
+    let (v, e) = run(&s, &host, "write('slow-x.txt', 'v2'); 'returned'").await;
+    assert_eq!(v["result"], "returned");
+    let call = &e.detail.unwrap().calls[0];
+    assert_eq!((call.is_error, call.result.as_str()), (false, "Wrote slow-x.txt."));
+    assert_eq!(run(&s, &host, "await read('slow-x.txt')").await.0["result"], "v2");
+}
+
+#[tokio::test]
+async fn a_call_kept_from_an_ended_script_answers_at_once() {
+    let host = Fake::default();
+    let s = session().await;
+    run(&s, &host, "globalThis.p = tools.mcp__mock__slow({ seconds: 5 }); globalThis.c = $`wait 5`.quiet(); c.run(); 'started'").await;
+    let started = Instant::now();
+    let (v, _) = run(&s, &host, "[await p.catch((e) => e.message), await c.catch((e) => e.message)]").await;
+    let ended = "The script that made this call ended before the call finished.";
+    assert_eq!(v["result"], json!([ended, ended]));
+    assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
+}
+
+#[tokio::test]
+async fn values_go_where_bash_reads_them_as_words_or_not_at_all() {
+    let host = Fake::default();
+    let s = session().await;
+    let command = |code: String| {
+        let (host, s) = (&host, &s);
+        async move {
+            let (v, _) = run(s, host, &format!("await {code}.nothrow().quiet(); 0")).await;
+            assert_eq!(v["result"], 0, "{v}");
+            host.commands.lock().unwrap().last().cloned().unwrap()
+        }
+    };
+    let refused = |code: &'static str| {
+        let (host, s) = (&host, &s);
+        async move {
+            let before = host.commands.lock().unwrap().len();
+            let (v, _) = run(s, host, &format!("const v = 'x; touch pwned.txt';\nawait {code}.nothrow()")).await;
+            assert_eq!(host.commands.lock().unwrap().len(), before, "{code}");
+            v["error"].as_str().unwrap_or_else(|| panic!("{code}: {v}")).to_string()
+        }
+    };
+    // After a here-document, values are words again, whatever its text holds.
+    let after = command("$`cat > a.txt <<'EOF'\nIt's a \"readme\".\nEOF\nrm -f ${'my notes.txt'}`".into()).await;
+    assert_eq!(after, "cat > a.txt <<'EOF'\nIt's a \"readme\".\nEOF\nrm -f \"my notes.txt\"");
+    let tabs = command("$`cat <<-END && say ${'a b'}\n\tdon't\n\tEND\nsay ${'c d'}`".into()).await;
+    assert_eq!(tabs, "cat <<-END && say \"a b\"\n\tdon't\n\tEND\nsay \"c d\"");
+    // In a here-document's text or delimiter, or inside backticks: refused.
+    let text = refused("$`cat > f <<'EOF'\n${v}\nEOF`").await;
+    assert!(text.starts_with("Error: A value cannot go inside the text of a here-document (<<)") && text.contains("write(path, text)"), "{text}");
+    assert!(refused("$`cat > f <<EOF\nnote: ${v}\nEOF`").await.contains("text of a here-document"));
+    assert!(refused("$`cat <<${v}`").await.contains("the delimiter of a here-document"));
+    assert!(refused("$`echo ${{ raw: '`' }}${v}`").await.contains("inside backticks"));
+    // A comment: the value stays in it.
+    assert_eq!(command("$`say build # ${'fixes #12\\nsay INJECTED #'}`".into()).await, "say build # \"fixes #12 say INJECTED #\"");
+    let comment = command("$`\n# ${'Fix login'} isn't merged\nsay ${'main; say INJECTED'}\n`".into()).await;
+    assert_eq!(comment, "\n# \"Fix login\" isn't merged\nsay \"main; say INJECTED\"\n");
+    // A `case` or a comment inside $(...): where it ends is not known, so what follows is refused.
+    assert!(refused("$`echo \"$(case x in x) echo ${v};; esac)\"`").await.contains("`case` inside $(...)"));
+    assert!(refused("$`echo $(say a # )\n) ${v}`").await.contains("a comment inside $(...)"));
+    // Arithmetic is neither a comment nor a here-document.
+    assert_eq!(command("$`say $(( 16#ff << 1 )) ${'a b'}`".into()).await, "say $(( 16#ff << 1 )) \"a b\"");
+    // A value never joins what stands before it into a parameter, a home folder or a brace expansion.
+    assert_eq!(command("$`say $${'HOME'} \"$${'HOME'}\" ~${'root'}`".into()).await, r#"say \$HOME "\$HOME" ~"root""#);
+    assert_eq!(command("$`say {a,${'b,c'}} {${'1..3'}} ${'../x'}`".into()).await, r#"say {a,"b,c"} {"1..3"} "../x""#);
+    // A folder: `cd` on a line of its own, and a relative one never read as an option.
+    host.commands.lock().unwrap().clear();
+    run(&s, &host, "await $`say a; say b`.cwd('-P').nothrow(); await $``.cwd('/tmp').nothrow()").await;
+    assert_eq!(*host.commands.lock().unwrap(), ["cd './-P' || exit 1\nsay a; say b", "cd '/tmp' || exit 1\n"]);
 }
