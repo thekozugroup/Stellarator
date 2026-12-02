@@ -435,7 +435,8 @@ jobs:
             if [ -n "$c" ] && [ -f "$c" ]; then iscc=$c; break; fi
           done
           if [ -z "$iscc" ]; then echo "::error::ISCC.exe (Inno Setup 6) not found"; exit 1; fi
-          "$iscc" /Q "$(cygpath -w "$iss")"
+          # Not converted by MSYS: /Q is an option of ISCC, not a path.
+          MSYS_NO_PATHCONV=1 "$iscc" /Q "$(cygpath -w "$iss")"
           ls -la app/.nsh/out
 
       - name: MSI (WiX)

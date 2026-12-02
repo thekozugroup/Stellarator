@@ -196,7 +196,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-buffer 54.3.1
 
@@ -219,7 +219,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-cast 54.3.1
 
@@ -242,7 +242,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-data 54.3.1
 
@@ -265,7 +265,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-ipc 54.3.1
 
@@ -288,7 +288,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-json 54.3.1
 
@@ -311,7 +311,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-schema 54.3.1
 
@@ -334,7 +334,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### arrow-select 54.3.1
 
@@ -357,7 +357,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### ash 0.38.0+1.3.281
 
@@ -413,7 +413,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: AWS-LibCrypto
 - Copyright:
   - Copyright Amazon.com, Inc. or its affiliates.
-- Texts: [Text 94](#text-94-several-licenses-apache-license-20-isc-license) (`LICENSE`)
+- Texts: [Text 95](#text-95-several-licenses-apache-license-20-isc-license) (`LICENSE`)
 
 ### aws-lc-sys 0.47.0
 
@@ -433,7 +433,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2008 Google Inc.
   - Copyright (c) The Go Authors. All rights reserved.
   - Copyright (c) 2015-2020 the fiat-crypto authors (see
-- Texts: [Text 66](#text-66-mit-license) (`aws-lc/third_party/fiat/LICENSE`), [Text 91](#text-91-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`LICENSE`), [Text 91](#text-91-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`aws-lc/LICENSE`)
+- Texts: [Text 66](#text-66-mit-license) (`aws-lc/third_party/fiat/LICENSE`), [Text 92](#text-92-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`LICENSE`), [Text 92](#text-92-several-licenses-apache-license-20-bsd-3-clause-license-isc-license-mit-license) (`aws-lc/LICENSE`)
 
 ### axum 0.8.9
 
@@ -701,7 +701,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app, web UI
 - Copyright:
   - Copyright (c) 2014, Kang Seonghoon.
-- Texts: [Text 95](#text-95-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
+- Texts: [Text 96](#text-96-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
 
 ### codespan-reporting 0.13.1
 
@@ -859,7 +859,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2019 The Crossbeam Project Developers
   - Copyright (c) 2009 The Go Authors. All rights reserved.
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 92](#text-92-several-licenses-apache-license-20-bsd-3-clause-license-mit-license) (`LICENSE-THIRD-PARTY`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 62](#text-62-mit-license) (`LICENSE-MIT`), [Text 93](#text-93-several-licenses-apache-license-20-bsd-3-clause-license-mit-license) (`LICENSE-THIRD-PARTY`)
 
 ### crossbeam-queue 0.3.14
 
@@ -1986,7 +1986,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 93](#text-93-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-parse-float 1.0.6
 
@@ -1997,7 +1997,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 93](#text-93-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-parse-integer 1.0.6
 
@@ -2008,7 +2008,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 93](#text-93-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-util 1.0.7
 
@@ -2026,7 +2026,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 93](#text-93-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### lexical-write-integer 1.0.6
 
@@ -2037,7 +2037,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2009 The Go Authors. All rights reserved.
   - Copyright 2014, the V8 project authors. All rights reserved.
   - Copyright (c) 2013 Andreas Samoljuk
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 93](#text-93-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE-APACHE`), [Text 61](#text-61-mit-license) (`LICENSE-MIT`), [Text 94](#text-94-several-licenses-apache-license-20-boost-software-license-10-bsd-3-clause-license-mit-license) (`LICENSE.md`)
 
 ### libc 0.2.191
 
@@ -2071,7 +2071,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright © 2003-2009 Bruce D. Evans or
   - Copyright © 2008 Stephen L. Moshier or
   - Copyright © 2017-2018 Arm Limited
-- Texts: [Text 96](#text-96-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
+- Texts: [Text 97](#text-97-several-licenses-apache-license-20-mit-license) (`LICENSE.txt`)
 
 ### libsqlite3-sys 0.30.1
 
@@ -2080,7 +2080,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Authors: The rusqlite developers
 - Copyright:
   - Copyright (c) 2014-2021 The rusqlite developers
-- Texts: [Text 61](#text-61-mit-license) (`LICENSE`), [Text 87](#text-87-notice-in-the-source-of-libsqlite3-sys) (`sqlite3/sqlite3.c: notice`)
+- Texts: [Text 61](#text-61-mit-license) (`LICENSE`), [Text 88](#text-88-notice-in-the-source-of-libsqlite3-sys) (`sqlite3/sqlite3.c: notice`)
 
 ### linux-raw-sys 0.12.1
 
@@ -2344,7 +2344,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) 2017-2019 Miles Johnson
   - Copyright © 1991-2026 Unicode, Inc.
   - Copyright 2026 Longbridge \<https://longbridge.com\>
-- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 89](#text-89-sil-open-font-license-11) (`fonts/katex.LICENSE.txt`), [Text 102](#text-102-several-licenses-unicode-license-v3-mit-license) (`src/emoji_picker/emoji.LICENSE.txt`)
+- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 90](#text-90-sil-open-font-license-11) (`fonts/katex.LICENSE.txt`), [Text 102](#text-102-several-licenses-unicode-license-v3-mit-license) (`src/emoji_picker/emoji.LICENSE.txt`)
 
 ### nsh-core 0.6.1
 
@@ -2412,7 +2412,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright (c) Feross Aboukhadijeh, and other contributors.
   - Copyright (c) 2013 James Halliday
   - Copyright 2026 Longbridge \<https://longbridge.com\>
-- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`third_party/browser-path/LICENSE`), [Text 98](#text-98-several-licenses-bsd-3-clause-license-mit-license) (`third_party/browser-buffer/LICENSES.txt`), [Text 99](#text-99-several-licenses-bsd-3-clause-license-mit-license) (`web/browser/LICENSES.txt`)
+- Texts: [Text 4](#text-4-apache-license-20) (`nsh-LICENSE-APACHE`), [Text 64](#text-64-mit-license) (`third_party/browser-path/LICENSE`), [Text 99](#text-99-several-licenses-bsd-3-clause-license-mit-license) (`third_party/browser-buffer/LICENSES.txt`), [Text 100](#text-100-several-licenses-bsd-3-clause-license-mit-license) (`web/browser/LICENSES.txt`)
 
 ### nsh-platform-windows 0.6.1
 
@@ -2659,7 +2659,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Source: <https://crates.io/crates/option-ext/0.2.0>
 - Authors: Simon Ochsenreither \<simon@ochsenreither.de\>
 - Note: Source code: https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate (the package as published), listed at https://crates.io/crates/option-ext/0.2.0.
-- Texts: [Text 101](#text-101-several-licenses-mozilla-public-license-20-gnu-lesser-general-public-license-21) (`LICENSE.txt`)
+- Texts: [Text 86](#text-86-mozilla-public-license-20) (`LICENSE.txt`)
 
 ### option-operations 0.6.1
 
@@ -2762,7 +2762,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
   - Copyright 2000-2019 Kitware, Inc. and Contributors
   - Copyright 2016 The Apache Software Foundation
   - Copyright 2013-2019 The Apache Software Foundation
-- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 86](#text-86-notice-of-arrow-array) (`NOTICE.txt`)
+- Texts: [Text 1](#text-1-apache-license-20) (`LICENSE.txt`), [Text 87](#text-87-notice-of-arrow-array) (`NOTICE.txt`)
 
 ### percent-encoding 2.3.2
 
@@ -3151,7 +3151,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Ships in: Docker image, macOS app, Windows app, Linux app
 - Copyright:
   - Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
-- Texts: [Text 97](#text-97-several-licenses-apache-license-20-mit-license) (`LICENSE`)
+- Texts: [Text 98](#text-98-several-licenses-apache-license-20-mit-license) (`LICENSE`)
 
 ### ropey 1.6.1
 
@@ -4753,7 +4753,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Source: <https://github.com/rsms/inter>
 - Copyright:
   - Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
-- Texts: [Text 88](#text-88-sil-open-font-license-11) (`Inter-LICENSE.txt`)
+- Texts: [Text 89](#text-89-sil-open-font-license-11) (`Inter-LICENSE.txt`)
 
 ### Roboto Mono (font)
 
@@ -4763,7 +4763,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Source: <https://github.com/googlefonts/robotomono>
 - Copyright:
   - Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono)
-- Texts: [Text 90](#text-90-sil-open-font-license-11) (`RobotoMono-LICENSE.txt`)
+- Texts: [Text 91](#text-91-sil-open-font-license-11) (`RobotoMono-LICENSE.txt`)
 
 ### Lucide (icons)
 
@@ -4774,7 +4774,7 @@ The desktop app shows this file in Settings > About > Third-party notices, and t
 - Copyright:
   - Copyright (c) 2026 Lucide Icons and Contributors
   - Copyright (c) 2013-present Cole Bemis
-- Texts: [Text 100](#text-100-several-licenses-isc-license-mit-license) (`LICENSE.txt`)
+- Texts: [Text 101](#text-101-several-licenses-isc-license-mit-license) (`LICENSE.txt`)
 
 ### acorn 8.19.0 (JavaScript)
 
@@ -8731,7 +8731,387 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 86: NOTICE of arrow-array
+### Text 86: Mozilla Public License 2.0
+
+Used by: option-ext 0.2.0
+
+````text
+Mozilla Public License Version 2.0
+==================================
+
+1. Definitions
+--------------
+
+1.1. "Contributor"
+    means each individual or legal entity that creates, contributes to
+    the creation of, or owns Covered Software.
+
+1.2. "Contributor Version"
+    means the combination of the Contributions of others (if any) used
+    by a Contributor and that particular Contributor's Contribution.
+
+1.3. "Contribution"
+    means Covered Software of a particular Contributor.
+
+1.4. "Covered Software"
+    means Source Code Form to which the initial Contributor has attached
+    the notice in Exhibit A, the Executable Form of such Source Code
+    Form, and Modifications of such Source Code Form, in each case
+    including portions thereof.
+
+1.5. "Incompatible With Secondary Licenses"
+    means
+
+    (a) that the initial Contributor has attached the notice described
+        in Exhibit B to the Covered Software; or
+
+    (b) that the Covered Software was made available under the terms of
+        version 1.1 or earlier of the License, but not also under the
+        terms of a Secondary License.
+
+1.6. "Executable Form"
+    means any form of the work other than Source Code Form.
+
+1.7. "Larger Work"
+    means a work that combines Covered Software with other material, in
+    a separate file or files, that is not Covered Software.
+
+1.8. "License"
+    means this document.
+
+1.9. "Licensable"
+    means having the right to grant, to the maximum extent possible,
+    whether at the time of the initial grant or subsequently, any and
+    all of the rights conveyed by this License.
+
+1.10. "Modifications"
+    means any of the following:
+
+    (a) any file in Source Code Form that results from an addition to,
+        deletion from, or modification of the contents of Covered
+        Software; or
+
+    (b) any new file in Source Code Form that contains any Covered
+        Software.
+
+1.11. "Patent Claims" of a Contributor
+    means any patent claim(s), including without limitation, method,
+    process, and apparatus claims, in any patent Licensable by such
+    Contributor that would be infringed, but for the grant of the
+    License, by the making, using, selling, offering for sale, having
+    made, import, or transfer of either its Contributions or its
+    Contributor Version.
+
+1.12. "Secondary License"
+    means either the GNU General Public License, Version 2.0, the GNU
+    Lesser General Public License, Version 2.1, the GNU Affero General
+    Public License, Version 3.0, or any later versions of those
+    licenses.
+
+1.13. "Source Code Form"
+    means the form of the work preferred for making modifications.
+
+1.14. "You" (or "Your")
+    means an individual or a legal entity exercising rights under this
+    License. For legal entities, "You" includes any entity that
+    controls, is controlled by, or is under common control with You. For
+    purposes of this definition, "control" means (a) the power, direct
+    or indirect, to cause the direction or management of such entity,
+    whether by contract or otherwise, or (b) ownership of more than
+    fifty percent (50%) of the outstanding shares or beneficial
+    ownership of such entity.
+
+2. License Grants and Conditions
+--------------------------------
+
+2.1. Grants
+
+Each Contributor hereby grants You a world-wide, royalty-free,
+non-exclusive license:
+
+(a) under intellectual property rights (other than patent or trademark)
+    Licensable by such Contributor to use, reproduce, make available,
+    modify, display, perform, distribute, and otherwise exploit its
+    Contributions, either on an unmodified basis, with Modifications, or
+    as part of a Larger Work; and
+
+(b) under Patent Claims of such Contributor to make, use, sell, offer
+    for sale, have made, import, and otherwise transfer either its
+    Contributions or its Contributor Version.
+
+2.2. Effective Date
+
+The licenses granted in Section 2.1 with respect to any Contribution
+become effective for each Contribution on the date the Contributor first
+distributes such Contribution.
+
+2.3. Limitations on Grant Scope
+
+The licenses granted in this Section 2 are the only rights granted under
+this License. No additional rights or licenses will be implied from the
+distribution or licensing of Covered Software under this License.
+Notwithstanding Section 2.1(b) above, no patent license is granted by a
+Contributor:
+
+(a) for any code that a Contributor has removed from Covered Software;
+    or
+
+(b) for infringements caused by: (i) Your and any other third party's
+    modifications of Covered Software, or (ii) the combination of its
+    Contributions with other software (except as part of its Contributor
+    Version); or
+
+(c) under Patent Claims infringed by Covered Software in the absence of
+    its Contributions.
+
+This License does not grant any rights in the trademarks, service marks,
+or logos of any Contributor (except as may be necessary to comply with
+the notice requirements in Section 3.4).
+
+2.4. Subsequent Licenses
+
+No Contributor makes additional grants as a result of Your choice to
+distribute the Covered Software under a subsequent version of this
+License (see Section 10.2) or under the terms of a Secondary License (if
+permitted under the terms of Section 3.3).
+
+2.5. Representation
+
+Each Contributor represents that the Contributor believes its
+Contributions are its original creation(s) or it has sufficient rights
+to grant the rights to its Contributions conveyed by this License.
+
+2.6. Fair Use
+
+This License is not intended to limit any rights You have under
+applicable copyright doctrines of fair use, fair dealing, or other
+equivalents.
+
+2.7. Conditions
+
+Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses granted
+in Section 2.1.
+
+3. Responsibilities
+-------------------
+
+3.1. Distribution of Source Form
+
+All distribution of Covered Software in Source Code Form, including any
+Modifications that You create or to which You contribute, must be under
+the terms of this License. You must inform recipients that the Source
+Code Form of the Covered Software is governed by the terms of this
+License, and how they can obtain a copy of this License. You may not
+attempt to alter or restrict the recipients' rights in the Source Code
+Form.
+
+3.2. Distribution of Executable Form
+
+If You distribute Covered Software in Executable Form then:
+
+(a) such Covered Software must also be made available in Source Code
+    Form, as described in Section 3.1, and You must inform recipients of
+    the Executable Form how they can obtain a copy of such Source Code
+    Form by reasonable means in a timely manner, at a charge no more
+    than the cost of distribution to the recipient; and
+
+(b) You may distribute such Executable Form under the terms of this
+    License, or sublicense it under different terms, provided that the
+    license for the Executable Form does not attempt to limit or alter
+    the recipients' rights in the Source Code Form under this License.
+
+3.3. Distribution of a Larger Work
+
+You may create and distribute a Larger Work under terms of Your choice,
+provided that You also comply with the requirements of this License for
+the Covered Software. If the Larger Work is a combination of Covered
+Software with a work governed by one or more Secondary Licenses, and the
+Covered Software is not Incompatible With Secondary Licenses, this
+License permits You to additionally distribute such Covered Software
+under the terms of such Secondary License(s), so that the recipient of
+the Larger Work may, at their option, further distribute the Covered
+Software under the terms of either this License or such Secondary
+License(s).
+
+3.4. Notices
+
+You may not remove or alter the substance of any license notices
+(including copyright notices, patent notices, disclaimers of warranty,
+or limitations of liability) contained within the Source Code Form of
+the Covered Software, except that You may alter any license notices to
+the extent required to remedy known factual inaccuracies.
+
+3.5. Application of Additional Terms
+
+You may choose to offer, and to charge a fee for, warranty, support,
+indemnity or liability obligations to one or more recipients of Covered
+Software. However, You may do so only on Your own behalf, and not on
+behalf of any Contributor. You must make it absolutely clear that any
+such warranty, support, indemnity, or liability obligation is offered by
+You alone, and You hereby agree to indemnify every Contributor for any
+liability incurred by such Contributor as a result of warranty, support,
+indemnity or liability terms You offer. You may include additional
+disclaimers of warranty and limitations of liability specific to any
+jurisdiction.
+
+4. Inability to Comply Due to Statute or Regulation
+---------------------------------------------------
+
+If it is impossible for You to comply with any of the terms of this
+License with respect to some or all of the Covered Software due to
+statute, judicial order, or regulation then You must: (a) comply with
+the terms of this License to the maximum extent possible; and (b)
+describe the limitations and the code they affect. Such description must
+be placed in a text file included with all distributions of the Covered
+Software under this License. Except to the extent prohibited by statute
+or regulation, such description must be sufficiently detailed for a
+recipient of ordinary skill to be able to understand it.
+
+5. Termination
+--------------
+
+5.1. The rights granted under this License will terminate automatically
+if You fail to comply with any of its terms. However, if You become
+compliant, then the rights granted under this License from a particular
+Contributor are reinstated (a) provisionally, unless and until such
+Contributor explicitly and finally terminates Your grants, and (b) on an
+ongoing basis, if such Contributor fails to notify You of the
+non-compliance by some reasonable means prior to 60 days after You have
+come back into compliance. Moreover, Your grants from a particular
+Contributor are reinstated on an ongoing basis if such Contributor
+notifies You of the non-compliance by some reasonable means, this is the
+first time You have received notice of non-compliance with this License
+from such Contributor, and You become compliant prior to 30 days after
+Your receipt of the notice.
+
+5.2. If You initiate litigation against any entity by asserting a patent
+infringement claim (excluding declaratory judgment actions,
+counter-claims, and cross-claims) alleging that a Contributor Version
+directly or indirectly infringes any patent, then the rights granted to
+You by any and all Contributors for the Covered Software under Section
+2.1 of this License shall terminate.
+
+5.3. In the event of termination under Sections 5.1 or 5.2 above, all
+end user license agreements (excluding distributors and resellers) which
+have been validly granted by You or Your distributors under this License
+prior to termination shall survive termination.
+
+************************************************************************
+*                                                                      *
+*  6. Disclaimer of Warranty                                           *
+*  -------------------------                                           *
+*                                                                      *
+*  Covered Software is provided under this License on an "as is"       *
+*  basis, without warranty of any kind, either expressed, implied, or  *
+*  statutory, including, without limitation, warranties that the       *
+*  Covered Software is free of defects, merchantable, fit for a        *
+*  particular purpose or non-infringing. The entire risk as to the     *
+*  quality and performance of the Covered Software is with You.        *
+*  Should any Covered Software prove defective in any respect, You     *
+*  (not any Contributor) assume the cost of any necessary servicing,   *
+*  repair, or correction. This disclaimer of warranty constitutes an   *
+*  essential part of this License. No use of any Covered Software is   *
+*  authorized under this License except under this disclaimer.         *
+*                                                                      *
+************************************************************************
+
+************************************************************************
+*                                                                      *
+*  7. Limitation of Liability                                          *
+*  --------------------------                                          *
+*                                                                      *
+*  Under no circumstances and under no legal theory, whether tort      *
+*  (including negligence), contract, or otherwise, shall any           *
+*  Contributor, or anyone who distributes Covered Software as          *
+*  permitted above, be liable to You for any direct, indirect,         *
+*  special, incidental, or consequential damages of any character      *
+*  including, without limitation, damages for lost profits, loss of    *
+*  goodwill, work stoppage, computer failure or malfunction, or any    *
+*  and all other commercial damages or losses, even if such party      *
+*  shall have been informed of the possibility of such damages. This   *
+*  limitation of liability shall not apply to liability for death or   *
+*  personal injury resulting from such party's negligence to the       *
+*  extent applicable law prohibits such limitation. Some               *
+*  jurisdictions do not allow the exclusion or limitation of           *
+*  incidental or consequential damages, so this exclusion and          *
+*  limitation may not apply to You.                                    *
+*                                                                      *
+************************************************************************
+
+8. Litigation
+-------------
+
+Any litigation relating to this License may be brought only in the
+courts of a jurisdiction where the defendant maintains its principal
+place of business and such litigation shall be governed by laws of that
+jurisdiction, without reference to its conflict-of-law provisions.
+Nothing in this Section shall prevent a party's ability to bring
+cross-claims or counter-claims.
+
+9. Miscellaneous
+----------------
+
+This License represents the complete agreement concerning the subject
+matter hereof. If any provision of this License is held to be
+unenforceable, such provision shall be reformed only to the extent
+necessary to make it enforceable. Any law or regulation which provides
+that the language of a contract shall be construed against the drafter
+shall not be used to construe this License against a Contributor.
+
+10. Versions of the License
+---------------------------
+
+10.1. New Versions
+
+Mozilla Foundation is the license steward. Except as provided in Section
+10.3, no one other than the license steward has the right to modify or
+publish new versions of this License. Each version will be given a
+distinguishing version number.
+
+10.2. Effect of New Versions
+
+You may distribute the Covered Software under the terms of the version
+of the License under which You originally received the Covered Software,
+or under the terms of any subsequent version published by the license
+steward.
+
+10.3. Modified Versions
+
+If you create software not governed by this License, and you want to
+create a new license for such software, you may create and use a
+modified version of this License if you rename the license and remove
+any references to the name of the license steward (except to note that
+such modified license differs from this License).
+
+10.4. Distributing Source Code Form that is Incompatible With Secondary
+Licenses
+
+If You choose to distribute Source Code Form that is Incompatible With
+Secondary Licenses under the terms of this version of the License, the
+notice described in Exhibit B of this License must be attached.
+
+Exhibit A - Source Code Form License Notice
+-------------------------------------------
+
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+If it is not possible or desirable to put the notice in a particular
+file, then You may include the notice in a location (such as a LICENSE
+file in a relevant directory) where a recipient would be likely to look
+for such a notice.
+
+You may add additional accurate notices of copyright ownership.
+
+Exhibit B - "Incompatible With Secondary Licenses" Notice
+---------------------------------------------------------
+
+  This Source Code Form is "Incompatible With Secondary Licenses", as
+  defined by the Mozilla Public License, v. 2.0.
+````
+
+### Text 87: NOTICE of arrow-array
 
 Used by: arrow-array 54.3.1, arrow-buffer 54.3.1, arrow-cast 54.3.1, arrow-data 54.3.1, arrow-ipc 54.3.1, arrow-json 54.3.1, arrow-schema 54.3.1, arrow-select 54.3.1, parquet 54.3.1
 
@@ -8822,7 +9202,7 @@ its NOTICE file:
   (c) Copyright [2014-2015] Hewlett-Packard Development Company, L.P
 ````
 
-### Text 87: Notice in the source of libsqlite3-sys
+### Text 88: Notice in the source of libsqlite3-sys
 
 Used by: libsqlite3-sys 0.30.1
 
@@ -8835,7 +9215,7 @@ a legal notice, here is a blessing:
    May you share freely, never taking more than you give.
 ````
 
-### Text 88: SIL Open Font License 1.1
+### Text 89: SIL Open Font License 1.1
 
 Used by: Inter (font)
 
@@ -8934,7 +9314,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### Text 89: SIL Open Font License 1.1
+### Text 90: SIL Open Font License 1.1
 
 Used by: nsh-base 0.6.1
 
@@ -9036,7 +9416,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### Text 90: SIL Open Font License 1.1
+### Text 91: SIL Open Font License 1.1
 
 Used by: Roboto Mono (font)
 
@@ -9136,7 +9516,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### Text 91: Several licenses: Apache License 2.0, BSD 3-Clause License, ISC License, MIT License
+### Text 92: Several licenses: Apache License 2.0, BSD 3-Clause License, ISC License, MIT License
 
 Used by: aws-lc-sys 0.47.0
 
@@ -9442,7 +9822,7 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 92: Several licenses: Apache License 2.0, BSD 3-Clause License, MIT License
+### Text 93: Several licenses: Apache License 2.0, BSD 3-Clause License, MIT License
 
 Used by: crossbeam-channel 0.5.17
 
@@ -10042,7 +10422,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 93: Several licenses: Apache License 2.0, Boost Software License 1.0, BSD 3-Clause License, MIT License
+### Text 94: Several licenses: Apache License 2.0, Boost Software License 1.0, BSD 3-Clause License, MIT License
 
 Used by: lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-write-float 1.0.6, lexical-write-integer 1.0.6
 
@@ -10379,7 +10759,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 94: Several licenses: Apache License 2.0, ISC License
+### Text 95: Several licenses: Apache License 2.0, ISC License
 
 Used by: aws-lc-rs 1.19.0
 
@@ -10588,7 +10968,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Text 95: Several licenses: Apache License 2.0, MIT License
+### Text 96: Several licenses: Apache License 2.0, MIT License
 
 Used by: chrono 0.4.45
 
@@ -10834,7 +11214,7 @@ limitations under the License.
 ~~~~
 ````
 
-### Text 96: Several licenses: Apache License 2.0, MIT License
+### Text 97: Several licenses: Apache License 2.0, MIT License
 
 Used by: libm 0.2.16
 
@@ -11099,7 +11479,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ````
 
-### Text 97: Several licenses: Apache License 2.0, MIT License
+### Text 98: Several licenses: Apache License 2.0, MIT License
 
 Used by: rmcp 3.11.0
 
@@ -11322,7 +11702,7 @@ CC-BY-4.0. See https://creativecommons.org/licenses/by/4.0/legalcode for
 the full license text.
 ````
 
-### Text 98: Several licenses: BSD 3-Clause License, MIT License
+### Text 99: Several licenses: BSD 3-Clause License, MIT License
 
 Used by: nsh-platform-web 0.6.1
 
@@ -11389,7 +11769,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 99: Several licenses: BSD 3-Clause License, MIT License
+### Text 100: Several licenses: BSD 3-Clause License, MIT License
 
 Used by: nsh-platform-web 0.6.1
 
@@ -11479,7 +11859,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 100: Several licenses: ISC License, MIT License
+### Text 101: Several licenses: ISC License, MIT License
 
 Used by: Lucide (icons)
 
@@ -11527,386 +11907,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-````
-
-### Text 101: Several licenses: Mozilla Public License 2.0, GNU Lesser General Public License 2.1
-
-Used by: option-ext 0.2.0
-
-````text
-Mozilla Public License Version 2.0
-==================================
-
-1. Definitions
---------------
-
-1.1. "Contributor"
-    means each individual or legal entity that creates, contributes to
-    the creation of, or owns Covered Software.
-
-1.2. "Contributor Version"
-    means the combination of the Contributions of others (if any) used
-    by a Contributor and that particular Contributor's Contribution.
-
-1.3. "Contribution"
-    means Covered Software of a particular Contributor.
-
-1.4. "Covered Software"
-    means Source Code Form to which the initial Contributor has attached
-    the notice in Exhibit A, the Executable Form of such Source Code
-    Form, and Modifications of such Source Code Form, in each case
-    including portions thereof.
-
-1.5. "Incompatible With Secondary Licenses"
-    means
-
-    (a) that the initial Contributor has attached the notice described
-        in Exhibit B to the Covered Software; or
-
-    (b) that the Covered Software was made available under the terms of
-        version 1.1 or earlier of the License, but not also under the
-        terms of a Secondary License.
-
-1.6. "Executable Form"
-    means any form of the work other than Source Code Form.
-
-1.7. "Larger Work"
-    means a work that combines Covered Software with other material, in
-    a separate file or files, that is not Covered Software.
-
-1.8. "License"
-    means this document.
-
-1.9. "Licensable"
-    means having the right to grant, to the maximum extent possible,
-    whether at the time of the initial grant or subsequently, any and
-    all of the rights conveyed by this License.
-
-1.10. "Modifications"
-    means any of the following:
-
-    (a) any file in Source Code Form that results from an addition to,
-        deletion from, or modification of the contents of Covered
-        Software; or
-
-    (b) any new file in Source Code Form that contains any Covered
-        Software.
-
-1.11. "Patent Claims" of a Contributor
-    means any patent claim(s), including without limitation, method,
-    process, and apparatus claims, in any patent Licensable by such
-    Contributor that would be infringed, but for the grant of the
-    License, by the making, using, selling, offering for sale, having
-    made, import, or transfer of either its Contributions or its
-    Contributor Version.
-
-1.12. "Secondary License"
-    means either the GNU General Public License, Version 2.0, the GNU
-    Lesser General Public License, Version 2.1, the GNU Affero General
-    Public License, Version 3.0, or any later versions of those
-    licenses.
-
-1.13. "Source Code Form"
-    means the form of the work preferred for making modifications.
-
-1.14. "You" (or "Your")
-    means an individual or a legal entity exercising rights under this
-    License. For legal entities, "You" includes any entity that
-    controls, is controlled by, or is under common control with You. For
-    purposes of this definition, "control" means (a) the power, direct
-    or indirect, to cause the direction or management of such entity,
-    whether by contract or otherwise, or (b) ownership of more than
-    fifty percent (50%) of the outstanding shares or beneficial
-    ownership of such entity.
-
-2. License Grants and Conditions
---------------------------------
-
-2.1. Grants
-
-Each Contributor hereby grants You a world-wide, royalty-free,
-non-exclusive license:
-
-(a) under intellectual property rights (other than patent or trademark)
-    Licensable by such Contributor to use, reproduce, make available,
-    modify, display, perform, distribute, and otherwise exploit its
-    Contributions, either on an unmodified basis, with Modifications, or
-    as part of a Larger Work; and
-
-(b) under Patent Claims of such Contributor to make, use, sell, offer
-    for sale, have made, import, and otherwise transfer either its
-    Contributions or its Contributor Version.
-
-2.2. Effective Date
-
-The licenses granted in Section 2.1 with respect to any Contribution
-become effective for each Contribution on the date the Contributor first
-distributes such Contribution.
-
-2.3. Limitations on Grant Scope
-
-The licenses granted in this Section 2 are the only rights granted under
-this License. No additional rights or licenses will be implied from the
-distribution or licensing of Covered Software under this License.
-Notwithstanding Section 2.1(b) above, no patent license is granted by a
-Contributor:
-
-(a) for any code that a Contributor has removed from Covered Software;
-    or
-
-(b) for infringements caused by: (i) Your and any other third party's
-    modifications of Covered Software, or (ii) the combination of its
-    Contributions with other software (except as part of its Contributor
-    Version); or
-
-(c) under Patent Claims infringed by Covered Software in the absence of
-    its Contributions.
-
-This License does not grant any rights in the trademarks, service marks,
-or logos of any Contributor (except as may be necessary to comply with
-the notice requirements in Section 3.4).
-
-2.4. Subsequent Licenses
-
-No Contributor makes additional grants as a result of Your choice to
-distribute the Covered Software under a subsequent version of this
-License (see Section 10.2) or under the terms of a Secondary License (if
-permitted under the terms of Section 3.3).
-
-2.5. Representation
-
-Each Contributor represents that the Contributor believes its
-Contributions are its original creation(s) or it has sufficient rights
-to grant the rights to its Contributions conveyed by this License.
-
-2.6. Fair Use
-
-This License is not intended to limit any rights You have under
-applicable copyright doctrines of fair use, fair dealing, or other
-equivalents.
-
-2.7. Conditions
-
-Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses granted
-in Section 2.1.
-
-3. Responsibilities
--------------------
-
-3.1. Distribution of Source Form
-
-All distribution of Covered Software in Source Code Form, including any
-Modifications that You create or to which You contribute, must be under
-the terms of this License. You must inform recipients that the Source
-Code Form of the Covered Software is governed by the terms of this
-License, and how they can obtain a copy of this License. You may not
-attempt to alter or restrict the recipients' rights in the Source Code
-Form.
-
-3.2. Distribution of Executable Form
-
-If You distribute Covered Software in Executable Form then:
-
-(a) such Covered Software must also be made available in Source Code
-    Form, as described in Section 3.1, and You must inform recipients of
-    the Executable Form how they can obtain a copy of such Source Code
-    Form by reasonable means in a timely manner, at a charge no more
-    than the cost of distribution to the recipient; and
-
-(b) You may distribute such Executable Form under the terms of this
-    License, or sublicense it under different terms, provided that the
-    license for the Executable Form does not attempt to limit or alter
-    the recipients' rights in the Source Code Form under this License.
-
-3.3. Distribution of a Larger Work
-
-You may create and distribute a Larger Work under terms of Your choice,
-provided that You also comply with the requirements of this License for
-the Covered Software. If the Larger Work is a combination of Covered
-Software with a work governed by one or more Secondary Licenses, and the
-Covered Software is not Incompatible With Secondary Licenses, this
-License permits You to additionally distribute such Covered Software
-under the terms of such Secondary License(s), so that the recipient of
-the Larger Work may, at their option, further distribute the Covered
-Software under the terms of either this License or such Secondary
-License(s).
-
-3.4. Notices
-
-You may not remove or alter the substance of any license notices
-(including copyright notices, patent notices, disclaimers of warranty,
-or limitations of liability) contained within the Source Code Form of
-the Covered Software, except that You may alter any license notices to
-the extent required to remedy known factual inaccuracies.
-
-3.5. Application of Additional Terms
-
-You may choose to offer, and to charge a fee for, warranty, support,
-indemnity or liability obligations to one or more recipients of Covered
-Software. However, You may do so only on Your own behalf, and not on
-behalf of any Contributor. You must make it absolutely clear that any
-such warranty, support, indemnity, or liability obligation is offered by
-You alone, and You hereby agree to indemnify every Contributor for any
-liability incurred by such Contributor as a result of warranty, support,
-indemnity or liability terms You offer. You may include additional
-disclaimers of warranty and limitations of liability specific to any
-jurisdiction.
-
-4. Inability to Comply Due to Statute or Regulation
----------------------------------------------------
-
-If it is impossible for You to comply with any of the terms of this
-License with respect to some or all of the Covered Software due to
-statute, judicial order, or regulation then You must: (a) comply with
-the terms of this License to the maximum extent possible; and (b)
-describe the limitations and the code they affect. Such description must
-be placed in a text file included with all distributions of the Covered
-Software under this License. Except to the extent prohibited by statute
-or regulation, such description must be sufficiently detailed for a
-recipient of ordinary skill to be able to understand it.
-
-5. Termination
---------------
-
-5.1. The rights granted under this License will terminate automatically
-if You fail to comply with any of its terms. However, if You become
-compliant, then the rights granted under this License from a particular
-Contributor are reinstated (a) provisionally, unless and until such
-Contributor explicitly and finally terminates Your grants, and (b) on an
-ongoing basis, if such Contributor fails to notify You of the
-non-compliance by some reasonable means prior to 60 days after You have
-come back into compliance. Moreover, Your grants from a particular
-Contributor are reinstated on an ongoing basis if such Contributor
-notifies You of the non-compliance by some reasonable means, this is the
-first time You have received notice of non-compliance with this License
-from such Contributor, and You become compliant prior to 30 days after
-Your receipt of the notice.
-
-5.2. If You initiate litigation against any entity by asserting a patent
-infringement claim (excluding declaratory judgment actions,
-counter-claims, and cross-claims) alleging that a Contributor Version
-directly or indirectly infringes any patent, then the rights granted to
-You by any and all Contributors for the Covered Software under Section
-2.1 of this License shall terminate.
-
-5.3. In the event of termination under Sections 5.1 or 5.2 above, all
-end user license agreements (excluding distributors and resellers) which
-have been validly granted by You or Your distributors under this License
-prior to termination shall survive termination.
-
-************************************************************************
-*                                                                      *
-*  6. Disclaimer of Warranty                                           *
-*  -------------------------                                           *
-*                                                                      *
-*  Covered Software is provided under this License on an "as is"       *
-*  basis, without warranty of any kind, either expressed, implied, or  *
-*  statutory, including, without limitation, warranties that the       *
-*  Covered Software is free of defects, merchantable, fit for a        *
-*  particular purpose or non-infringing. The entire risk as to the     *
-*  quality and performance of the Covered Software is with You.        *
-*  Should any Covered Software prove defective in any respect, You     *
-*  (not any Contributor) assume the cost of any necessary servicing,   *
-*  repair, or correction. This disclaimer of warranty constitutes an   *
-*  essential part of this License. No use of any Covered Software is   *
-*  authorized under this License except under this disclaimer.         *
-*                                                                      *
-************************************************************************
-
-************************************************************************
-*                                                                      *
-*  7. Limitation of Liability                                          *
-*  --------------------------                                          *
-*                                                                      *
-*  Under no circumstances and under no legal theory, whether tort      *
-*  (including negligence), contract, or otherwise, shall any           *
-*  Contributor, or anyone who distributes Covered Software as          *
-*  permitted above, be liable to You for any direct, indirect,         *
-*  special, incidental, or consequential damages of any character      *
-*  including, without limitation, damages for lost profits, loss of    *
-*  goodwill, work stoppage, computer failure or malfunction, or any    *
-*  and all other commercial damages or losses, even if such party      *
-*  shall have been informed of the possibility of such damages. This   *
-*  limitation of liability shall not apply to liability for death or   *
-*  personal injury resulting from such party's negligence to the       *
-*  extent applicable law prohibits such limitation. Some               *
-*  jurisdictions do not allow the exclusion or limitation of           *
-*  incidental or consequential damages, so this exclusion and          *
-*  limitation may not apply to You.                                    *
-*                                                                      *
-************************************************************************
-
-8. Litigation
--------------
-
-Any litigation relating to this License may be brought only in the
-courts of a jurisdiction where the defendant maintains its principal
-place of business and such litigation shall be governed by laws of that
-jurisdiction, without reference to its conflict-of-law provisions.
-Nothing in this Section shall prevent a party's ability to bring
-cross-claims or counter-claims.
-
-9. Miscellaneous
-----------------
-
-This License represents the complete agreement concerning the subject
-matter hereof. If any provision of this License is held to be
-unenforceable, such provision shall be reformed only to the extent
-necessary to make it enforceable. Any law or regulation which provides
-that the language of a contract shall be construed against the drafter
-shall not be used to construe this License against a Contributor.
-
-10. Versions of the License
----------------------------
-
-10.1. New Versions
-
-Mozilla Foundation is the license steward. Except as provided in Section
-10.3, no one other than the license steward has the right to modify or
-publish new versions of this License. Each version will be given a
-distinguishing version number.
-
-10.2. Effect of New Versions
-
-You may distribute the Covered Software under the terms of the version
-of the License under which You originally received the Covered Software,
-or under the terms of any subsequent version published by the license
-steward.
-
-10.3. Modified Versions
-
-If you create software not governed by this License, and you want to
-create a new license for such software, you may create and use a
-modified version of this License if you rename the license and remove
-any references to the name of the license steward (except to note that
-such modified license differs from this License).
-
-10.4. Distributing Source Code Form that is Incompatible With Secondary
-Licenses
-
-If You choose to distribute Source Code Form that is Incompatible With
-Secondary Licenses under the terms of this version of the License, the
-notice described in Exhibit B of this License must be attached.
-
-Exhibit A - Source Code Form License Notice
--------------------------------------------
-
-  This Source Code Form is subject to the terms of the Mozilla Public
-  License, v. 2.0. If a copy of the MPL was not distributed with this
-  file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-If it is not possible or desirable to put the notice in a particular
-file, then You may include the notice in a location (such as a LICENSE
-file in a relevant directory) where a recipient would be likely to look
-for such a notice.
-
-You may add additional accurate notices of copyright ownership.
-
-Exhibit B - "Incompatible With Secondary Licenses" Notice
----------------------------------------------------------
-
-  This Source Code Form is "Incompatible With Secondary Licenses", as
-  defined by the Mozilla Public License, v. 2.0.
 ````
 
 ### Text 102: Several licenses: Unicode License v3, MIT License

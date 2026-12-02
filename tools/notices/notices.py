@@ -353,7 +353,7 @@ def strip_copyright(text: str) -> str:
 SIGNATURES = [
     ("Apache-2.0", [r"Apache License", r"Version 2\.0", r"TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"]),
     ("MPL-2.0", [r"Mozilla Public License,? [Vv]ersion 2\.0"]),
-    ("LGPL-2.1", [r"GNU LESSER GENERAL PUBLIC LICENSE", r"Version 2\.1"]),
+    ("LGPL-2.1", [r"GNU LESSER GENERAL PUBLIC LICENSE", r"Version 2\.1, February 1999"]),
     ("BSL-1.0", [r"Boost Software License"]),
     ("Unlicense", [r"This is free and unencumbered software released into the public domain"]),
     ("CC0-1.0", [r"CC0 1\.0 Universal"]),
