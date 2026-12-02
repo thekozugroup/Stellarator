@@ -15,6 +15,9 @@ services:
       # "1" to allow them (trusted networks only). `stellarator-server shell-check` says whether
       # the sandbox works here. See docs/docker.md.
       STELLARATOR_ALLOW_SHELL: ${STELLARATOR_ALLOW_SHELL:-}
+      # With the shell allowed, "1" also lets runs give commands the network. Such a command
+      # reaches Stellarator's own API in the container, which has no sign-in. See docs/docker.md.
+      STELLARATOR_ALLOW_SHELL_NETWORK: ${STELLARATOR_ALLOW_SHELL_NETWORK:-}
     # Lets the container reach a model server running on the same machine (for example vLLM on
     # port 8000) at http://host.docker.internal:8000/v1. The server must listen on 0.0.0.0 or
     # the Docker bridge address, not only on 127.0.0.1.

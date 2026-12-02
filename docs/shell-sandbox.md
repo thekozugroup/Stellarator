@@ -47,7 +47,8 @@ commands left are killed ([If Stellarator dies](#if-stellarator-dies)).
 
 A command's working directory is `/var/tmp/stellarator/<n>/workspace`. `<n>` is the lowest free
 number, so with 8 samples in flight every path a model sees is one of eight, with the same shape on
-every run and no user name. `HOME` and `TMPDIR` are beside the workspace, not in it, so that caches
+every run and no user name. Where another user owns the base (below), the base is
+`/var/tmp/stellarator-<uid>`, and the user's number is then in every path a command sees. `HOME` and `TMPDIR` are beside the workspace, not in it, so that caches
 and dot files do not show up in `ls -a` or get added by `git add -A`. The base can also be set by
 the caller.
 
@@ -147,13 +148,22 @@ These hold on every platform:
   memory limit. Only the timeout and the process and thread limits bound the whole command.
 - **Limits are per command.** Commands that run at once add up: 8 commands may have 8 times
   `threads` threads, and the kernel counts each against the user's own limit (`ulimit -u`, about
-  32,000 on a computer with 8 GB of memory).
+  32,000 on a computer with 8 GB of memory). The crate has no cap on commands at once; runs in
+  the REPL format have one: 2 per processor (at least 4) per run, and 4 per processor (at least
+  8, `STELLARATOR_MAX_COMMANDS`) in the whole Stellarator ([tools.md](tools.md#shell-commands-)).
 - **A command sees the computer's host name**, the user's number (not name), the kernel version,
   the hardware and the time zone the computer is set to (`uname -a`, `hostname`, `id`,
   `readlink /etc/localtime`). On many Macs the host name holds the owner's first name. Output
   goes into training data, so a run that exports it should replace the host name.
-  Runs in the REPL format do: the name becomes `localhost` in what a command prints, before a
-  script reads it ([tools.md](tools.md#where-the-shell-runs)).
+  Runs in the REPL format do: the host name, the user's login name and full name, and on macOS
+  the computer name and local host name are replaced (`localhost`, `user`, `User`) in what a
+  command prints, before a script reads it ([tools.md](tools.md#what-stays-out-of-the-data)).
+- **With `network: true` there is no filter on where a command connects.** It reaches every
+  address the computer reaches: loopback, and so every service of the computer that listens there
+  (in server mode Stellarator's own API, which has no sign-in); the local network; link-local and
+  cloud metadata addresses (`169.254.169.254`, `fd00:ec2::254`); and the internet. Runs in the
+  REPL format need a second opt-in for it in server mode, `STELLARATOR_ALLOW_SHELL_NETWORK=1`
+  ([tools.md](tools.md#what-a-command-with-the-network-reaches)).
 - **Disk and processor use below the limits** is not throttled: a command can keep every core busy
   until its timeout.
 - **Stellarator itself can die** (killed, out of memory, a panic in a release build, a forced

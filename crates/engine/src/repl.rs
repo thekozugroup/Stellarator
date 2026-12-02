@@ -93,27 +93,40 @@ struct Name {
     short: bool,
 }
 
-/// Account names that name no one, and are not replaced: replacing `root` or `ubuntu` would
-/// change ordinary text, and `stellarator` is in every workspace's path.
-const GENERIC_ACCOUNTS: [&str; 18] = [
+/// Account names that name no one (the system's, and those of images, cloud machines and CI), and
+/// are not replaced: replacing `root` or `ubuntu` would change ordinary text, and `stellarator`
+/// is in every workspace's path.
+pub const GENERIC_ACCOUNTS: [&str; 30] = [
     "root",
     "admin",
     "administrator",
     "system administrator",
     "nobody",
+    "unprivileged user",
     "daemon",
     "guest",
     "user",
+    "test",
+    "dev",
+    "developer",
+    "demo",
+    "build",
     "ubuntu",
     "debian",
     "fedora",
+    "centos",
     "ec2-user",
+    "azureuser",
+    "cloud-user",
     "runner",
+    "jenkins",
+    "gitlab-runner",
     "vagrant",
     "docker",
+    "node",
+    "codespace",
     "www-data",
     "stellarator",
-    "unprivileged user",
 ];
 
 /// Words of the workspaces' paths, never replaced, whatever a name is: replacing one would
@@ -928,6 +941,7 @@ mod tests {
         assert!(generic.is_empty(), "{generic:?}");
         assert_eq!(generic.clean("root /var/tmp/stellarator/1/workspace"), "root /var/tmp/stellarator/1/workspace");
         assert!(Scrub::new(&[], Some("ubuntu"), Some("")).is_empty());
+        assert!(Scrub::new(&[], Some("test"), Some("Build")).is_empty());
     }
 
     #[test]

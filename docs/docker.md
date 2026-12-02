@@ -72,6 +72,8 @@ The image is multi-arch. The DGX Spark is linux/arm64 and builds natively with
 | `RUST_LOG` | `info` | Log level (`warn` for quieter logs, `debug` to trace requests). |
 | `STELLARATOR_ALLOW_STDIO_MCP` | unset | `1` allows stdio MCP servers, which run commands inside the container. Unset, only HTTP MCP servers can be added. See below. |
 | `STELLARATOR_ALLOW_SHELL` | unset | `1` allows runs in the REPL format to run shell commands inside the container, in a sandbox, and to copy a workspace template. Unset, such runs are refused. See below. |
+| `STELLARATOR_ALLOW_SHELL_NETWORK` | unset | With `STELLARATOR_ALLOW_SHELL=1`: `1` also allows such commands the network (`network: true`), which reaches Stellarator's own API in the container. Unset, runs with the network on are refused. See below. |
+| `STELLARATOR_MAX_COMMANDS` | 4 per processor, at least 8 | The most shell commands of REPL runs that run at once in the container, over all runs (1 to 4096). One run has at most 2 per processor, at least 4. |
 
 ## MCP servers (tools)
 
@@ -100,6 +102,29 @@ STELLARATOR_ALLOW_SHELL=1 docker compose up -d
 Do this only on a trusted network. Without it, runs with the shell or a workspace template are
 refused with an explanation, and REPL runs with the file helpers and MCP tools alone work.
 
+A run whose commands have the network (`network: true`) needs a second opt-in:
+
+```sh
+STELLARATOR_ALLOW_SHELL=1 STELLARATOR_ALLOW_SHELL_NETWORK=1 docker compose up -d
+```
+
+The sandbox does not filter where a command connects. With the network on, a command in the
+container reaches:
+
+| Address | What is there |
+| --- | --- |
+| `127.0.0.1:8080`, the container's own loopback | Stellarator's API, which has no sign-in: a command can read the settings and every run's samples (which then go into this run's data) and call the endpoints that change things |
+| `host.docker.internal` and the bridge's gateway (`172.17.0.1` by default) | The host's services that listen on the bridge or on all addresses, model servers among them |
+| Other containers on the same Docker network | Their services, by name (`mock` in `docker-compose.yml`) |
+| The host's local network, and on a cloud machine its metadata service (`169.254.169.254`) | Other computers and devices; the metadata service can hand out the machine's credentials |
+| The internet | As the container reaches it |
+
+With `network_mode: host` the container's loopback is the host's, so a command reaches every
+service of the host that listens on `127.0.0.1`. Without `STELLARATOR_ALLOW_SHELL_NETWORK=1`, a
+run with the network on is refused with 403 and the reason; `GET /api/settings` reports the
+switch as `shell.network_allowed`. A token for the API in server mode would close the first row;
+Stellarator does not have one yet ([tools.md](tools.md#what-a-command-with-the-network-reaches)).
+
 Whether the sandbox works depends on the host's kernel and the container's settings, not on the
 image. Ask the image:
 
@@ -108,7 +133,9 @@ docker run --rm stellarator:latest stellarator-server shell-check
 ```
 
 It prints which sandbox it found, runs two commands through it in a workspace, and exits 0 only if
-they ran. `GET /api/settings` reports the same under `shell`.
+they ran. `GET /api/settings` reports the same under `shell`; a sandbox that is there but did not
+pass the startup check (the `--read-only` row below) is `available: false` with `mechanism: none`
+and the check's reason.
 
 | Container | Commands run |
 | --- | --- |

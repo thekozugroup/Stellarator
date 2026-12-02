@@ -151,7 +151,7 @@ Each version's section is copied into its GitHub release under "What's new".
   for a failing command, and interpolated values passed as single arguments. It is compared with
   Bun 1.4.5 over 165 recorded cases (`crates/codemode/tests/bun`): 153 are the same byte for byte,
   and the 12 that differ are listed by cause (strings where Bun has Buffers, bash running the
-  command line, and a few more).
+  command line, and a few more), each with the outcome Stellarator gives, which the test checks.
 - The tool's result is JSON with Claude Code's documented field names: `result`, `stdout`,
   `stderr`, `toolsUsed` (`Bash` for `$`, `Edit`, `Read`, `Write`, and each MCP tool's name), and
   `error` in place of `result` for a script that failed, timed out or ran out of memory. Each of
@@ -164,14 +164,35 @@ Each version's section is copied into its GitHub release under "What's new".
   sandbox's reason and the ways out. In server mode (Docker, `stellarator-server`) the shell and
   workspace templates need `STELLARATOR_ALLOW_SHELL=1`; the desktop app allows them.
   `GET /api/settings` returns `shell`: whether this computer has a sandbox, why not, and whether
-  runs may use it.
+  runs may use it. A sandbox that did not pass its startup check is reported as `mechanism: none`.
+- Commands with the network (`network: true`) reach every address the machine reaches: its own
+  services on loopback (in server mode Stellarator's API, which has no sign-in), the local
+  network, link-local and cloud metadata addresses. In server mode such a run needs
+  `STELLARATOR_ALLOW_SHELL_NETWORK=1` besides `STELLARATOR_ALLOW_SHELL=1`, and is refused with 403
+  without it; `GET /api/settings` reports `shell.network_allowed`. docs/tools.md lists what such a
+  command reaches; an API token for server mode, which would close the gap for Stellarator's own
+  API, is not built yet.
+- Shell commands of all runs share a cap on how many run at once: 2 per processor (at least 4)
+  per run, and 4 per processor (at least 8) in the whole Stellarator, which
+  `STELLARATOR_MAX_COMMANDS` sets. A command waits for a free slot within the script's time.
 - `stellarator-server shell-check` prints which sandbox the machine has, runs two commands through
   it, and exits 0 only if they ran. A new workflow builds the Docker image and runs it inside: the
   sandbox works in a container with Docker's default settings on a host with Linux 6.2 or later
   ([docs/docker.md](docs/docker.md#the-shell-of-repl-runs)).
-- The computer's host name is replaced by `localhost` in what a command prints and in what `read`
-  returns, before a script gets it, so it is not in the trace or the exports. A raw export writes
-  a template's folder name, not its path.
+- In what a command prints and in what `read` returns, before a script gets it, the computer's
+  host name (and on macOS its computer name and local host name) becomes `localhost`, the user's
+  login name `user` and the user's full name `User`. A name is replaced where it is a whole word,
+  also right after an escape such as `\t`, `%20`, `^I` or an ANSI color code; a name shorter than
+  3 characters only where it is a whole path component or a whole line. This is best effort: a
+  name split across output, encoded, or inside a longer word stays. `write` and `edit` put a
+  file's own names back where the script left the text as `read` gave it. A raw export writes a
+  template's folder name, not its path.
+- A template's `.git`, `.hg` and `.svn` folders are left out of each sample's copy, since they
+  hold names, emails and remote URLs; `template_vcs: true` keeps them.
+- A sample's file helper calls run one at a time, in the order the script made them, and a call
+  that has started runs to its end: parallel edits of one file all apply, and the trace records
+  what each call did. The run's side refuses a command or a helper call that the run's settings
+  turned off, whatever the script sends.
 - The trace keeps, for each script, every call it made with its kind: a shell command (the command
   line, exit code, output, whether the script's time ran out or a limit stopped it), `edit`,
   `read`, `write` (the path and the texts), or an MCP tool call. `inner_tool_calls` counts all of
@@ -182,7 +203,8 @@ Each version's section is copied into its GitHub release under "What's new".
   prompt pick the script; `repl:script` takes the script from the prompt).
 - The Docker image installs the nsh release the app accepts (0.6.1); it had installed the newest,
   which the app's `nsh.json` refuses since nsh 0.7.
-- The app has no control for the format yet: set it in the API.
+- The app has no control for the format yet: set it in the API. Run again of a run in this
+  format keeps all its settings.
 
 ## 0.4.0
 

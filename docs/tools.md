@@ -854,16 +854,18 @@ Not published by Claude Code, so Stellarator's choice:
 ### Settings of the `repl` format
 
 In the API, set `params.tools.mode` to `"code"` and `params.tools.code.format` to `"repl"`. The
-app has no control for this format yet. `params.tools.servers` may be empty: a run needs at least
-one of the shell, a file helper or an MCP tool, and is refused when it has none.
+app has no control for this format yet; **Run again** of a run in this format keeps all of its
+settings. `params.tools.servers` may be empty: a run needs at least one of the shell, a file
+helper or an MCP tool, and is refused when it has none.
 
 | Setting | Default | Range | Meaning |
 | --- | --- | --- | --- |
 | `tool_name` | `REPL` | 1 to 64 letters, digits, `_`, `-` | The tool's name |
 | `description` | null: the text above | up to 100,000 characters | The description template; the first `{{tools}}` is replaced by the declarations |
 | `shell` | true | true, false | Scripts have `$`. Needs a sandbox on the computer ([Where the shell runs](#where-the-shell-runs)) |
-| `network` | false | true, false | Commands may use the network (IPv4 and IPv6). False: a command has no socket at all |
+| `network` | false | true, false | Commands may use the network (IPv4 and IPv6). False: a command has no socket at all. True also reaches this machine's own services ([What a command with the network reaches](#what-a-command-with-the-network-reaches)); in server mode it needs `STELLARATOR_ALLOW_SHELL_NETWORK=1` |
 | `workspace_template` | null | the full path of a folder on the computer that runs Stellarator | Copied into each sample's workspace before its first script. Null: the workspace starts empty |
+| `template_vcs` | false | true, false; only with a `workspace_template` | Keep the template's version-control folders (`.git`, `.hg`, `.svn`, at any depth) in the copy. False: they are left out, because they hold author names, emails, remote URLs with any token in them, and the path the template was cloned from, which a command would print into the data. Nothing else is left out |
 | `helpers` | all three | `{"read": bool, "write": bool, "edit": bool}` | The file helpers scripts have |
 | `tool_pattern` | `mcp__{server}__{tool}` | up to 200 characters, with `{tool}` in it | How an MCP tool is named as a method of `tools` |
 | `timeout_s` | 60 | 1 to 3600 | Seconds one script may take, its commands and calls included |
@@ -875,8 +877,13 @@ one of the shell, a file helper or an MCP tool, and is refused when it has none.
 refused here. The settings of the `tools` section keep their meaning: `max_rounds` counts rounds
 of `REPL` calls, `tool_timeout_s` limits each MCP call a script makes, `tool_choice` applies to
 the `REPL` tool, and `max_result_chars` caps the texts stored for each inner call in the trace.
-`shell`, `network`, `workspace_template`, `helpers` and `tool_pattern` are left out of a stored
-run when they have their defaults.
+`shell`, `network`, `workspace_template`, `template_vcs`, `helpers` and `tool_pattern` are left
+out of a stored run when they have their defaults. A blank `tool_name` is the default, as an
+empty one is.
+
+What a run's settings turn off is refused twice: the script has no `$` or helper of that name,
+and the run's side refuses a command or a helper call that its settings do not allow, whatever
+the script sends (`This run has no shell.`, `This run has no write helper.`).
 
 ### How a script runs
 
@@ -918,7 +925,10 @@ What a script has besides `$`, the file helpers and `tools`:
 
 When a script ends, what it did not wait for ends with it: its timers are cancelled, a command
 still running is killed, and a tool call still running is abandoned and recorded as unfinished. A
-`$` command that is never awaited does not start, as in Bun.
+`$` command that is never awaited does not start, as in Bun. A file helper call runs to its end
+once it has started, so the trace never records as unfinished a write or an edit that took place:
+a call that started is recorded with its outcome, and one that had not started when the script
+ended (one past the 8 that run at once, for example) does not run and is recorded as unfinished.
 
 ### Shell commands: `$`
 
@@ -947,6 +957,7 @@ of computer, or in the Docker image.
 | --- | --- |
 | A non-zero exit code | Throws a `ShellError` with `exitCode`, `stdout` and `stderr`, and the message `Failed with exit code N` |
 | `${value}` | One argument, whatever characters it holds. The value is quoted for where it stands: outside quotes, inside `"..."` or inside `'...'` |
+| A command that evaluates its argument | `$` never runs a value, but the command it is passed to can. `eval`, `bash -c` and `sh -c` run it; bash's builtins that read a variable name or an arithmetic expression (`test -v`, `[ -v ]`, `[[ -v ]]`, `printf -v`, `read`, `let`, `declare -i`, `(( ))`, `$(( ))`, and `[[ $n -eq ... ]]` with a variable that holds the value) evaluate an array subscript in it, and `$(...)` in that subscript runs: `` $`test -v ${"a[$(touch ran)]"}` `` creates `ran`. Pass such a value to them only when it is a plain name or number |
 | `${array}` | One argument per element; nested arrays are flattened; an empty array adds nothing |
 | `${{ raw: text }}` | The text as written, not quoted |
 | A plain object, or a symbol | Refused, with Bun's messages |
@@ -958,12 +969,15 @@ of computer, or in the Docker image.
 Every command starts a new bash: a `cd`, a variable or a background process of one command is gone
 in the next. A command gets the fixed environment of the sandbox (`PATH`, `HOME`, `TMPDIR`, `USER`,
 `SHELL`, `LANG`, `TERM`, `TZ`, `PWD`) and an empty standard input; nothing of Stellarator's own
-environment reaches it. [The shell sandbox](shell-sandbox.md) says what a command can and cannot
-do, per platform.
+environment reaches it. `.env()` adds to that environment and can replace `PATH`, `USER` and the
+others, but not `HOME`, `TMPDIR` and `PWD`: a value the script gives one of these three is left
+out without an error (Bun sets it), and the trace still records the value the script gave.
+[The shell sandbox](shell-sandbox.md) says what a command can and cannot do, per platform.
 
 | Limit of a command | Value |
 | --- | --- |
 | Time | What is left of the script's `timeout_s` |
+| Commands at once | 8 per script; 2 per processor and at least 4 per run; 4 per processor and at least 8 in the whole Stellarator (`STELLARATOR_MAX_COMMANDS`, 1 to 4096, sets this one). A command waits for a free slot, and the wait counts toward the script's time. Each command may start 256 processes, so these keep all runs together under the user's process limit |
 | Output a script gets, per stream | 1 MiB: the first and the last half, around `[... N bytes omitted ...]` |
 | File size | 256 MiB: a larger write fails with "File too large" |
 | The sample's folder | 1 GiB, checked twice a second: a command that is still running while the folder is past this and growing is stopped (`exitCode` 137), and its `stderr` ends with `[stopped: the working directory grew past its limit of 1073741824 bytes]`. A command that ends within half a second can leave more; the files stay, and later commands run |
@@ -994,6 +1008,25 @@ The rule of one exact match is the one Claude Code documents for its Edit tool (
 appear in the file exactly as written" and "exactly once"). The Edit tool's `replace_all` and its
 read-before-edit check have no counterpart here.
 
+A sample's helper calls run one at a time, in the order the script made them, also when the
+script starts several at once (`Promise.all`): two edits of one file both apply, and a `read`
+made beside a `write` reads the whole file, never half of one.
+
+`read` gives a file's text with the names of [What stays out of the data](#what-stays-out-of-the-data)
+replaced, as a command's output has them. So that a script can write back what it read, `write`
+and `edit` put the file's own names back where the script left the text as `read` gave it:
+
+| Helper | What is written |
+| --- | --- |
+| `edit(path, oldText, newText)` | `oldText` is looked for in the text as `read` gives it, and must be there once. The part that `newText` changes is replaced in the file; the text `oldText` and `newText` share at their start and their end keeps the file's own bytes. A replaced name that the change cuts into is written as the script saw it. When `oldText` is not in the text as read, it is looked for in the file as it is |
+| `write(path, text)` over a file of text | Each line of `text` that equals a line which `read` gives with a name replaced is written as that line is in the file. A line the script changed is written as the script wrote it |
+| `write` of a new file, or over a file that is not text | `text` as it is |
+
+For example, on a computer named `ubuntu`, `read("Dockerfile")` gives `FROM localhost:24.04`; a
+script that writes the file back with another line changed leaves `FROM ubuntu:24.04` in it, and
+`edit("Dockerfile", "FROM localhost:24.04", "FROM localhost:22.04")` makes it `FROM ubuntu:22.04`.
+A line that the script changes and that holds a replaced name is written with `localhost`.
+
 A helper cannot be replaced by accident: assigning to `read`, `write`, `edit`, `$` or `tools`
 throws `read is the REPL's own and cannot be assigned`.
 
@@ -1009,7 +1042,7 @@ throws `read is the REPL's own and cannot be assigned`.
 | What the call returns | What the other formats return to code: `structuredContent` when the result has one; for text results, the text parsed as JSON when it is JSON, otherwise the text; for other content, the whole MCP result |
 | Errors | A tool's error result throws an `Error` with the error text; a protocol error throws `MCP error <code>: <message>`; a call over `tool_timeout_s` throws `MCP error -32001: Request timed out` |
 | A name that is no tool | `tools.nope()` rejects with `Tool "nope" not found` |
-| Calls per script | At most 1,000 commands, helper calls and tool calls together, 8 at a time |
+| Calls per script | At most 1,000 commands, helper calls and tool calls together, 8 at a time. Helper calls run one at a time among them, and commands also wait for a slot of the run and of Stellarator ([Shell commands](#shell-commands-)) |
 
 When an MCP server cannot be reached even after a reconnect, the sample fails as in the other
 modes, and **Retry failed** runs it again.
@@ -1087,36 +1120,74 @@ STELLARATOR_ALLOW_SHELL=1
 ```
 
 Without it, creating a run with `shell: true` or with a `workspace_template` answers 403 with an
-explanation; a run with `shell: false` and no template is created. The desktop app allows both: it
-opens no port. A run stored with the shell that is resumed where the shell is not allowed, or
-cannot run, pauses with the same reason.
+explanation; a run with `shell: false` and no template is created. A run whose commands have the
+network (`network: true`) needs a second opt-in besides the first, because such a command reaches
+Stellarator's own API ([below](#what-a-command-with-the-network-reaches)):
+
+```sh
+STELLARATOR_ALLOW_SHELL=1 STELLARATOR_ALLOW_SHELL_NETWORK=1
+```
+
+Without it, creating such a run answers 403 with the reason. The desktop app allows all three: it
+opens no port. A run stored with the shell (or its network) that is resumed where it is not
+allowed, or cannot run, pauses with the same reason.
 
 `GET /api/settings` returns `shell`:
 
 | Field | Meaning |
 | --- | --- |
 | `available` | This computer has a sandbox, and a command ran through it at startup |
-| `mechanism` | `landlock`, `seatbelt` or `none` |
+| `mechanism` | `landlock`, `seatbelt`, or `none` (also for a sandbox that did not pass its startup check) |
 | `reason` | Why commands cannot run here; null when they can |
 | `notes` | Limits of the sandbox on this computer |
 | `allowed` | Runs may use the shell and templates: the desktop app, or `STELLARATOR_ALLOW_SHELL=1` |
+| `network_allowed` | Runs may also give commands the network: the desktop app, or `STELLARATOR_ALLOW_SHELL_NETWORK=1` with `STELLARATOR_ALLOW_SHELL=1` |
 
 `stellarator-server shell-check` prints the same, runs two commands through the sandbox in a
 workspace, and exits 0 only if they ran.
 
+#### What a command with the network reaches
+
+The sandbox has no filter on where a command connects: with `network: true` a command reaches
+every address the computer that runs Stellarator reaches. What it reads there goes into the
+script's output, the trace and the exports.
+
+| Address | What is there |
+| --- | --- |
+| Loopback (`127.0.0.1`, `::1`, `localhost`) | Every service of this computer that listens there: databases, caches, development servers, model servers. In server mode also Stellarator's own API, which has no sign-in: a command can read the settings and every run's samples (which then go into this run's data) and call the endpoints that change things. The desktop app's server listens on no port, so there the API is out of reach and the other services are not |
+| The local network | Other computers and devices of the network: routers, printers, file shares, internal services |
+| Link-local and cloud metadata addresses (`169.254.0.0/16`, `fe80::/10`; `169.254.169.254`, `fd00:ec2::254`) | On a cloud machine, its metadata service, which can hand out the machine's credentials |
+| The internet | As any program of the computer reaches it |
+| In the Docker image | The container's own loopback (Stellarator's API on port 8080), the host through `host.docker.internal` and the bridge's gateway, and the rest as above ([Docker](docker.md#the-shell-of-repl-runs)) |
+
+Give commands the network only where all of this may end up in a dataset. What would close the
+gap for Stellarator's own API is a token that the API asks for in server mode; Stellarator does not
+have one yet.
+
 **The workspace.** Each sample's commands and helpers work in a folder of the sample,
 `/var/tmp/stellarator/<n>/workspace` on Linux and `/private/tmp/stellarator/<n>/workspace` on
-macOS, where `<n>` is the lowest free number. The folder is made at the sample's first `REPL` call,
-as a copy of `workspace_template` when the run has one, and deleted when the sample ends. A sample
-that is retried starts from the template again. A template over 1 GiB or with more than 200,000
-files and folders, or one that is gone when the run starts, pauses the run with the reason.
+macOS, where `<n>` is the lowest free number. Where another user of the computer owns
+`/var/tmp/stellarator` (or `/private/tmp/stellarator`), the folder is
+`/var/tmp/stellarator-<uid>/<n>/workspace`, with the number of the user who runs Stellarator, and
+that number is then in `pwd`, `$HOME` and every path a command prints. The folder is made at the
+sample's first `REPL` call, as a copy of `workspace_template` when the run has one (without its
+`.git`, `.hg` and `.svn` unless the run sets `template_vcs`), and deleted when the sample ends. A
+sample that is retried starts from the template again. A template over 1 GiB or with more than
+200,000 files and folders (its version-control folders count until they are left out), or one that
+is gone when the run starts, pauses the run with the reason.
 
-**What stays out of the data.**
+#### What stays out of the data
 
 | What | How |
 | --- | --- |
-| The user's name | The workspace's path has none; `HOME` and `TMPDIR` are beside it; `USER` is `user`; owner names are not readable |
-| The computer's host name | Replaced by `localhost` in what a command prints and in what `read` returns, before the script gets it, so the model, the trace and the exports agree. Every whole-word occurrence of the name and of its first label is replaced, whatever its letters' case; a word is a run of letters, digits, `_` and `-`. A host named with an ordinary word has that word replaced |
+| The user's login name | Not in the workspace's path (except the user's number where the folder falls back to `stellarator-<uid>`, above); `HOME` and `TMPDIR` are beside the workspace; `USER` is `user`; owner names are not readable. Where it is printed all the same (a template's files, a command with the network), it is replaced by `user` |
+| The user's full name | Replaced by `User`. Linux: the name field of the user's passwd entry, up to its first comma. macOS: the account's full name |
+| The computer's names | Replaced by `localhost`: the host name and its first label (`alices-mac` of `alices-mac.local`), and on macOS the computer name ("Alice's MacBook Pro", with either apostrophe) and the local host name, read outside the sandbox |
+| How a name is found | Whatever its letters' case (ASCII letters), where it is a whole word: the characters around it are not letters (of any script), digits, `_` or `-`. A name right after an escape that ends in a letter or a digit is a word of its own: `\t`, `\n` and the other backslash escapes, `\u0009`, `\x09`, `\011`, `%20`, `^I`, and ANSI color codes (`ESC[32m`, also written `\x1b[`, `\u001b[`, `\033[`, `\e[`, `^[[`). A name shorter than 3 characters is replaced only where it is a whole path component (`/home/vm/`, `/srv/vm`) or a whole line (the output of `hostname`), since a host named `vm` or a user named `a` would otherwise change `node:vm` or every lone `a` |
+| Names that are not replaced | As a login or full name, the accounts of the system, of images, cloud machines and CI (`root`, `admin`, `user`, `nobody`, `test`, `dev`, `build`, `ubuntu`, `ec2-user`, `runner`, `jenkins`, `docker`, `node`, `www-data`, `stellarator` and more: `GENERIC_ACCOUNTS` in `crates/engine/src/repl.rs`). As any name, the words of the workspaces' path (`var`, `tmp`, `private`, `stellarator`, `workspace`, `home`). They name no one, and replacing them would change ordinary text and every path |
+| What this does not catch | A name split across lines or output chunks, written in another form (base64, URL-encoded letters, reversed, spaced out), or inside a longer word. A computer or a user named with an ordinary word has that word replaced wherever a command prints it; `write` and `edit` put it back in files ([File helpers](#file-helpers)) |
+| Where it applies | What a command prints and what `read` returns, before the script gets it, so the model, the trace and the exports agree. Not what the script itself writes, the model's own text, or MCP tools' results |
+| The template's version-control folders | `.git`, `.hg` and `.svn`, at any depth, are left out of each sample's copy: they hold author names and emails, the cloning user's name, the path the template was cloned from and remote URLs with any token in them. `template_vcs: true` keeps them, and then all of that can reach the data |
 | The template's path | Stored with the run. A raw export writes the folder's name only |
 | Links in a template | Copied as links. A link's target path is visible to commands (`ls -l`); nothing can be read through a link that leaves the workspace |
 
@@ -1125,8 +1196,8 @@ files and folders, or one that is gone when the run starts, pauses the run with 
 | A script that | Ends this way |
 | --- | --- |
 | Loops forever | Stopped at `timeout_s`; `error` says so, and `stdout` and `stderr` hold what it wrote before |
-| Waits for something that never comes | The same |
-| Starts background processes and returns | The processes are killed when their command ends; the script's result is returned |
+| Waits for something that never comes (`await new Promise(() => {})`) | The same |
+| Starts background processes and returns | The processes are killed when their command ends, and none is left running; the script's result is returned |
 | Writes a very large file | The write fails at 256 MiB ("File too large"); a command still running while the folder is over 1 GiB and growing is stopped |
 | Prints megabytes | A command's output is kept up to 1 MiB per stream; the model gets the budget's share of it, cut in the middle |
 | Reads `/etc/passwd` | Linux: "Permission denied". macOS: the file is readable and holds system accounts only. `read("/etc/passwd")` throws: the path is outside the workspace |
@@ -1136,8 +1207,9 @@ files and folders, or one that is gone when the run starts, pauses the run with 
 | Reads through a template's link that points outside | "Permission denied" for a command; `read` throws: the path is outside the workspace |
 | Allocates without end | Stopped at `memory_limit_mb`; the context goes on |
 
-`crates/engine/tests/repl.rs` runs each of these except the folder's limit of 1 GiB, which
-`crates/shell` tests with a smaller limit.
+`crates/engine/tests/repl.rs` runs each of these with a real run, except the folder's limit of 1
+GiB, which `crates/shell` tests with a smaller limit. For the background processes it looks for
+them by their command lines after the run and fails if one is left.
 
 ### The trace and the counts
 
@@ -1219,14 +1291,17 @@ printed, byte for byte. CI runs it on Linux (bash 5) and on macOS (bash 3.2).
 | The same byte for byte | 153 |
 | Different | 12 |
 
-Every difference is listed with its cause in `crates/codemode/tests/bun/known-differences.json`;
-the test fails on a difference that is not listed and on a listed case that matches.
+Every difference is listed with its cause in `crates/codemode/tests/bun/known-differences.json`,
+with what Stellarator gives for the case (`stellarator`; a text written `{"contains": "..."}`
+stands for bash's wording, which differs between bash 3.2 and bash 5). The test fails on a
+difference that is not listed, on a listed case that matches, and on a listed case that differs
+in another way than recorded.
 
 | Cause | Cases | Bun | Stellarator |
 | --- | --- | --- | --- |
 | `stdout` and `stderr` are strings | 5 | Buffers: `typeof` is `object`, the JSON form is a list of bytes, `length` counts bytes, `text("base64")` encodes, bytes that are not UTF-8 are kept | Strings, so that a result is readable JSON. `.toString()` and interpolation work on both. Bytes that are not UTF-8 become U+FFFD |
 | bash runs the command line | 2 | A missing command exits with 1 and `bun: command not found`; `.cwd()` of a missing folder throws `No such file or directory` | bash's exit code 127 and message; `cd 'dir' && command`, so bash's `cd` fails and the error is a `ShellError` |
-| `.env()` adds to the environment | 1 | `.env(vars)` replaces the whole environment | The sandbox's fixed variables stay; `vars` are added |
+| `.env()` adds to the environment | 1 | `.env(vars)` replaces the whole environment | The sandbox's fixed variables stay; `vars` are added. `HOME`, `TMPDIR` and `PWD` keep the sandbox's values whatever `vars` says (the corpus has no case of this yet) |
 | `JSON.parse`'s message | 1 | JavaScriptCore's wording | V8's wording, as in every code mode format |
 | `$.escape` of a backspace character | 1 | Closes and reopens the quotes after the character | Leaves the text as it is; bash reads both the same |
 | Not in the sandbox | 2 | `blob()`, `$.braces` | Not defined |
@@ -1250,8 +1325,9 @@ Every call is a real call, made for every sample:
   read-only tools, a test account or a sandbox.
 - Tool arguments and results are stored in the data folder with the samples, and exported.
 - In the `repl` format, commands and file edits are real too, in a workspace folder that is made
-  for each sample and deleted with it. They change nothing outside that folder; MCP tools called
-  from a script change what they change.
+  for each sample and deleted with it. They change nothing outside that folder, except through
+  the network when the run turns it on ([What a command with the network reaches](#what-a-command-with-the-network-reaches));
+  MCP tools called from a script change what they change.
 
 ## Stdio servers in server mode
 
@@ -1277,12 +1353,14 @@ over HTTP. The desktop app allows stdio servers: it opens no port.
 
 A run in the `repl` format can run shell commands, which Stellarator starts on its own machine,
 and can copy a template folder of that machine. Both need `STELLARATOR_ALLOW_SHELL=1` in server
-mode, for the reason stdio servers need their own switch; the desktop app allows them.
+mode, for the reason stdio servers need their own switch; the desktop app allows them. Commands
+with the network also need `STELLARATOR_ALLOW_SHELL_NETWORK=1`: they reach the machine's own
+services, Stellarator's API among them.
 [Where the shell runs](#where-the-shell-runs) has the details, and
 [docker.md](docker.md#the-shell-of-repl-runs) what holds in a container.
 
 `GET /api/settings` returns `shell`: whether this computer has a sandbox, and whether runs may
-use it.
+use it (`allowed`) and give its commands the network (`network_allowed`).
 
 ## Try it with the mock
 
