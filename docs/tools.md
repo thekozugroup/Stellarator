@@ -1202,8 +1202,9 @@ that number is then in `pwd`, `$HOME` and every path a command prints. The folde
 sample's first `REPL` call, as a copy of `workspace_template` when the run has one (without its
 `.git`, `.hg` and `.svn` unless the run sets `template_vcs`), and deleted when the sample ends. A
 sample that is retried starts from the template again. A template over 1 GiB or with more than
-200,000 files and folders (its version-control folders count until they are left out), or one that
-is gone when the run starts, pauses the run with the reason.
+200,000 files and folders (its version-control folders left out unless the run keeps them: they
+are neither copied nor counted), or one that is gone when the run starts, pauses the run with the
+reason.
 
 #### What stays out of the data
 
@@ -1217,6 +1218,7 @@ is gone when the run starts, pauses the run with the reason.
 | What this does not catch | A name split across lines or output chunks, written in another form (base64, URL-encoded letters, reversed, spaced out), or inside a longer word. A computer or a user named with an ordinary word has that word replaced wherever a command prints it; `write` and `edit` put it back in files ([File helpers](#file-helpers)) |
 | Where it applies | What a command prints and what `read` returns, before the script gets it, so the model, the trace and the exports agree. Not what the script itself writes, the model's own text, or MCP tools' results |
 | The template's version-control folders | `.git`, `.hg` and `.svn`, at any depth, are left out of each sample's copy: they hold author names and emails, the cloning user's name, the path the template was cloned from and remote URLs with any token in them. `template_vcs: true` keeps them, and then all of that can reach the data |
+| The network's names in the system's settings | Linux: `/etc/hosts` (other computers' names, this computer's full name) and `/etc/resolv.conf` (the network's search domain) are not readable with the network off, and `/etc/pip.conf`, `/etc/npmrc` (registry tokens), `/etc/krb5.conf` and ssh's settings never ([shell-sandbox.md](shell-sandbox.md#what-is-not-enforced)). With `network: true` the first two are readable, as name lookups need them, and what they hold can reach the data |
 | The template's path | Stored with the run. A raw export writes the folder's name only |
 | Links in a template | Copied as links. A link's target path is visible to commands (`ls -l`); nothing can be read through a link that leaves the workspace |
 

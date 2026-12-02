@@ -27,8 +27,11 @@ says why (`Error::Unsupported`), and `support()` reports the same reason beforeh
 
 **A workspace per sample.** `Workspaces::create` makes a folder for one sample, empty or as a copy
 of a template folder, and deletes it when the `Workspace` is dropped. Folders left by a process
-that died are deleted when the next process opens the same base, after the processes their
-commands left are killed ([If Stellarator dies](#if-stellarator-dies)).
+that died are deleted, after the processes their commands left are killed, at once on Linux (by
+the reaper, a helper process that Stellarator started), and otherwise when the next process opens
+the same base ([If Stellarator dies](#if-stellarator-dies)). `WorkspaceOptions::leave_out_version_control`
+leaves a template's `.git`, `.hg` and `.svn` (at any depth, folders or files) out of the copy:
+they are neither copied nor counted toward the caps.
 
 | Platform | Base | Why there |
 | --- | --- | --- |
@@ -47,10 +50,12 @@ commands left are killed ([If Stellarator dies](#if-stellarator-dies)).
 
 A command's working directory is `/var/tmp/stellarator/<n>/workspace`. `<n>` is the lowest free
 number, so with 8 samples in flight every path a model sees is one of eight, with the same shape on
-every run and no user name. Where another user owns the base (below), the base is
-`/var/tmp/stellarator-<uid>`, and the user's number is then in every path a command sees. `HOME` and `TMPDIR` are beside the workspace, not in it, so that caches
-and dot files do not show up in `ls -a` or get added by `git add -A`. The base can also be set by
-the caller.
+every run and no user name. One exception: where another user owns the base (below), the base is
+`/var/tmp/stellarator-<uid>`, so the paths hold the user's number (which a command reads with
+`id -u` anyway) and differ from one user to the next. A name without the number would have to be
+found by trying, and another user who made the names first could make it differ from run to run.
+`HOME` and `TMPDIR` are beside the workspace, not in it, so that caches and dot files do not show
+up in `ls -a` or get added by `git add -A`. The base can also be set by the caller.
 
 `/var/tmp` is shared by every user of the computer, so another user can create
 `/var/tmp/stellarator` first. `Workspaces::open` checks the base before it uses it:
@@ -109,28 +114,44 @@ the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens o
 | Stellarator's environment, and other processes' environments and command lines, are not readable | yes: `/proc/<pid>/environ` is never readable; command lines only with `show_processes` | **no**: the kernel answers them for any process of the user, whatever the profile says ([What is not enforced](#what-is-not-enforced)) | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
 | A timeout kills every process of the command | process group and every session the command started | process group, session, and every process under the command's profile, each with its process group ([After a command](#after-a-command)) | |
-| Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`); the rest when the next Stellarator opens the base | when the next Stellarator opens the base | |
+| Processes left when Stellarator dies are killed | the shell at once (`PR_SET_PDEATHSIG`), and the rest at once by the reaper, a helper process started with the first command; where the reaper was killed too, when the next Stellarator opens the base | when the next Stellarator opens the base | |
 | Processor time per process | `RLIMIT_CPU` | `RLIMIT_CPU` | |
-| Memory per process | `RLIMIT_DATA`: the allocation fails. Shared anonymous memory and memfd files, which it does not count, are refused, and `/dev/zero` is read-only | checked twice a second: the command is stopped | |
-| Number of processes per command | supervisor: starting one more fails. Processes it allowed that the kernel has not made yet count | checked twice a second: the command is stopped | |
+| Memory per process | `RLIMIT_DATA`: the allocation fails. Shared anonymous memory, memfd files and mappings that grow down like a stack, which it does not count, are refused, `/dev/zero` is read-only, and the stack's limit cannot be raised. Memory had another way (part of the stack moved with `mremap`) is checked twice a second: the command is stopped | checked twice a second: the command is stopped | |
+| Number of processes per command | supervisor: starting one more fails. Starts it allowed that the kernel has not made yet count, and a new process stands for one start at most | checked twice a second: the command is stopped | |
 | Number of threads per command, over all its processes | supervisor: starting one more fails | not counted | |
 | File size | `RLIMIT_FSIZE`: the write fails with "File too large" | the same | |
 | Open files per process | `RLIMIT_NOFILE` | the same | |
-| Size of the sample's folder, at any depth, also folders the user may not read, and files the command deleted but keeps open | checked twice a second: the command is stopped | the same | |
-| Number of files, folders and symlinks in the sample's folder | checked twice a second: the command is stopped | the same | |
+| Size of the sample's folder, at any depth, also folders the user may not read, and files the command deleted but keeps open | checked twice a second, at most 2 s apart, and when the command ends: the command is stopped, or, when it ended first, the limit reported | the same | |
+| Number of files, folders and symlinks in the sample's folder | the same | the same | |
+| Settings files that name the network's computers or hold credentials are not readable | `/etc/hosts` and `/etc/resolv.conf` with the network off; `pip.conf`, `npmrc`, `krb5.conf` and ssh's settings never ([What is not enforced](#what-is-not-enforced)) | | |
 | Output kept | capped per stream; the beginning and the end are kept | the same | |
 
 ## What is not enforced
 
 These hold on every platform:
 
-- **The folder's size and number of entries, and on macOS memory and the process count, are
-  checked twice a second**, not held by the kernel. A command can pass a cap for up to half a
-  second (longer for a folder so large that measuring it takes more than 25 ms: the next check
-  waits twenty times as long as the last one took). On Linux the thread that checks also answers
-  the supervisor's calls, in turns of at most 0.1 s, so a command that makes such calls without
-  pause delays a check by 0.1 s at most. There is no disk quota: what the samples
-  running at once write together is bounded only by each sample's cap.
+- **The folder's size and number of entries, and memory past what the kernel's limits count, are
+  checked twice a second** (on macOS memory and the process count too), not held by the kernel. A
+  command can pass a cap until the next check: half a second after the last, or, where walking the
+  folder took more than 25 ms, twenty times as long as the walk, and never more than 2 s after the
+  last check ended. 150,000 folders of mode `0` took 1.6 s to walk on the 4-core VM, so the checks
+  were 3.6 s apart. Looking through the command's processes' open files (for files deleted and kept
+  open, below) takes as long as the command has descriptors, so it is not part of that wait, and on
+  Linux a check spends at most 0.2 s on it and the next goes on where it stopped. With 249
+  processes holding 1,000 descriptors each (0.7 s to look through all), 30 MB written against a
+  20 MB cap were stopped 1.2 s after the writes began (18.7 s when the next check waited twenty
+  times as long as the whole check), and 30 MB in a file deleted and kept open 0.5 to 2.6 s after.
+  On Linux the thread that checks also answers the supervisor's calls, in turns of at most 0.1 s,
+  so a command that makes such calls without pause delays a check by 0.1 s at most.
+- **Commands shorter than a check.** The folder is measured before each command and once more
+  after it ends. A command that ended past a cap it grew past, before any check stopped it, has
+  that cap in `Output::limit`, but what it wrote stays: a series of commands, each shorter than
+  half a second, each adds what it can write in that time, and each reports the limit. A command
+  that starts with the folder over a cap is stopped at its first check if it adds to the folder; one
+  that deletes, or adds nothing, runs on. To tell growth apart, a walk counts entries up to twice
+  the cap or the cap more than there were before the command, whichever is more (and at most 64
+  times the cap, past which every check finds the folder over). There is no disk quota: what the
+  samples running at once write together is bounded only by each sample's cap.
 - **How the folder is measured.** The check walks the folder by descriptor, at any depth, and
   counts a file with several names once. A folder the user may not read (`chmod 0300`,
   `mkdir -m 0`) is given read access for the moment the check reads it, then its mode is put back
@@ -138,7 +159,9 @@ These hold on every platform:
   macOS, one flagged immutable, or with an access list that refuses its listing) counts as over
   the cap. A command that moved folders out of the walk's way while it walks would hide what is
   in them, and it can tell when a check starts (the widened mode, or on Linux inotify), so: on
-  Linux its `rename` and `link` wait while the check walks (the supervisor holds them); on macOS
+  Linux its `rename` and `link` wait while the check walks (the supervisor holds them: each costs
+  a round trip to it, 20,000 renames took 0.70 s against 0.04 s outside the sandbox on the 4-core
+  VM; one already under way in the kernel when a walk begins is not held); on macOS
   the command's processes are stopped (SIGSTOP) while the check walks, and continued after: none
   can move or change anything meanwhile. A process the command had stopped itself is left out and
   stays stopped. A process the scan for them misses (below, "Finding a
@@ -147,16 +170,24 @@ These hold on every platform:
 - **Files a command deleted but keeps open** still take disk space and no folder lists them. The
   check adds those its processes hold open (Linux: `/proc/<pid>/fd`; macOS: `proc_pidfdinfo`). It
   does not see a file held only by a memory map, a file passed through a Unix socket pair and not
-  yet received, or, on Linux, the descriptors of a process that made itself non-dumpable
-  (`prctl(PR_SET_DUMPABLE, 0)`). Such a file is at most `file_bytes` long, and its space is freed
-  when the command's processes end, at the timeout at the latest.
+  yet received, or, on Linux, the descriptors of a process that is not dumpable (it called
+  `prctl(PR_SET_DUMPABLE, 0)`, or runs a program it may not read, of mode `0111`). On Linux a
+  process whose first thread ended while others run (`/proc` shows it as a zombie with no open
+  files) is looked at through one of its other threads, and a thread with a table of open files
+  of its own (`clone` with `CLONE_THREAD` but not `CLONE_FILES`) is refused. Each such file is at
+  most `file_bytes` long, but nothing bounds how many a command holds; their space is freed when
+  the command's processes end, at the timeout at the latest.
 - **CPU time and memory are limits per process.** A command with 10 processes can use 10 times the
   memory limit. Only the timeout and the process and thread limits bound the whole command.
 - **Limits are per command.** Commands that run at once add up: 8 commands may have 8 times
   `threads` threads, and the kernel counts each against the user's own limit (`ulimit -u`, about
-  32,000 on a computer with 8 GB of memory). The crate has no cap on commands at once; runs in
-  the REPL format have one: 2 per processor (at least 4) per run, and 4 per processor (at least
-  8, `STELLARATOR_MAX_COMMANDS`) in the whole Stellarator ([tools.md](tools.md#shell-commands-)).
+  32,000 on a computer with 8 GB of memory, 4,096 on some distributions). The default `threads`
+  is at most a sixteenth of that limit (at least 128): with `ulimit -u` 4,096 a command starts
+  255 threads besides its first; before, it started 2,047, and two such commands took the user's
+  whole limit. Sixteen commands at the default still take it all; the crate keeps no total
+  over the commands that run at once. It has no cap on commands at once either; runs in the REPL
+  format have one: 2 per processor (at least 4) per run, and 4 per processor (at least 8,
+  `STELLARATOR_MAX_COMMANDS`) in the whole Stellarator ([tools.md](tools.md#shell-commands-)).
 - **A command sees the computer's host name**, the user's number (not name; on macOS the account
   name too, in other processes' environments, below), the kernel version,
   the hardware and the time zone the computer is set to (`uname -a`, `hostname`, `id`,
@@ -174,9 +205,11 @@ These hold on every platform:
 - **Disk and processor use below the limits** is not throttled: a command can keep every core busy
   until its timeout.
 - **Stellarator itself can die** (killed, out of memory, a panic in a release build, a forced
-  quit) without killing what a command started. What is left runs until the next Stellarator
-  opens the same base, or the computer restarts: see [If Stellarator dies](#if-stellarator-dies).
-  With `network: true` it keeps its network access meanwhile.
+  quit) without killing what a command started. On Linux the reaper kills what is left at once.
+  On macOS, and on Linux where the reaper was killed too, what is left runs until the next
+  Stellarator opens the same base, or the computer restarts: see
+  [If Stellarator dies](#if-stellarator-dies). With `network: true` it keeps its network access
+  meanwhile.
 
 Linux:
 
@@ -202,15 +235,42 @@ Linux:
   its number to another process, the call reaches that one; the kernel hands a number out again
   only after every other free number (`kernel.pid_max`, 32,768 or 4,194,304), so this takes a
   command that starts that many processes in that moment.
-- **The process count is exact** unless a process that was allowed to start another cannot run
-  for more than a second after the answer (a busy computer, a process at the lowest priority):
-  that start is then no longer counted, and each such process can start one more than the limit.
+- **The process count is exact, or counts a start twice.** A start the supervisor allowed counts
+  until its new process is in `/proc`, or until the thread that asked is known past it (it made
+  another call that the supervisor answers, is in another system call, or is gone; looking at
+  another process's system call needs the access `ptrace_scope` 1 gives to descendants, so an
+  orphan's thread is known past it only by its next call). A new process stands for one start at
+  most. While two starts of one process are on their way, a new process of it stands for neither
+  until one of them is known done, so meanwhile a start can count twice and a start that would
+  fit under the limit can be refused. Refused, so that a new process is always a child of the one
+  that asked: `clone` with `CLONE_PARENT`, and `prctl(PR_SET_CHILD_SUBREAPER)` (`tini` and
+  `dumb-init` use it), which makes a process the parent of its descendants' orphans. 200 threads
+  of one process that each start a process with the bare `clone` call at the same moment, against
+  a limit of 40, started 39 in each of 29 runs; 81 to 125 with the first round's matching, which
+  let one new process stand for several starts.
 - **Threads cost a round trip.** Each new thread waits for the supervisor's answer: about 30 µs
   more per thread on the 4-core VM (38 µs to 70 µs to start and join one).
 - **A thread's stack counts toward its process's memory limit** (`RLIMIT_DATA`): 8 MiB a thread
   by default (`ulimit -s`; some systems give 16 MiB), so with the default 4 GiB one process can
   start about 500 threads (509 measured; 255 with 16 MiB stacks) before `threads` is reached.
-  Programs that set a smaller stack size start more.
+  Programs that set a smaller stack size start more. The first thread's stack does not count: its
+  limit is Stellarator's own (8 MiB where Stellarator has none, at most `memory_bytes`), and a
+  command cannot raise it (`ulimit -s unlimited` fails).
+- **Memory past the limit is found twice a second.** A process can move part of its stack's
+  mapping elsewhere and grow it there (`mremap`), which neither `RLIMIT_DATA` nor the stack's
+  limit counts, and which seccomp cannot tell from other moves. The check stops the command when
+  a process's resident anonymous memory is over `memory_bytes` and its stack limit: a process that
+  filled 512 MiB that way under a limit of 128 MiB was stopped at the first check (before, it kept
+  them).
+- **With `network: true` a command reads `/etc/hosts` and `/etc/resolv.conf`**, which name lookups
+  need: they can name the network's other computers and this computer's full name, and the
+  network's search domain. With the network off neither is readable. `/etc/pip.conf` and
+  `/etc/npmrc` (which can hold registry tokens), `/etc/krb5.conf` and ssh's settings are not
+  readable either way; `read_paths` adds them for a caller who wants them.
+- **The reaper** is a second process of Stellarator's own program, `stellarator-shell-reaper` in
+  `ps`, started with the first command in its own session. It holds only a socket to Stellarator,
+  waits for Stellarator to end, then sweeps the bases its commands ran in and exits. A process of
+  a program that links this crate checks, before its `main`, whether it was started as the reaper.
 - **`kernel.yama.ptrace_scope`.** The supervisor reads the path that a `chmod` names from the
   caller's memory, which this setting can forbid. With 2 or 3, `chmod`, `chown` and `touch -d` by
   path fail inside the workspace too. With 1 (Ubuntu's default) they fail only for a process whose
@@ -330,7 +390,8 @@ per workspace. `None` turns a limit off.
 | Processor time per process | 240 s, then SIGXCPU | `Limits::cpu_seconds` |
 | Memory per process | 4 GiB | `Limits::memory_bytes` |
 | Processes per command | 256 | `Limits::processes` |
-| Threads per command, over all its processes | 2,048, or 64 per processor where that is more | `Limits::threads` |
+| Threads per command, over all its processes | 2,048, or 64 per processor where that is more; at most a sixteenth of `ulimit -u` (at least 128) | `Limits::threads` |
+| Stack per process (Linux) | Stellarator's own limit (8 MiB where it has none), at most `memory_bytes`; cannot be raised | with `Limits::memory_bytes` |
 | File size | 256 MiB | `Limits::file_bytes` |
 | Open files per process | 1024 | `Limits::open_files` |
 | Size of the sample's folder | 1 GiB | `WorkspaceOptions::max_bytes` |
@@ -348,22 +409,25 @@ that take microseconds on small files.
 
 | | Linux | macOS |
 | --- | --- | --- |
-| One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest`, 2.5 ms on a 4-core VM | 30 to 80 ms on `macos-26-intel` (the medians of CI runs: 30, 41, 45 and 59 ms in November 2026; 51 to 78 ms in December), most of it `sandbox-exec` reading the profile |
-| Held per running command | one thread (256 KiB stack), three descriptors | one thread, two descriptors |
-| While it runs | the supervisor answers `chmod`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and one pass over `/proc` for the command's open files | every half second: a walk of the folder, while the command's processes are stopped (two more passes over the process list), and one pass over the process list |
-| When it ends | the kernel reports the last process gone | three passes over the process list that find none of its processes, 2 ms apart. When a workspace is created or deleted: passes for its folder's processes until none has been seen for 100 ms |
+| One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest` (November 2026); 3.3 ms on a 4-core VM, where it was 2.6 ms before the folder was also walked before and after each command (December 2026) | 30 to 80 ms on `macos-26-intel` (the medians of CI runs: 30, 41, 45 and 59 ms in November 2026; 51 to 78 ms in December), most of it `sandbox-exec` reading the profile |
+| Held per running command | one thread (256 KiB stack), three descriptors. For the whole process: one thread that starts every command, and the reaper, a process that sleeps | one thread, two descriptors |
+| While it runs | the supervisor answers `chmod`, `rename`, `link`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and passes over `/proc` for the command's open files and memory | every half second: a walk of the folder, while the command's processes are stopped (two more passes over the process list), and one pass over the process list |
+| When it ends | the kernel reports the last process gone; a walk of the folder | three passes over the process list that find none of its processes, 2 ms apart. When a workspace is created or deleted: passes for its folder's processes until none has been seen for 100 ms |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
 ## Linux
 
 Three parts are put on the child process between `fork` and `exec`, so nothing needs to be
-installed and no helper program is started.
+installed. Every command is forked from one thread that lives as long as Stellarator: the shell's
+parent-death signal follows the thread that forked it, and a runtime's worker thread can end
+before the runtime does (`block_in_place` hands its place to a new thread). The first command
+also starts the reaper ([If Stellarator dies](#if-stellarator-dies)).
 
 | Part | What it does |
 | --- | --- |
-| Landlock | An allowlist of what a command may open. Read and run: `/usr`, `/bin`, `/sbin`, `/lib*`, and `/nix/store` or `/gnu/store` where they exist. Read: a list of files in `/etc` (the loader's, `hosts`, `resolv.conf`, the time zone, settings of git, pip and others), the certificate stores and TLS settings (`/etc/ssl/certs`, `/etc/ssl/cert.pem`, `/etc/ssl/openssl.cnf`, `/etc/pki/tls/certs`, `/etc/pki/ca-trust`, `/etc/pki/java`, `/etc/ca-certificates`, `/etc/crypto-policies`; not `/etc/ssl/private` or anything else in `/etc/ssl` and `/etc/pki`), `/proc/cpuinfo`, `meminfo`, `stat`, `uptime`, `loadavg`, `version`, a list of 27 kernel settings in `/proc/sys` (`kernel/osrelease`, `vm/overcommit_memory`, `fs/nr_open`, `net/core/somaxconn` and others that C libraries and runtimes read; not `kernel/random/boot_id` or the network interfaces), the processors under `/sys`. Read and write: `/dev/null`, `full`, `random`, `urandom`. Read: `/dev/zero`. Everything: the sample's folder. |
-| seccomp | Refuses sockets, datagram socket pairs, io_uring, ptrace, mounts, new namespaces, the kernel keyring, System V and POSIX message-queue calls, memfd and shared anonymous memory, extended attributes and 32-bit system calls; with the network off, the network interface requests. |
-| Supervisor | A thread per command that answers the calls neither can decide alone (seccomp user notification): `chmod`, `chown` and `utimes` (done by the supervisor on a file it has checked is in the sample's folder), `setsid` (allowed, and the session recorded with its first process for the kill and noted in `<base>/.locks/<n>.sessions`), new processes and threads (counted), another process's limits and priority, and signals before Linux 6.12 (allowed to the command's own processes). It answers for at most 0.1 s at a time, then checks the folder's size. |
+| Landlock | An allowlist of what a command may open. Read and run: `/usr`, `/bin`, `/sbin`, `/lib*`, and `/nix/store` or `/gnu/store` where they exist. Read: a list of files in `/etc` (the loader's, the time zone, settings of git, Python and others; `hosts` and `resolv.conf` with the network on only; not `pip.conf`, `npmrc`, `krb5.conf` or ssh's), the certificate stores and TLS settings (`/etc/ssl/certs`, `/etc/ssl/cert.pem`, `/etc/ssl/openssl.cnf`, `/etc/pki/tls/certs`, `/etc/pki/ca-trust`, `/etc/pki/java`, `/etc/ca-certificates`, `/etc/crypto-policies`; not `/etc/ssl/private` or anything else in `/etc/ssl` and `/etc/pki`), `/proc/cpuinfo`, `meminfo`, `stat`, `uptime`, `loadavg`, `version`, a list of 27 kernel settings in `/proc/sys` (`kernel/osrelease`, `vm/overcommit_memory`, `fs/nr_open`, `net/core/somaxconn` and others that C libraries and runtimes read; not `kernel/random/boot_id` or the network interfaces), the processors under `/sys`. Read and write: `/dev/null`, `full`, `random`, `urandom`. Read: `/dev/zero`. Everything: the sample's folder. |
+| seccomp | Refuses sockets, datagram socket pairs, io_uring, ptrace, mounts, new namespaces, the kernel keyring, System V and POSIX message-queue calls, memfd, shared anonymous memory and mappings that grow down, `clone` with `CLONE_PARENT` or of a thread without `CLONE_FILES`, `PR_SET_CHILD_SUBREAPER`, extended attributes and 32-bit system calls; with the network off, the network interface requests. |
+| Supervisor | A thread per command that answers the calls neither can decide alone (seccomp user notification): `chmod`, `chown` and `utimes` (done by the supervisor on a file it has checked is in the sample's folder), `setsid` (allowed, and the session recorded with its first process for the kill and noted in a file of the command's own, `<base>/.locks/<n>.sessions.<...>`), new processes and threads (counted), another process's limits and priority, signals before Linux 6.12 (allowed to the command's own processes), and `rename` and `link` (allowed, but not while it measures the folder). It answers for at most 0.1 s at a time, then checks the folder's size. |
 
 **Requirements.** Linux 6.2 or later (Landlock ABI 3, the first that covers `truncate`), with
 Landlock in the kernel's `lsm=` list, on x86-64 or arm64. The tests ran on x86-64 (Linux 6.18 and
@@ -392,6 +456,11 @@ there.
 | `socket.socketpair(type=socket.SOCK_DGRAM)` and other datagram pairs | A datagram socket can send to any socket's path | "Operation not permitted"; stream and seqpacket pairs work |
 | `ifconfig`, `ip addr`, `hostname -I`, Python's `uuid.getnode()`, with the network off | No sockets, and the interface requests are refused on socket pairs too | "Operation not permitted" (`uuid.getnode()` returns a random number) |
 | `mmap.mmap(-1, n)` in Python (shared by default), `os.memfd_create`, Java's ZGC, writing to `/dev/zero` | Shared memory is not counted by the memory limit | "Operation not permitted", "Function not implemented", "Permission denied". `mmap.mmap(-1, n, mmap.MAP_PRIVATE)` works |
+| `mmap` with `MAP_GROWSDOWN`, `ulimit -s unlimited` | Stack memory is not counted by the memory limit | "Operation not permitted"; "cannot modify limit" |
+| `tini`, `dumb-init` and other programs that call `prctl(PR_SET_CHILD_SUBREAPER)` | The process count | "Operation not permitted" |
+| Name lookups with the network off (`getent hosts localhost`) | `/etc/hosts` is not readable then | Not found |
+| The system's settings in `/etc/pip.conf`, `/etc/npmrc`, `/etc/krb5.conf`, `/etc/ssh/ssh_config` | Not readable: they can hold tokens and the organization's names | Not applied, or "Permission denied". `read_paths` makes them readable |
+| A command line, or one environment value, of 128 KiB or more | The kernel starts no program with an argument that long (131,072 bytes; a quarter of the stack limit for all together) | Exit code 126 and bash's "Argument list too long", as for a program bash cannot start. Write the data to a file instead |
 | More threads than `threads` in one command | The thread limit | Python: `RuntimeError: can't start new thread`; C: `pthread_create` returns `EAGAIN` |
 | `docker`, `podman`, `unshare`, `strace`, `gdb` | Namespaces and ptrace are refused | "Operation not permitted" |
 | `setfattr`, `setfacl`, `cp --preserve=xattr` | Extended attributes are refused | "Operation not supported"; `cp -a` and `tar` continue |
@@ -401,7 +470,11 @@ there.
 **Running as root.** A command then keeps no capability (the bounding set is emptied), and
 `chown` in the workspace may only keep a file's owner. It still owns root's files, so the read
 list holds only files that may be public: the certificate stores, not the folders with private
-keys beside them. The Docker image runs as a normal user.
+keys beside them. The Docker image runs as a normal user. Stellarator run as root without
+`CAP_DAC_OVERRIDE` and `CAP_DAC_READ_SEARCH` (`docker run --user 0 --cap-drop ALL`, a service with
+an empty capability set) measures and deletes folders without permissions as any user does, by
+giving them access as their owner for the moment it is in them; the capabilities are asked, not
+the user's number.
 
 ## macOS
 
@@ -474,14 +547,23 @@ command's processes are not in a cgroup or a PID namespace that the kernel would
 
 | | Linux | macOS |
 | --- | --- | --- |
-| At once | The shell (the command's first process) gets SIGKILL: `PR_SET_PDEATHSIG`, set before it starts. Processes it started keep running. | Nothing: macOS has no such signal. |
-| Meanwhile | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot: the slot is not given to a sample while one is found (the row below). |
-| When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in the slot's `.sessions` file during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark, with its process group, until none has been seen for 100 ms: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. When processes are still found after 2 seconds, the slot is skipped and the next free one taken. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
+| At once | The shell (the command's first process) gets SIGKILL: `PR_SET_PDEATHSIG`, set before it starts. The reaper, which the first command started (this program again, in a session of its own, holding only a socket to Stellarator), sees Stellarator end and opens each base its commands ran in as the next Stellarator would (the last row): the processes left are killed and the folders deleted. | Nothing: macOS has no such signal. |
+| Meanwhile (Linux: where the reaper was killed too) | The remaining processes cannot start sessions, nor processes while `processes` is set (the default): those calls go to a supervisor that is gone, and fail. Landlock still confines them to the old folder; its rules hold that folder itself, not its path, so a new folder of the same slot is out of their reach. | The remaining processes keep their profile. Its rules name the folder by its path, so they would reach a new folder of the same slot: the slot is not given to a sample while one is found (the row below). |
+| When the next Stellarator opens the same base (`Workspaces::open`), or takes the slot (`create`), before it deletes the folder | It kills every sandboxed process of the user (`no_new_privs` and a seccomp filter) that is in a session noted in one of the slot's `.sessions` files during this boot, or works in the folder, or holds a file under it open | It kills every process whose profile carries the folder's mark, with its process group, until none has been seen for 100 ms: each command's profile allows a Mach service name made from the folder's path, the same in every Stellarator process. When processes are still found after 2 seconds, the slot is skipped and the next free one taken. Where the mark cannot be read (`support()` reports `process_tree_killed: false`), none is found. |
 
-A session in the file is taken as the command's while its first process is still the one noted
+A session in the files is taken as the command's while its first process is still the one noted
 (same start time) or is gone: a session's number is not given to a new process while any process
-is in the session. The file is deleted when a command ends with all its processes gone, so it
-holds the sessions of the command that was running when Stellarator died. Until the next Stellarator opens the base, nothing ends the remaining processes.
+is in the session. Each command has a file of its own (the commands of a sample can run at once),
+a session that ended is taken out of it at the next check (half a second), so that its number,
+once given to another program's session, is not taken for the command's, and the file is deleted
+when the command ends with all its processes gone: the files hold the sessions of the commands
+that were running when Stellarator died. A session that ended in the half second before
+Stellarator died, whose number another command (of another Stellarator) took at once, could still
+be taken for the dead command's, and that command's process in it killed. On Linux a process
+the sweep misses or cannot kill does not keep the slot from being used again: Landlock holds the
+folder it was given, not its path, so it cannot reach the new folder. Where the reaper is gone
+(killed with Stellarator), until the next Stellarator opens the base nothing ends the remaining
+processes.
 `Workspace::close` and dropping a workspace do the same before they delete its folder, for a
 process the end of a command could not kill.
 
@@ -534,18 +616,25 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | Network interfaces | `the_network_interfaces_are_hidden_with_the_network_off` | `SIOCGIFNAME`, `SIOCGIFINDEX`, `SIOCGIFHWADDR`, `SIOCGIFADDR` and `SIOCGIFCONF` on a socket pair, network off and on |
 | Environment | `the_environment_is_a_fixed_list` | `HF_TOKEN` and another variable set in the test process; on Linux also `/proc/<pid>/environ` of the test process |
 | Timeout and tree | `a_timeout_kills_the_whole_process_tree` | a background job, an orphan, a process that calls `setsid`, one that `posix_spawn` starts in a new session, one under `nohup`; also a background job after a normal exit, and a dropped run |
-| Processes | `processes_cannot_be_spawned_without_end`, `the_process_limit_holds_for_processes_started_at_once` | a loop that starts 2,000 processes with a limit of 40; 12 commands with 31 processes each at once; 30 processes that start 10 each at the same moment with a limit of 40. Unit test: starts the supervisor allowed and the kernel has not made yet count |
+| Processes | `processes_cannot_be_spawned_without_end`, `the_process_limit_holds_for_processes_started_at_once` | a loop that starts 2,000 processes with a limit of 40; 12 commands with 31 processes each at once; 30 processes that start 10 each at the same moment with a limit of 40; on Linux 200 threads of one process that start a process each with the bare `clone` call at the same moment, limit 40: at most 39 more. Unit tests: starts the supervisor allowed and the kernel has not made yet count; a new process stands for one start only; `CLONE_PARENT`, threads without `CLONE_FILES` and `PR_SET_CHILD_SUBREAPER` are refused |
 | Threads | `threads_are_limited_per_command` | 300 Python threads with a limit of 100, while another command starts 20 processes; 500 threads under the default |
 | Output | `output_is_capped` | 3 MB with a cap of 10,000 bytes; `yes` until the timeout |
 | Limits | `processor_time_is_limited`, `memory_is_limited`, `file_size_and_open_files_are_limited`, `the_workspace_cannot_grow_past_its_cap` | a busy loop, a 700 MB allocation, a 5 MB file with a 1 MiB limit, 200 open files with a limit of 64, a file that grows 10 MB a second |
-| Memory the limit does not count | `memory_the_limit_does_not_count_is_refused` | 300 MiB with a limit of 128 MiB as a shared anonymous mapping, a memfd and a shared mapping of `/dev/zero`; a private mapping still works; Python and Node still start |
+| Memory the limit does not count | `memory_the_limit_does_not_count_is_refused` | 300 MiB with a limit of 128 MiB as a shared anonymous mapping, a memfd, a shared mapping of `/dev/zero` and a mapping that grows down; `ulimit -s unlimited`; 512 MiB in a page of the stack moved with `mremap` and grown: stopped for memory; a private mapping still works; Python, Node and Java still start |
 | The size check under load | `the_workspace_cap_holds_while_the_supervisor_is_busy` | 200 threads that call `fchmod` without pause, then 30 MB with a cap of 20 MB: stopped within 4 s (1.6 s here; 11 to 25 s before the supervisor's turns had a deadline) |
 | Hidden size | `hidden_data_counts_toward_the_cap` | 50 MB with a cap of 20 MB: in a folder of mode `0300`, in two nested folders made with `mkdir -m 300`, 130 folders down, and in files deleted and kept open; an empty folder of mode `0` is not over and keeps its mode |
-| Entries | `the_number_of_entries_is_capped` | empty files and symlinks without end with a cap of 20,000; deleting them afterwards is allowed |
-| A dead Stellarator | `processes_left_by_a_dead_stellarator_are_killed` | a helper process that starts a command (a background job, two processes in sessions of their own, one of them out of the folder) and is killed: the shell dies with it on Linux, the rest at the next open |
-| Signals | `a_command_signals_its_own_processes_only` | `kill` of a process outside, by number and by group; on Linux also `prlimit`, `renice`, `taskset`, `chrt` and `ionice` on it; on macOS `renice` and `proc_rlimit_control` (its CPU monitor made fatal) |
+| Entries | `the_number_of_entries_is_capped` | empty files and symlinks without end with a cap of 20,000; then 45,000 more made from outside, past twice the cap: a command that adds nothing runs on, one that deletes is not stopped, and the file helper's error says "more than 40000"; a command that adds 20 entries past the cap and ends before the first check reports the limit |
+| Moves during the check | `moving_folders_during_the_check_hides_nothing` (Linux), `data_moved_out_of_the_checks_way_still_counts` (macOS) | a program that watches for the check (inotify on Linux, a kqueue on macOS) and moves the folder it writes into out of the walk's way at every check: stopped for the cap. Without the hold (Linux) it wrote 15 MB under a 5 MB cap and finished |
+| The cost of a check | `a_costly_check_does_not_put_off_the_next` (Linux) | 249 processes holding 1,000 descriptors each, then 30 MB against a 20 MB cap: stopped within 4 s of the first write (1.2 s here; 18.7 s when the next check waited twenty times as long as the whole check); also 30 MB in a file deleted and kept open: stopped within 10 s (0.5 to 2.6 s here) |
+| Root without its capabilities | `root_without_its_capabilities_measures_and_deletes` (Linux, as root) | a helper process without `CAP_DAC_OVERRIDE` and `CAP_DAC_READ_SEARCH`: folders of mode `0` and `0300` with little in them are not over the cap and keep their modes, the folder is deleted, and 50 MB in a `0300` folder stop the command |
+| A process whose first thread ended | `a_process_whose_first_thread_ended_is_still_the_commands` (Linux) | a process whose first thread ends while another writes every 50 ms: killed with its command; one that holds 60 MB in deleted files that way: stopped for the cap |
+| A dead Stellarator | `processes_left_by_a_dead_stellarator_are_killed` | a helper process that starts a command (a background job, two processes in sessions of their own, one of them out of the folder) and is killed: the shell dies with it on Linux, and the rest at once, killed by the reaper, which deletes the folder too; with the reaper killed first, and on macOS, the rest at the next open |
+| The thread that started a command | `a_command_outlives_the_thread_that_started_it` | a command started on a runtime's only worker, which `block_in_place` then sends to the blocking pool, where it ends after a keep-alive of 0.1 s: the command runs to its end |
+| Signals | `a_command_signals_its_own_processes_only` | `kill` of a process outside, by number and by group; on Linux also `prlimit`, `renice`, `taskset`, `chrt` and `ionice` on it, and `renice -u` and `setpriority(PRIO_USER, 0, 19)` on every process of the user; on macOS `renice` and `proc_rlimit_control` (its CPU monitor made fatal) |
 | A reused session number | `a_reused_session_number_does_not_make_another_process_the_commands` (Linux, as root: the test chooses the next process number in `/proc/sys/kernel/ns_last_pid`) | a command starts a session and ends it; another sample's shell is given that number; the command's `prlimit`, `renice`, `taskset`, `kill -STOP` and group kill on it, and the kill at the command's end, leave it as it was. Unit tests: the same with a session recorded with another start time, and a session whose known processes have ended |
-| Inherited descriptors | `stellarators_descriptors_never_reach_a_command` (Linux) | a descriptor of the test process that is not close-on-exec, with `close_range` refused by a seccomp filter on the starting thread: not readable by the command; with `getdents64` refused too, the command does not start |
+| Inherited descriptors | `stellarators_descriptors_never_reach_a_command` (Linux) | a descriptor of a helper process that is not close-on-exec, with `close_range` refused by a seccomp filter on every thread of the helper: not readable by the command; with `getdents64` refused too, the command does not start |
+| A long command line | `a_command_too_long_to_start_fails_as_its_own` | a command line and an environment value too long to start a program with (140,000 bytes on Linux, 1,100,000 on macOS): exit code 126 and "Argument list too long"; just under it they run; a NUL in a value is reported as the value's |
+| Settings files | `settings_that_name_the_network_or_hold_credentials_are_not_readable` (Linux) | `/etc/hosts` and `/etc/resolv.conf` with the network off, `pip.conf`, `npmrc`, `krb5.conf` and ssh's settings network off and on, each where the machine has it; `getent hosts localhost` with the network on; Python, git, curl, pip and Node start |
 | Privileges | `a_command_cannot_become_root` | `sudo -n` |
 | Shared memory | `system_v_shared_memory_is_closed` | `shmget` |
 | Named semaphores | `named_semaphores_are_closed` | a semaphore made with Python's `_multiprocessing.SemLock` and left behind: refused, and not there afterwards |
@@ -558,7 +647,7 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | Process records | `process_records_are_as_documented` (macOS) | `sysctl` for the list of all processes: refused; for launchd's command line: refused by the kernel (another user's); `KERN_PROC_PID` for launchd and a process outside, and the command line and environment of the process outside, with a token in it: answered. It asserts the leaks this page states, so that the page is corrected when macOS closes them |
 | The process ceiling | `the_process_ceiling_follows_the_users_own_processes` (macOS) | `ulimit -u` in a command that starts while another holds 200 processes: not 200 higher; then while the user's other programs run 200 more: higher by them; at most seven eighths of the user's limit. Unit test: the cap |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
-| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (on macOS made from the bottom up, as a command can make it cheaply) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
+| Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap, a template's version control left out (neither copied nor counted); a tree 20,000 deep (on macOS made from the bottom up, as a command can make it cheaply) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |
 
 Where they run: the Linux tests in `cargo test --workspace` on the `ubuntu-latest` runner, and
 `tests/sandbox.rs` once more as root there; the macOS tests on `macos-26-intel` and the Windows
@@ -579,7 +668,20 @@ check under 200 `fchmod` threads came after 31 s instead of 1.6 s; `prlimit`, `r
 datagram to a socket outside; the interface requests answered with the network off; 300 threads
 started against a limit of 100; a command run as root printed `/etc/ssl/private`'s key; a
 descriptor of the test process was read through `cat <&N`; a start the kernel had not made yet
-was not counted; 300 MiB of shared memory were had with a limit of 128 MiB. On macOS (run on
+was not counted; 300 MiB of shared memory were had with a limit of 128 MiB. In the second round,
+on Linux: a command started on a worker thread that `block_in_place` retired was killed 0.2 s in
+(signal 9); `setpriority(PRIO_USER, 0, 19)` reniced every process of the user; the processes a
+dead Stellarator left ran on until the next open; a folder moved out of the walk's way at every
+check held 15 MB under a 5 MB cap; a command that ended before the first check left the folder
+past its cap with no limit reported; once the folder was over twice its cap, `sleep 1.2` was
+stopped; 249 processes with 1,000 descriptors each put the stop 18.7 s after the writes began;
+200 threads that cloned at once started 81 to 125 processes against a limit of 40; a mapping that
+grows down gave 300 MiB, `ulimit -s unlimited` worked and a moved stack held 512 MiB, all with a
+limit of 128 MiB; Stellarator as root without its capabilities stopped a command for the size of
+a mode-0 folder that held one file; a command line of 140,000 bytes was a sandbox that could not be
+set up ("starting a session failed"); `/etc/hosts` was readable with the network off; a template's
+`.git` was copied and counted; a process whose first thread had ended outlived its command. On
+macOS (run on
 `macos-26-intel` with the profile and the code as they were before): a chain of processes left by
 a command that exited 0 wrote into the next sample of its slot; `logname` printed the login name,
 and `scutil` with the network on the name of the user at the console; a semaphore made inside was

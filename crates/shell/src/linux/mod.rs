@@ -45,23 +45,45 @@ impl Tracker {
     /// but keep open: no folder lists them, and the disk is not freed until they are closed.
     /// A process that made itself non-dumpable (`PR_SET_DUMPABLE` 0) does not show its
     /// descriptors, and a file passed through a socket and not yet received is in no process.
+    ///
+    /// The command decides how many descriptors there are to look at (up to `processes` times
+    /// `open_files`), so one call looks for at most [`HELD_TURN`], process after process, and the
+    /// next goes on where it stopped; what was found in each process counts until it is looked at
+    /// again. A command with few processes is looked at whole each time.
     pub(crate) fn held_bytes(&self, device: u64) -> u64 {
         use std::os::unix::fs::MetadataExt as _;
-        let mut seen = std::collections::HashSet::new();
-        let mut total = 0u64;
-        for pid in self.members() {
+        let mut members = self.members_known();
+        members.sort();
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        held.files.retain(|known, _| members.binary_search(known).is_ok());
+        // From where the last call stopped, round to the start.
+        let first = members.partition_point(|(pid, _)| *pid < held.next);
+        let deadline = std::time::Instant::now() + HELD_TURN;
+        for &(pid, start) in members[first..].iter().chain(&members[..first]) {
+            if std::time::Instant::now() >= deadline {
+                held.next = pid;
+                break;
+            }
+            held.next = pid + 1;
             let Ok(descriptors) = std::fs::read_dir(procfs::live_view(pid).join("fd")) else { continue };
+            let mut files = Vec::new();
             for entry in descriptors.flatten() {
                 // stat follows the descriptor's link to the file itself, also one with no name.
                 let Ok(meta) = std::fs::metadata(entry.path()) else { continue };
-                if meta.file_type().is_file() && meta.nlink() == 0 && meta.dev() == device && seen.insert(meta.ino()) {
-                    total = total.saturating_add(meta.blocks().saturating_mul(512));
+                if meta.file_type().is_file() && meta.nlink() == 0 && meta.dev() == device {
+                    files.push((meta.ino(), meta.blocks().saturating_mul(512)));
                 }
             }
+            held.files.insert((pid, start), files);
         }
-        total
+        let mut seen = std::collections::HashSet::new();
+        held.files.values().flatten().filter(|(ino, _)| seen.insert(*ino)).fold(0u64, |total, (_, bytes)| total.saturating_add(*bytes))
     }
 }
+
+/// How long one size check looks through the command's open files for files deleted and kept open
+/// (`Tracker::held_bytes`).
+const HELD_TURN: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Kills what the commands of a slot left running when the Stellarator that ran them died, before
 /// the slot's folder is deleted or used again: every process of this user that is sandboxed
@@ -124,8 +146,24 @@ pub(crate) fn kill_leftovers(folder: &Path, record: &Path) -> bool {
     true
 }
 
-/// The sessions in a slot's record, if it was written during this boot.
+/// The sessions in a slot's records (`record`, and each command's beside it: `<record>.<...>`)
+/// that were written during this boot.
 fn read_record(record: &Path) -> Vec<(i32, u64)> {
+    let (Some(folder), Some(name)) = (record.parent(), record.file_name()) else { return Vec::new() };
+    let mut prefix = name.to_os_string();
+    prefix.push(".");
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut sessions = read_one_record(record);
+    for entry in entries.flatten() {
+        use std::os::unix::ffi::OsStrExt as _;
+        if entry.file_name().as_bytes().starts_with(prefix.as_bytes()) {
+            sessions.extend(read_one_record(&entry.path()));
+        }
+    }
+    sessions
+}
+
+fn read_one_record(record: &Path) -> Vec<(i32, u64)> {
     let Ok(text) = std::fs::read_to_string(record) else { return Vec::new() };
     let mut lines = text.lines();
     let boot = lines.next().and_then(|l| l.strip_prefix("boot "));
@@ -530,7 +568,7 @@ pub(crate) fn probe() -> Support {
         Err(reason) => return unavailable(Mechanism::None, reason),
     };
     let mut notes = vec![
-        "Unix sockets are not available to commands, and with the network off no sockets at all.".to_string(),
+        "Unix sockets are not available to commands (socket pairs of the connected kinds are), and with the network off no other socket either.".to_string(),
         "A command can see whether a path exists outside the workspace, and its size and dates, but cannot list or read it.".to_string(),
     ];
     if abi < 6 {

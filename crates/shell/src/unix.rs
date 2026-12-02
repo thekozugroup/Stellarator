@@ -43,7 +43,7 @@ pub(crate) fn stack_bytes(memory: u64) -> u64 {
     let mut current = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: getrlimit fills the struct.
     let read = unsafe { libc::getrlimit(libc::RLIMIT_STACK, &mut current) } == 0;
-    let soft = if read && current.rlim_cur != libc::RLIM_INFINITY { current.rlim_cur as u64 } else { 8 << 20 };
+    let soft = if read && current.rlim_cur != libc::RLIM_INFINITY { current.rlim_cur } else { 8 << 20 };
     soft.min(memory)
 }
 

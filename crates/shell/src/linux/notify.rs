@@ -195,8 +195,20 @@ pub(crate) struct Tracker {
     empty: AtomicBool,
     /// Held while a thread reads the listener.
     reader: Mutex<()>,
-    /// Where the sessions are noted for a later Stellarator, if this one dies (`kill_leftovers`).
-    record: Mutex<Option<std::fs::File>>,
+    /// Where the sessions are noted for a later Stellarator, if this one dies (`kill_leftovers`):
+    /// a file of this command's own, and its path.
+    record: Mutex<Option<(std::fs::File, std::path::PathBuf)>>,
+    /// The files each process holds open after deleting them, as last looked at
+    /// (`Tracker::held_bytes`).
+    pub(super) held: Mutex<Held>,
+}
+
+/// What [`Tracker::held_bytes`] found so far: per process (number and start time), the deleted
+/// files it holds open (inode and bytes), and the process to look at next.
+#[derive(Default)]
+pub(crate) struct Held {
+    pub(super) files: HashMap<(i32, u64), Vec<(u64, u64)>>,
+    pub(super) next: i32,
 }
 
 /// The command's limits on processes and threads, and what it may still start.
@@ -273,28 +285,58 @@ impl Tracker {
             empty: AtomicBool::new(false),
             reader: Mutex::new(()),
             record: Mutex::new(None),
+            held: Mutex::new(Held::default()),
         }
     }
 
-    /// Notes the command's sessions in `path` from now on, the shell's first: one line each, the
-    /// session's number and its first process's start time. A Stellarator that opens the slot
-    /// after this one died kills what is left in them (`super::kill_leftovers`).
-    pub(crate) fn keep_record(&self, path: &std::path::Path) {
+    /// Notes the command's sessions from now on, the shell's first, in a file of the command's own
+    /// beside the slot's `record` (`<n>.sessions.<process>.<command>`: the commands of a sample can
+    /// run at once): one line each, the session's number and its first process's start time. A
+    /// session that ended is taken out again. A Stellarator that opens the slot after this one
+    /// died kills what is left in them (`super::kill_leftovers`).
+    pub(crate) fn keep_record(&self, record: &std::path::Path) {
         use std::io::Write as _;
         use std::os::unix::fs::OpenOptionsExt as _;
-        let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(path) else { return };
-        if file.metadata().is_ok_and(|m| m.len() == 0) {
-            // Process numbers start over after a restart: the record holds for this boot only.
-            let _ = writeln!(file, "boot {}", procfs::boot_id().unwrap_or_default());
-        }
-        *self.record.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+        let mut name = record.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".{}.{}", std::process::id(), self.id));
+        let path = record.with_file_name(name);
+        let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).truncate(false).mode(0o600).open(&path) else {
+            return;
+        };
+        // Process numbers start over after a restart: the record holds for this boot only.
+        let _ = file.set_len(0);
+        let _ = writeln!(file, "boot {}", procfs::boot_id().unwrap_or_default());
+        *self.record.lock().unwrap_or_else(|e| e.into_inner()) = Some((file, path));
         self.note_session(self.root);
     }
 
     fn note_session(&self, leader: i32) {
         use std::io::Write as _;
-        if let Some(file) = self.record.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if let Some((file, _)) = self.record.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             let _ = writeln!(file, "{leader} {}", procfs::start_time(leader).unwrap_or(0));
+        }
+    }
+
+    /// Writes the record again with the sessions that are left: one that ended can have its
+    /// number given to another program's session, which a later sweep must not take for this
+    /// command's.
+    fn rewrite_record(&self, sessions: &HashMap<i32, Session>) {
+        use std::io::Write as _;
+        if let Some((file, _)) = self.record.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let mut text = format!("boot {}\n", procfs::boot_id().unwrap_or_default());
+            for (number, session) in sessions {
+                text.push_str(&format!("{number} {}\n", session.leader.start));
+            }
+            // Appended to an empty file: one write.
+            let _ = file.set_len(0);
+            let _ = file.write_all(text.as_bytes());
+        }
+    }
+
+    /// The command's processes are all gone: its record goes too.
+    fn drop_record(&self) {
+        if let Some((_, path)) = self.record.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = std::fs::remove_file(path);
         }
     }
 
@@ -310,10 +352,13 @@ impl Tracker {
 
     fn forget_session(&self, sessions: &mut HashMap<i32, Session>, number: i32) {
         sessions.remove(&number);
-        let mut claims = claims();
-        if claims.get(&number).is_some_and(|(owner, _)| *owner == self.id) {
-            claims.remove(&number);
+        {
+            let mut claims = claims();
+            if claims.get(&number).is_some_and(|(owner, _)| *owner == self.id) {
+                claims.remove(&number);
+            }
         }
+        self.rewrite_record(sessions);
     }
 
     /// The command's processes, as `/proc` shows them now, zombies included; the sessions'
@@ -363,10 +408,15 @@ impl Tracker {
 
     /// The command's live processes ([`Self::processes`]), under its filter.
     pub(crate) fn members(&self) -> Vec<i32> {
+        self.members_known().into_iter().map(|(pid, _)| pid).collect()
+    }
+
+    /// [`Self::members`], each with its start time.
+    pub(crate) fn members_known(&self) -> Vec<(i32, u64)> {
         self.processes()
             .into_iter()
             .filter(|(pid, stat)| !stat.ended() && procfs::is_sandboxed(*pid))
-            .map(|(pid, _)| pid)
+            .map(|(pid, stat)| (pid, stat.start))
             .collect()
     }
 
@@ -589,8 +639,17 @@ impl Tracker {
     }
 
     /// Kills every process of the command. `root_running`: the shell has not been waited for yet,
-    /// so its process group number is still its own. Returns whether the tree is known to be gone.
+    /// so its process group number is still its own. Returns whether the tree is known to be gone;
+    /// then the command's record of its sessions is deleted, as nothing is left in them.
     pub(crate) fn kill(&self, root_running: bool) -> bool {
+        let gone = self.kill_all(root_running);
+        if gone {
+            self.drop_record();
+        }
+        gone
+    }
+
+    fn kill_all(&self, root_running: bool) -> bool {
         if root_running {
             // SAFETY: the group is the shell's (it called setsid), and the shell is unreaped, so
             // the number cannot have been reused.
@@ -1174,6 +1233,44 @@ mod tests {
         // that is still there.
         tracker.past_call(me);
         assert!(tracker.may_start(me, libc::SYS_clone, true));
+    }
+
+    /// Each command notes its sessions in a file of its own (two commands of a sample can run at
+    /// once), a session that ended is taken out of it (its number can go to another program's
+    /// session, which a sweep must not kill), and the file goes when the command does.
+    #[test]
+    fn the_record_holds_the_sessions_left() {
+        let dir = std::env::temp_dir().join(format!("stellarator-record-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let slot = dir.join("1.sessions");
+        let shell = Reaped(session_leader("sleep", &["30"], false));
+        let shell_pid = shell.0.id() as i32;
+        let (first, second) = (tracker(shell_pid, None, None), tracker(shell_pid, None, None));
+        first.keep_record(&slot);
+        second.keep_record(&slot);
+        let path = |t: &Tracker| t.record.lock().unwrap().as_ref().map(|(_, path)| path.clone()).unwrap();
+        let sessions = |t: &Tracker| -> Vec<i32> {
+            let text = std::fs::read_to_string(path(t)).unwrap();
+            let mut numbers: Vec<i32> = text.lines().skip(1).map(|l| l.split(' ').next().unwrap().parse().unwrap()).collect();
+            numbers.sort();
+            numbers
+        };
+        let mut short = session_leader("sleep", &["0.2"], false);
+        let short_pid = short.id() as i32;
+        first.record_session(Known { pid: short_pid, start: start(short_pid) });
+        first.note_session(short_pid);
+        let mut both = vec![shell_pid, short_pid];
+        both.sort();
+        assert_eq!(sessions(&first), both);
+        assert_eq!(sessions(&second), [shell_pid]);
+        // The session ends: the next scan finds it so and takes it out.
+        short.wait().unwrap();
+        let _ = first.processes();
+        assert_eq!(sessions(&first), [shell_pid]);
+        let (first_path, second_path) = (path(&first), path(&second));
+        first.drop_record();
+        assert!(!first_path.exists() && second_path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A thread of the test that runs without a system call until it is dropped, as one whose

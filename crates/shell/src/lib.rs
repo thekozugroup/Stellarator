@@ -5,12 +5,14 @@
 //! safe to offer:
 //!
 //! - [`Workspaces`] and [`Workspace`]: a scratch folder per sample, deleted afterwards, with a
-//!   short path that has the same shape on every run and no user name in it.
+//!   short path that has the same shape on every run and no user name in it (the user's number
+//!   where another user holds the default folder: [`Workspaces::open_shared`]).
 //! - [`Workspace::run`]: one command, with bash, inside the operating system's sandbox. It cannot
 //!   write outside the sample's folder, read the user's files, use the network (unless the caller
 //!   turns it on) or outlive its timeout and limits. The environment is a fixed short list. If
-//!   Stellarator itself is killed, what the command started is killed when the next Stellarator
-//!   opens the same base (`docs/shell-sandbox.md`, "If Stellarator dies").
+//!   Stellarator itself is killed, what the command started is killed at once on Linux (by a
+//!   helper process the first command started) and otherwise when the next Stellarator opens the
+//!   same base (`docs/shell-sandbox.md`, "If Stellarator dies").
 //! - [`Workspace::read`], [`write`](Workspace::write), [`edit`](Workspace::edit) and
 //!   [`list`](Workspace::list): file helpers that cannot leave the workspace, also through
 //!   symlinks.

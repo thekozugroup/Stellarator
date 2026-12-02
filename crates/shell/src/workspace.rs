@@ -3,7 +3,7 @@
 //! ```text
 //! <base>/                 /var/tmp/stellarator (Linux), /private/tmp/stellarator (macOS)
 //!   .locks/<n>            held (flock, LockFileEx) while slot <n> is in use
-//!   .locks/<n>.sessions   Linux: the sessions of slot <n>'s commands, for after a crash
+//!   .locks/<n>.sessions.* Linux: the sessions of slot <n>'s commands, one file each, for after a crash
 //!   <n>/                  one sample; deleted when its Workspace is dropped
 //!     workspace/          the commands' working directory, and the file helpers' root
 //!     home/               HOME
@@ -11,10 +11,11 @@
 //! ```
 //!
 //! Slots are the lowest free numbers, so the paths a model sees are a small fixed set
-//! (`/var/tmp/stellarator/3/workspace`) with no user name in them. The lock is the operating
+//! (`/var/tmp/stellarator/3/workspace`) with no user name in them; where another user holds the
+//! base, the fallback (`/var/tmp/stellarator-1001`) puts the user's number in them. The lock is the operating
 //! system's and goes with the process: a slot whose lock can be taken is free, and a folder found in
 //! it is left over from a process that died. The processes its commands left are killed, then it is
-//! deleted (`.locks/<n>.sessions` holds the sessions the Linux supervisor saw).
+//! deleted (`.locks/<n>.sessions.*` hold the sessions the Linux supervisor saw).
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -182,10 +183,7 @@ impl Workspaces {
             return Err(std::io::Error::other("a process of an earlier command of the slot could not be killed"));
         }
         remove_tree(root)?;
-        match fs::remove_file(&record) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
+        remove_records(&record)
     }
 
     /// Takes the lowest free slot and makes its folders.
@@ -373,7 +371,7 @@ impl Workspace {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let _ = crate::platform::kill_leftovers(&self.root, &self.record);
         let removed = remove_tree(&self.root).context(|| format!("Deleting the workspace {}", self.root.display()));
-        let _ = fs::remove_file(&self.record);
+        let _ = remove_records(&self.record);
         // Released after the delete: a slot is never handed out while its old folder is going.
         drop(lock);
         removed
@@ -384,6 +382,29 @@ impl Drop for Workspace {
     fn drop(&mut self) {
         let _ = self.remove();
     }
+}
+
+/// Deletes a slot's record of sessions (Linux) and each command's beside it (`<record>.<...>`).
+fn remove_records(record: &Path) -> std::io::Result<()> {
+    let (Some(folder), Some(name)) = (record.parent(), record.file_name()) else { return Ok(()) };
+    let mut prefix = name.to_string_lossy().into_owned();
+    prefix.push('.');
+    let mut result = match fs::remove_file(record) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    if let Ok(entries) = fs::read_dir(folder) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                if let Err(e) = fs::remove_file(entry.path()) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        result = Err(e);
+                    }
+                }
+            }
+        }
+    }
+    result
 }
 
 // ---- Folders ---------------------------------------------------------------------------------

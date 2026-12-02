@@ -72,7 +72,7 @@ fn user_tasks_limit() -> Option<u64> {
         let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: getrlimit fills the struct.
         if unsafe { libc::getrlimit(libc::RLIMIT_NPROC, &mut limit) } == 0 && limit.rlim_cur != libc::RLIM_INFINITY {
-            return Some(limit.rlim_cur as u64);
+            return Some(limit.rlim_cur);
         }
         None
     }
@@ -584,11 +584,6 @@ mod imp {
         .map_err(|e| Error::io("Waiting for the command", e))?;
         running.finished = true;
         drop(running);
-        if all_processes_ended {
-            // Its sessions are empty: nothing in them for a later sweep, and their numbers may be
-            // given to other processes.
-            let _ = std::fs::remove_file(&workspace.record);
-        }
         // A limit found while the shell was already ending still counts.
         if limit.is_none() {
             limit = hit_receiver.try_recv().ok();

@@ -282,7 +282,7 @@ async fn settings_that_name_the_network_or_hold_credentials_are_not_readable() {
     }
 
     // With the network off, the common tools start.
-    let mut command = "python3 -c 'print(6 * 7)' && git --version && curl --version | head -n 1 && pip --version".to_string();
+    let mut command = "python3 -c 'print(6 * 7)' && git --version && curl --version | head -n 1 && (pip --version || pip3 --version)".to_string();
     let node = ["/usr/bin/node", "/usr/local/bin/node"].into_iter().filter_map(|n| std::fs::canonicalize(n).ok()).find(|n| n.starts_with("/usr"));
     if let Some(node) = &node {
         command.push_str(&format!(" && {} -e 'console.log(\"node\", 6 * 7)'", node.display()));
@@ -1351,7 +1351,7 @@ async fn the_workspace_cap_holds_while_the_supervisor_is_busy() {
 /// only: on macOS 249,000 descriptors are more than the whole computer may have open
 /// (`kern.maxfiles`), and every program then fails to open files (docs/shell-sandbox.md).
 #[cfg(target_os = "linux")]
-const DESCRIPTORS: &str = "import os, time
+const DESCRIPTORS: &str = "import os, sys, time
 ready, told = os.pipe()
 for _ in range(249):
     if os.fork() == 0:
@@ -1363,11 +1363,13 @@ got = 0
 while got < 249:
     got += len(os.read(ready, 249))
 open('writing', 'w').close()
-with open('big', 'wb') as out:
-    for _ in range(30):
-        out.write(b'x' * (1 << 20))
-        out.flush()
-        time.sleep(0.01)
+out = open('big', 'wb')
+if sys.argv[1:] == ['held']:
+    os.unlink('big')
+for _ in range(30):
+    out.write(b'x' * (1 << 20))
+    out.flush()
+    time.sleep(0.01)
 time.sleep(30)
 print('finished')
 ";
@@ -1388,6 +1390,18 @@ async fn a_costly_check_does_not_put_off_the_next() {
     println!("stopped {since:?} after the writes began");
     assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
     assert!(since < Duration::from_secs(4), "stopped {since:?} after the writes began: {output:?}");
+
+    // The same 30 MB in a file deleted and kept open. Each check looks through the descriptors for
+    // 0.2 s at most and goes on where it stopped, so such a file is found within a few checks
+    // however many descriptors there are.
+    let workspace = workspaces().create(&WorkspaceOptions { max_bytes: 20 << 20, ..WorkspaceOptions::default() }).unwrap();
+    std::fs::write(workspace.path().join("descriptors.py"), DESCRIPTORS).unwrap();
+    let output = run(&workspace, "python3 descriptors.py held", &options).await;
+    let writing = std::fs::metadata(workspace.path().join("writing")).expect("the writes began").modified().unwrap();
+    let since = writing.elapsed().unwrap_or_default();
+    println!("held: stopped {since:?} after the writes began");
+    assert_eq!(output.limit, Some(LimitHit::WorkspaceSize), "{output:?}");
+    assert!(since < Duration::from_secs(10), "stopped {since:?} after the writes began: {output:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1496,10 +1510,11 @@ impl Drop for Victim {
     }
 }
 
-/// A process number the command had, handed by the kernel to another sample's shell, does not make
-/// that shell the command's: neither for `prlimit`, `renice`, `taskset` and signals from inside,
-/// nor for the kill when the command ends. The test hands the number on itself, which needs root
-/// (it sets the next number in /proc/sys/kernel/ns_last_pid); elsewhere it says it skipped.
+/// A process number the command had, handed by the kernel to another sample's process that starts
+/// a session of its own on it, does not make that process the command's: neither for `prlimit`,
+/// `renice`, `taskset` and signals from inside, nor for the kill when the command ends. The test
+/// hands the number on itself, which needs root (it sets the next number in
+/// /proc/sys/kernel/ns_last_pid); elsewhere it says it skipped.
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reused_session_number_does_not_make_another_process_the_commands() {
@@ -1524,14 +1539,28 @@ async fn a_reused_session_number_does_not_make_another_process_the_commands() {
              kill -STOP $p; echo stop=$?; kill -9 -$p; echo group=$?; sleep 300 & echo done";
         let mut first_run = Started::new(&first, command, &options);
         let number = wait_for_file(&first.path().join("number")).await.trim().parse::<i32>().expect("a number");
+        // A process is named by its number and its start time, which the kernel gives in clock
+        // ticks (10 ms). The kernel hands a number out again only after every other free one, which
+        // takes far longer than a tick; this test hands it out at once, so it first waits past the
+        // tick the ended process started in. Without the wait, the process below could start in the
+        // same tick and be taken for the ended one (CI run 46830796369).
+        tokio::time::sleep(Duration::from_millis(50)).await;
 
-        // Another sample's shell gets that number, and with it the session number.
+        // Another sample's process gets that number, and starts a session on it. The number is set
+        // when that sample's shell is waiting, so that nothing of Stellarator's (a thread it
+        // starts) takes it first.
         let mut held = None;
         for _ in 0..200 {
+            let run = Started::new(
+                &sibling,
+                "rm -f go shell; mkfifo go && echo > waiting && read line < go && setsid sh -c 'echo $$ > shell; exec sleep 60'",
+                &options,
+            );
+            wait_for_file(&sibling.path().join("waiting")).await;
+            let _ = std::fs::remove_file(sibling.path().join("waiting"));
             std::fs::write("/proc/sys/kernel/ns_last_pid", (number - 1).to_string()).expect("ns_last_pid");
-            let run = Started::new(&sibling, "echo $$ > shell; exec sleep 60", &options);
+            std::fs::write(sibling.path().join("go"), "go\n").unwrap();
             let shell: i32 = wait_for_file(&sibling.path().join("shell")).await.trim().parse().expect("a number");
-            let _ = std::fs::remove_file(sibling.path().join("shell"));
             if shell == number {
                 held = Some(run);
                 break;
@@ -1543,7 +1572,7 @@ async fn a_reused_session_number_does_not_make_another_process_the_commands() {
         let output = tokio::time::timeout(Duration::from_secs(30), &mut first_run.0).await.expect("the command ends").unwrap().unwrap();
         let out = &output.stdout.text;
         assert!(out.ends_with("done\n") && !out.contains("=0"), "{name}: {}", text(&output));
-        // From outside: the sibling's shell is untouched, and alive after the command's kill.
+        // From outside: the sibling's process is untouched, and alive after the command's kill.
         let limits = std::fs::read_to_string(format!("/proc/{number}/limits")).expect("the sibling is alive");
         assert_eq!(limits, limits_before, "{name}");
         let stat = std::fs::read_to_string(format!("/proc/{number}/stat")).unwrap();
