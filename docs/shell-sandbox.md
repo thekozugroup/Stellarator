@@ -578,4 +578,13 @@ a command that exited 0 wrote into the next sample of its slot; `logname` printe
 and `scutil` with the network on the name of the user at the console; a semaphore made inside was
 there afterwards; the power manager's client opened; the machine-wide preferences file was read;
 `proc_rlimit_control` made the CPU monitor of a process outside fatal; a command that started
-while another held 100 processes had a ceiling 105 higher.
+while another held 100 processes had a ceiling 105 higher. In the second round, on the same
+runner: the program of `data_moved_out_of_the_checks_way_still_counts`, run where the check does
+not stop it, moved its data out of the walk's way at each check and wrote 80 MB under a 20 MB cap
+unseen (inside, stopped during the walk, it was stopped for the cap after 5.6 s); with Codex's
+rule for `kern.proc.pgrp.` a command read the list of another process group; a tree of 2,000
+levels deleted in place took 14.5 s, where 20,000 levels moved up as they are deleted took 3.6 s;
+a file a command gave an access list refusing its deletion could not be deleted by the user
+either (`EACCES`), which the delete did not handle before. The new process-ceiling test was not
+run against the code before, which took the count once, at the first command, and so could not
+follow the 200 processes the test starts afterwards (here the ceiling went from 1,300 to 1,498).
