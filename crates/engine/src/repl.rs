@@ -764,6 +764,7 @@ impl SampleRepl {
                 ),
                 LimitHit::Memory => ("memory", "a process used more memory than the limit".to_string()),
                 LimitHit::Processes => ("processes", "the command started more processes than the limit".to_string()),
+                LimitHit::OpenFiles => ("open_files", "the command's processes held more open files than the limit".to_string()),
             };
             if !stderr.is_empty() && !stderr.ends_with('\n') {
                 stderr.push('\n');

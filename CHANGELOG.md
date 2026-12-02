@@ -218,6 +218,16 @@ Each version's section is copied into its GitHub release under "What's new".
   prompt pick the script; `repl:script` takes the script from the prompt).
 - The Docker image installs the nsh release the app accepts (0.6.1); it had installed the newest,
   which the app's `nsh.json` refuses since nsh 0.7.
+- When Stellarator is killed on Linux, a helper process (`stellarator-shell-reaper` in `ps`,
+  started with the first command) kills what the commands left running and deletes their folders
+  at once. In the AppImage and on macOS that happens when Stellarator next starts.
+- On macOS a command is stopped, with `limit: "open_files"`, when its processes together hold
+  more than a sixteenth of the files the computer may have open (`kern.maxfiles`), so that one
+  command cannot keep every program on the Mac from opening files.
+- Inside the sandbox, `/etc/hosts` and `/etc/resolv.conf` are readable only with the network on,
+  and `pip.conf`, `npmrc`, `krb5.conf` and ssh's settings not at all. `tini`, `dumb-init` and
+  `ulimit -s unlimited` fail there. A command line too long to start fails with exit code 126
+  ("Argument list too long"), which `$` throws as an error the script can catch.
 - The app has no control for the format yet: set it in the API. Run again of a run in this
   format keeps all its settings.
 

@@ -660,6 +660,15 @@ impl Tracker {
         if limits.processes.is_some_and(|limit| members.len() as u64 > limit) {
             return Some(LimitHit::Processes);
         }
+        // macOS bounds the open files of the whole computer only: one command could take them all
+        // (256 processes of 1,024 files each, with the defaults) and keep every program of every
+        // user from opening a file until it ends.
+        if limits.open_files.is_some() {
+            let open: u64 = members.iter().map(|pid| descriptors(*pid).len() as u64).sum();
+            if open > files_ceiling() {
+                return Some(LimitHit::OpenFiles);
+            }
+        }
         let limit = limits.memory_bytes?;
         let over = members.into_iter().any(|pid| {
             // SAFETY: the kernel fills a zeroed rusage_info_v2 for flavor 2.
@@ -721,6 +730,11 @@ struct VnodeFdInfo {
 
 /// The descriptors of `pid` that are files or folders.
 fn vnode_descriptors(pid: libc::pid_t) -> Vec<libc::c_int> {
+    descriptors(pid).into_iter().filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32).map(|f| f.proc_fd).collect()
+}
+
+/// The open files of `pid`, of every kind.
+fn descriptors(pid: libc::pid_t) -> Vec<libc::proc_fdinfo> {
     let entry = size_of::<libc::proc_fdinfo>();
     // SAFETY: a null buffer asks for the size; then a buffer of that size, filled by the kernel.
     unsafe {
@@ -732,7 +746,30 @@ fn vnode_descriptors(pid: libc::pid_t) -> Vec<libc::c_int> {
         let bytes = (list.len() * entry) as libc::c_int;
         let filled = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, list.as_mut_ptr().cast(), bytes);
         list.truncate(filled.max(0) as usize / entry);
-        list.into_iter().filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32).map(|f| f.proc_fd).collect()
+        list
+    }
+}
+
+/// The most files a command's processes may hold open together ([`LimitHit::OpenFiles`]): a
+/// sixteenth of the files the whole computer may have open, at least 1,024.
+fn files_ceiling() -> u64 {
+    static CEILING: OnceLock<u64> = OnceLock::new();
+    *CEILING.get_or_init(|| (computers_files() / 16).max(1024))
+}
+
+/// `kern.maxfiles`: the files the whole computer may have open; 12,288 (macOS's smallest) if
+/// unreadable.
+fn computers_files() -> u64 {
+    let mut most: libc::c_int = 0;
+    let mut size = size_of::<libc::c_int>();
+    // SAFETY: a NUL-terminated name and a buffer of the size given.
+    let read = unsafe {
+        libc::sysctlbyname(c"kern.maxfiles".as_ptr(), (&mut most as *mut libc::c_int).cast(), &mut size, std::ptr::null_mut(), 0)
+    };
+    if read == 0 && most > 0 {
+        most as u64
+    } else {
+        12_288
     }
 }
 

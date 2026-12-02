@@ -386,7 +386,8 @@ pub struct ShellResult {
     pub stderr: String,
     /// The command ran until the time it was given and was killed.
     pub timed_out: bool,
-    /// The limit that stopped it (`workspace_size`, `workspace_entries`, `memory`, `processes`).
+    /// The limit that stopped it (`workspace_size`, `workspace_entries`, `memory`, `processes`,
+    /// `open_files`).
     pub limit: Option<String>,
 }
 

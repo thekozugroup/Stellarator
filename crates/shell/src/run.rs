@@ -34,7 +34,9 @@ pub struct Limits {
     pub threads: Option<u64>,
     /// The largest file a process may write; a write past it fails with "File too large".
     pub file_bytes: Option<u64>,
-    /// Open files per process.
+    /// Open files per process. macOS: also, the command's processes may hold at most a sixteenth
+    /// of the files the whole computer may have open (`kern.maxfiles`) together, counted twice a
+    /// second; `None` turns off both.
     pub open_files: Option<u64>,
 }
 
@@ -164,6 +166,10 @@ pub enum LimitHit {
     Memory,
     /// macOS: the command had more than `processes` processes.
     Processes,
+    /// macOS: the command's processes held more files open together than a sixteenth of the files
+    /// the whole computer may have open (`kern.maxfiles`), at least 1,024. Counted with the
+    /// processes, while `open_files` is set.
+    OpenFiles,
 }
 
 /// What a command did.

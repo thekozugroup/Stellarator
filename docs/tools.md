@@ -1264,7 +1264,7 @@ Each entry of `calls` has a `kind`:
 
 | `kind` | `method`, `tool` | `arguments` | `result` | More |
 | --- | --- | --- | --- | --- |
-| `shell` | `$`, `Bash` | `{"command": ...}` as bash got it, with `env` when the script set one | The standard output | `shell`: `exit_code`, `stdout`, `stderr`, `timed_out`, and `limit` (`workspace_size`, `workspace_entries`, `memory` or `processes`) when one stopped the command. `is_error` is true for an exit code other than 0 |
+| `shell` | `$`, `Bash` | `{"command": ...}` as bash got it, with `env` when the script set one | The standard output | `shell`: `exit_code`, `stdout`, `stderr`, `timed_out`, and `limit` (`workspace_size`, `workspace_entries`, `memory`, `processes` or `open_files`) when one stopped the command. `is_error` is true for an exit code other than 0 |
 | `edit` | `edit`, `Edit` | `{"path", "old_text", "new_text"}` | `Edited <path>.` | `is_error` and the message when it threw |
 | `read` | `read`, `Read` | `{"path"}` | The text | |
 | `write` | `write`, `Write` | `{"path", "text"}` | `Wrote <path>.` | |

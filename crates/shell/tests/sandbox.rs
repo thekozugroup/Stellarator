@@ -685,6 +685,37 @@ async fn file_size_and_open_files_are_limited() {
     assert!(output.stderr.text.contains("Too many open files"), "{}", text(&output));
 }
 
+/// macOS: the command's processes may hold at most a sixteenth of the files the whole computer may
+/// have open together (`kern.maxfiles`; no kernel limit covers a group of processes). Past it the
+/// command is stopped rather than keep every program of the computer from opening files.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_commands_open_files_are_counted_together() {
+    require_sandbox();
+    let workspace = workspace();
+    let sysctl = std::process::Command::new("sysctl").args(["-n", "kern.maxfiles"]).output().expect("sysctl runs");
+    let computer: u64 = String::from_utf8_lossy(&sysctl.stdout).trim().parse().expect("kern.maxfiles is a number");
+    let ceiling = (computer / 16).max(1024);
+    let long = RunOptions { timeout: Duration::from_secs(60), ..RunOptions::default() };
+    // Each holder opens `files` files (under the 1,024 a process may have) and keeps them.
+    let holders = |count: u64, files: u64, seconds: u64| {
+        format!(
+            "for i in $(seq {count}); do perl -e 'for (1..{files}) {{ open($f[$_], \"<\", \"/dev/null\") or die \"open: $!\\n\" }} sleep {seconds}' & done; wait; echo all ended"
+        )
+    };
+
+    // Half the ceiling: nothing is stopped.
+    let output = run(&workspace, &holders(ceiling / 1000, 500, 3), &long).await;
+    assert_eq!((output.limit, output.stdout.text.as_str()), (None, "all ended\n"), "{}", text(&output));
+
+    // Past it: stopped within a few checks.
+    let started = Instant::now();
+    let output = run(&workspace, &holders(ceiling / 1000 + 2, 1000, 30), &long).await;
+    println!("kern.maxfiles {computer}, ceiling {ceiling}: {:?} after {:?}", output.limit, started.elapsed());
+    assert_eq!(output.limit, Some(LimitHit::OpenFiles), "{}", text(&output));
+    assert!(!output.stdout.text.contains("all ended") && started.elapsed() < Duration::from_secs(20), "{}", text(&output));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn memory_is_limited() {
     require_sandbox();

@@ -121,6 +121,7 @@ the kernel ([What is not enforced](#what-is-not-enforced)): there, keep tokens o
 | Number of threads per command, over all its processes | supervisor: starting one more fails | not counted | |
 | File size | `RLIMIT_FSIZE`: the write fails with "File too large" | the same | |
 | Open files per process | `RLIMIT_NOFILE` | the same | |
+| Open files of all the command's processes together, at most a sixteenth of the computer's (`kern.maxfiles`), at least 1,024 | not needed: Linux bounds the open files of the whole computer far higher (`fs.file-max`) | checked twice a second with the processes: the command is stopped | |
 | Size of the sample's folder, at any depth, also folders the user may not read, and files the command deleted but keeps open | checked twice a second, at most 2 s apart, and when the command ends: the command is stopped, or, when it ended first, the limit reported | the same | |
 | Number of files, folders and symlinks in the sample's folder | the same | the same | |
 | Settings files that name the network's computers or hold credentials are not readable | `/etc/hosts` and `/etc/resolv.conf` with the network off; `pip.conf`, `npmrc`, `krb5.conf` and ssh's settings never ([What is not enforced](#what-is-not-enforced)) | | |
@@ -332,12 +333,17 @@ macOS:
   ceiling, a command cannot start one. Where the profile's mark cannot be read (`support()`
   reports `process_tree_killed: false`), the count is the one taken when the first command
   started.
-- **One command can use up the files the whole computer may have open.** macOS bounds the
-  files open on the whole computer (`sysctl kern.maxfiles`; fewer than 250,000 on the CI runner),
-  and the default limits let one command hold 256 processes × 1,024 files = 262,144. Every program
-  of every user then fails to open files until the command ends: on the CI runner, 249 processes
-  holding 1,000 descriptors each made other samples' commands, and a program outside the sandbox,
-  fail (December 2026). Lower `processes` or `open_files` to bound it.
+- **One command can use up the files the whole computer may have open, for a moment.** macOS
+  bounds the files open on the whole computer (`sysctl kern.maxfiles`; fewer than 250,000 on the
+  CI runner), and no kernel limit covers a group of processes: the default limits let one
+  command's processes open 256 × 1,024 = 262,144. Every program of every user then fails to open
+  files: on the CI runner, 249 processes holding 1,000 descriptors each made other samples'
+  commands, and a program outside the sandbox, fail (December 2026). So the check that counts the
+  command's processes also counts their open files, and stops the command past a sixteenth of
+  `kern.maxfiles` (15,360 where it is 245,760): what is left is the time until that check, half a
+  second, or 2 s at most for a large folder. Commands that run at once each have that sixteenth.
+  Lower `processes` or `open_files` to bound it further. 1,024 files per process stays the default
+  because the linker opens every library it links, and `rustc` raises its own limit for it.
 - **With `network: true` the system resolver's Unix socket is open**
   (`/private/var/run/mDNSResponder`). Besides name lookups it serves the rest of DNS-SD: a command
   can browse and register Bonjour services on the local network. Most of that is also possible by
@@ -416,7 +422,7 @@ that take microseconds on small files.
 | --- | --- | --- |
 | One `true`, start to result (median of 20, debug build) | 1.4 ms on GitHub's `ubuntu-latest` (November 2026); 3.3 ms on a 4-core VM, where it was 2.6 ms before the folder was also walked before and after each command (December 2026) | 30 to 80 ms on `macos-26-intel` (the medians of CI runs: 30, 41, 45 and 59 ms in November 2026; 51 to 78 ms in December), most of it `sandbox-exec` reading the profile |
 | Held per running command | one thread (256 KiB stack), three descriptors. For the whole process: one thread that starts every command, and the reaper, a process that sleeps | one thread, two descriptors |
-| While it runs | the supervisor answers `chmod`, `rename`, `link`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and passes over `/proc` for the command's open files and memory | every half second: a walk of the folder, while the command's processes are stopped (two more passes over the process list), and one pass over the process list |
+| While it runs | the supervisor answers `chmod`, `rename`, `link`, `setsid`, and process and thread starts: one round trip between two threads each (about 30 µs on the 4-core VM). Every half second: a walk of the folder, and passes over `/proc` for the command's open files and memory | every half second: a walk of the folder, while the command's processes are stopped (two more passes over the process list), and one pass over the process list and each process's open files |
 | When it ends | the kernel reports the last process gone; a walk of the folder | three passes over the process list that find none of its processes, 2 ms apart. When a workspace is created or deleted: passes for its folder's processes until none has been seen for 100 ms |
 | Commands at once | no cap in the crate. 24 workspaces with 5 commands each, in parallel: 0.22 s in all on the 4-core VM | no cap; the same test passes |
 
@@ -624,7 +630,7 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | Processes | `processes_cannot_be_spawned_without_end`, `the_process_limit_holds_for_processes_started_at_once` | a loop that starts 2,000 processes with a limit of 40; 12 commands with 31 processes each at once; 30 processes that start 10 each at the same moment with a limit of 40; on Linux 200 threads of one process that start a process each with the bare `clone` call at the same moment, limit 40: at most 39 more. Unit tests: starts the supervisor allowed and the kernel has not made yet count; a new process stands for one start only; `CLONE_PARENT`, threads without `CLONE_FILES` and `PR_SET_CHILD_SUBREAPER` are refused |
 | Threads | `threads_are_limited_per_command` | 300 Python threads with a limit of 100, while another command starts 20 processes; 500 threads under the default |
 | Output | `output_is_capped` | 3 MB with a cap of 10,000 bytes; `yes` until the timeout |
-| Limits | `processor_time_is_limited`, `memory_is_limited`, `file_size_and_open_files_are_limited`, `the_workspace_cannot_grow_past_its_cap` | a busy loop, a 700 MB allocation, a 5 MB file with a 1 MiB limit, 200 open files with a limit of 64, a file that grows 10 MB a second |
+| Limits | `processor_time_is_limited`, `memory_is_limited`, `file_size_and_open_files_are_limited`, `the_workspace_cannot_grow_past_its_cap`, `the_commands_open_files_are_counted_together` (macOS) | a busy loop, a 700 MB allocation, a 5 MB file with a 1 MiB limit, 200 open files with a limit of 64, a file that grows 10 MB a second; on macOS, processes holding half the open-files ceiling together run to their end, and processes holding 2,000 more than it are stopped |
 | Memory the limit does not count | `memory_the_limit_does_not_count_is_refused` | 300 MiB with a limit of 128 MiB as a shared anonymous mapping, a memfd, a shared mapping of `/dev/zero` and a mapping that grows down; `ulimit -s unlimited`; 512 MiB in a page of the stack moved with `mremap` and grown: stopped for memory; a private mapping still works; Python, Node and Java still start |
 | The size check under load | `the_workspace_cap_holds_while_the_supervisor_is_busy` | 200 threads that call `fchmod` without pause, then 30 MB with a cap of 20 MB: stopped within 4 s (1.6 s here; 11 to 25 s before the supervisor's turns had a deadline) |
 | Hidden size | `hidden_data_counts_toward_the_cap` | 50 MB with a cap of 20 MB: in a folder of mode `0300`, in two nested folders made with `mkdir -m 300`, 130 folders down, and in files deleted and kept open; an empty folder of mode `0` is not over and keeps its mode |

@@ -254,7 +254,7 @@ TRACE_ASSISTANT = Obj(
 
 SHELL_CALL = Obj(
     {"exit_code": Opt(int), "stdout": str, "stderr": str, "timed_out": bool},
-    optional={"limit": OneOf("workspace_size", "workspace_entries", "memory", "processes")},
+    optional={"limit": OneOf("workspace_size", "workspace_entries", "memory", "processes", "open_files")},
 )
 
 INNER_TOOL_CALL = Obj(
