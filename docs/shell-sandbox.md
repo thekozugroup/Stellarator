@@ -176,7 +176,9 @@ These hold on every platform:
   files) is looked at through one of its other threads, and a thread with a table of open files
   of its own (`clone` with `CLONE_THREAD` but not `CLONE_FILES`) is refused. Each such file is at
   most `file_bytes` long, but nothing bounds how many a command holds; their space is freed when
-  the command's processes end, at the timeout at the latest.
+  the command's processes end, at the timeout at the latest. Each also uses one of the file
+  system's inodes, and they do not count toward `max_entries`: at most `processes` times
+  `open_files` (262,144 with the defaults) per command, until its processes end.
 - **CPU time and memory are limits per process.** A command with 10 processes can use 10 times the
   memory limit. Only the timeout and the process and thread limits bound the whole command.
 - **Limits are per command.** Commands that run at once add up: 8 commands may have 8 times
