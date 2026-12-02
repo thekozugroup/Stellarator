@@ -22,11 +22,9 @@ The profile was modified:
   allows, holds the time zone's city and its coordinates.
 - Left out of what Codex allows: POSIX semaphores (`ipc-posix-sem`: their names are shared by
   every program of every user and the machine has 10,000 of them), the power manager's IOKit
-  client (`RootDomainUserClient`, through which the computer can be put to sleep), the kernel's
-  record of any process by `sysctl` (`kern.proc.pid.` and `kern.proc.pgrp.`, added only when the
-  caller sets `show_processes`), and from the network rules the configuration daemon
-  (`com.apple.SystemConfiguration.configd`, whose store holds the name of the user at the
-  console).
+  client (`RootDomainUserClient`, through which the computer can be put to sleep), and from the
+  network rules the configuration daemon (`com.apple.SystemConfiguration.configd`, whose store
+  holds the name of the user at the console).
 - Added: Homebrew (`/opt/homebrew`, `/usr/local`) without its `var` and `etc`, the developer tools
   (`/Library/Developer/CommandLineTools`, Xcode's `Developer` folder), `/System/Cryptexes`,
   `/private/var/select`, and the sample's folder as the one writable place.

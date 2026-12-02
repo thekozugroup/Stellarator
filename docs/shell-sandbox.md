@@ -100,7 +100,7 @@ where there is no bash. Standard input is empty.
 | System V shared memory, semaphores and message queues | refused by seccomp | refused by number in the profile: Seatbelt's "refuse everything" does not cover them | |
 | Named POSIX semaphores, which every program of the user shares by name and which outlive the command | Landlock: `/dev/shm` is not writable | Seatbelt: refused. On macOS they are shared by every user, from one table of 10,000 for the machine | |
 | The user's names (login name, account name, full name) are not readable | `/etc/passwd`, `/etc/group` and the login records (`/run/utmp`) are not readable | the directory service is not reachable; `getlogin` (the login name, which the kernel keeps per session and `setsid` copies) is refused by number in the profile; the configuration daemon, whose store holds the name of the user at the console, is not reachable, with the network on too | |
-| Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | the kernel's record of a process (`sysctl kern.proc.pid.<n>`) is refused, unless the caller sets `show_processes`; `ps` is set-user-ID and refused | |
+| Other processes' names, users and start times are not readable | `/proc` holds only machine-wide files, unless the caller sets `show_processes` | no: the kernel's record of a process is readable by its number ([What is not enforced](#what-is-not-enforced)). The list of processes and their command lines are refused, and `ps` is set-user-ID and refused | |
 | No driver of the computer is reached | only `/dev/null`, `zero`, `full`, `random` and `urandom` open | Seatbelt: no IOKit client. Codex allows the power manager's, through which the computer can be put to sleep | |
 | The environment is the fixed list | yes | yes | |
 | No gain of privileges (`sudo`, set-user-ID programs) | `no_new_privs` | Seatbelt refuses set-user-ID programs | |
@@ -232,10 +232,13 @@ macOS:
   (`/private/var/run/mDNSResponder`). Besides name lookups it serves the rest of DNS-SD: a command
   can browse and register Bonjour services on the local network. Most of that is also possible by
   multicast once the network is on.
-- **With `show_processes: true`** a command reads the kernel's record of every process
-  (`kern.proc.pid.<n>`): its name, user, parent, process group and start time, not its command
-  line. Seatbelt checks only the setting's name, which holds the number, so the rule cannot be
-  limited to the command's own processes; without it, those are refused too.
+- **A command reads the kernel's record of any process by its number**: `sysctl` with
+  `KERN_PROC_PID` gives its name (16 characters), user, parent, process group and start time, and
+  a loop over the numbers finds every process on the computer: the apps the user runs, by name.
+  macOS 26 answers it whether or not the profile allows `kern.proc.pid.`, and Seatbelt writes no
+  refusal (the rule is there for programs that read their own record, such as `psutil` and Java's
+  `ProcessHandle`). Refused: the list of all processes (`kern.proc.all`), every command line
+  (`kern.procargs2`) and `ps`. `show_processes` changes nothing on macOS.
 - **`getlogin` and `proc_rlimit_control` are refused by number**, as System V is: Seatbelt's
   "refuse everything" does not cover them. On a macOS that does not accept one of these rules,
   `support()` says so in its notes; without the `getlogin` rule a command reads the user's login
@@ -346,7 +349,6 @@ processes, a list of machine facts, reading the system's programs and libraries,
 | Local servers | No sockets with the network off; no Unix sockets but the resolver's ever | With `network: true`, TCP and UDP on `127.0.0.1` work |
 | Python's `multiprocessing` locks, pools and queues | They are named POSIX semaphores, which every program of every user shares and which outlive the command | `PermissionError`, as on Linux |
 | `logname`, Python's `os.getlogin()` | The login name | "Operation not permitted". `USER` and `LOGNAME` are `user` |
-| `psutil`'s parent and start time of a process, Java's `ProcessHandle.info()`, a debugger check by `sysctl` | The kernel's record of a process is refused, for the command's own processes too | "Operation not permitted". `show_processes: true` allows it |
 | A proxy set in System Settings | The configuration daemon, which holds it, is not reachable | Not used. Set `https_proxy` and `http_proxy` in `RunOptions::env` |
 | `pmset sleepnow` and other IOKit clients | No IOKit client is allowed | An error |
 | Tools installed in the home folder | The home folder is not readable | Not found. `read_paths` makes a folder readable |
@@ -472,7 +474,7 @@ ABI 3 would enforce it (signals by the supervisor, the network by seccomp alone)
 | The user's names | `the_users_names_are_not_readable` | `logname`, Perl's `getlogin`, and the configuration daemon's store through `scutil`, network off and on, against the login name, account name and full name the test process sees |
 | A chain of processes | `a_chain_of_processes_does_not_outlive_its_command` | a process that starts the next and ends, without pause, left by a command that exits 0: killed, and the next sample of the slot does not get what it writes |
 | The power manager | `the_power_manager_is_out_of_reach` (macOS) | `IOPMFindPowerManagement`, which opens its client; also tried from outside, where it opens |
-| Other processes' records | `other_processes_records_are_not_readable` (macOS) | `sysctl` `KERN_PROC_PID` for launchd, a process outside and the shell itself, with `show_processes` off and on |
+| Process records | `process_records_are_as_documented` (macOS) | `sysctl` for the list of all processes, and for the command line and environment of launchd and of a process of the user outside: refused; `KERN_PROC_PID` for launchd and a process outside: answered, as documented, so that the page is corrected when macOS closes it |
 | The process ceiling | `the_process_ceiling_is_the_same_for_every_command` (macOS) | `ulimit -u` in a command that starts while another holds 100 processes; at most seven eighths of the user's limit |
 | File helpers | `tests/files.rs` | `..`, absolute paths, symlinks to a file, a folder, the parent and `/`, a dangling link, a named pipe, the size caps |
 | Workspaces | `tests/workspace.rs` | the path's shape, deletion (also of a folder without permissions), the sweep, 16 created at once, a template and its cap; a tree 20,000 deep (2,000 on macOS, which records the whole path of each folder made or deleted, so each takes longer the deeper it is) and a 4,500-byte path deleted by `close`, drop and the sweep with 256 descriptors and a 256 KiB stack; a folder swapped for a symlink to a folder outside, 40 times, while it is deleted; a base planted as a symlink or owned by another user |

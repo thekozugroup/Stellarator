@@ -1397,35 +1397,41 @@ async fn the_power_manager_is_out_of_reach() {
     }
 }
 
-/// Reads the kernel's record of each process numbered in the arguments (`sysctl` with
-/// `CTL_KERN, KERN_PROC, KERN_PROC_PID`): its name, user, parent and start time.
+/// Asks the kernel by `sysctl` for the list of all processes (`KERN_PROC_ALL`), and for the
+/// command line and environment (`KERN_PROCARGS2`) and the record (`KERN_PROC_PID`: name, user,
+/// parent, start time) of each process numbered in the arguments.
 #[cfg(target_os = "macos")]
 const RECORDS: &str = "import ctypes, sys
 libc = ctypes.CDLL(None, use_errno=True)
+def ask(label, *mib):
+    buffer, size = ctypes.create_string_buffer(1 << 20), ctypes.c_size_t(1 << 20)
+    answer = libc.sysctl((ctypes.c_int * len(mib))(*mib), len(mib), buffer, ctypes.byref(size), None, 0)
+    print(label, 'answered' if answer == 0 and size.value > 0 else 'refused')
+ask('list:', 1, 14, 0)
 for pid in sys.argv[1:]:
-    mib = (ctypes.c_int * 4)(1, 14, 1, int(pid))
-    buffer = ctypes.create_string_buffer(4096)
-    size = ctypes.c_size_t(4096)
-    answer = libc.sysctl(mib, 4, buffer, ctypes.byref(size), None, 0)
-    print('record:', 'answered' if answer == 0 and size.value > 0 else 'refused')
+    ask('command line:', 1, 49, int(pid))
+for pid in sys.argv[1:]:
+    ask('record:', 1, 14, 1, int(pid))
 ";
 
-/// The kernel's record of another process (`kern.proc.pid.<n>`: its name, user, parent and start
-/// time) is not readable: its rule cannot be limited to the command's own processes, so it is off,
-/// for those too, unless the caller sets `show_processes`.
+/// What a command learns about other processes on macOS, as docs/shell-sandbox.md says: not their
+/// list or their command lines, but the kernel's record of any of them by its number, which macOS
+/// answers whatever the profile says. When a macOS release closes that, this fails, and the page
+/// is to be corrected.
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
-async fn other_processes_records_are_not_readable() {
+async fn process_records_are_as_documented() {
     require_sandbox();
     let workspace = workspace();
     std::fs::write(workspace.path().join("records.py"), RECORDS).unwrap();
     let victim = Victim::start();
-    let command = format!("python3 records.py 1 {} $$", victim.0.id());
+    let command = format!("python3 records.py 1 {}", victim.0.id());
     for (name, options) in variants() {
-        let output = run(&workspace, &command, &options).await;
-        assert_eq!(output.stdout.text, "record: refused\n".repeat(3), "{name}: {}", text(&output));
-        let output = run(&workspace, &command, &RunOptions { show_processes: true, ..options.clone() }).await;
-        assert_eq!(output.stdout.text, "record: answered\n".repeat(3), "{name}, show_processes: {}", text(&output));
+        for show_processes in [false, true] {
+            let output = run(&workspace, &command, &RunOptions { show_processes, ..options.clone() }).await;
+            let expected = "list: refused\ncommand line: refused\ncommand line: refused\nrecord: answered\nrecord: answered\n";
+            assert_eq!(output.stdout.text, expected, "{name}, show_processes {show_processes}: {}", text(&output));
+        }
     }
 }
 

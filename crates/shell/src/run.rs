@@ -80,11 +80,9 @@ pub struct RunOptions {
     /// Linux: let the command read all of `/proc`, as `ps`, `top` and the Java runtime expect. It
     /// then sees the names and command lines of every process on the computer (never their
     /// environment or memory). Off by default: only its own numbers (`/proc/cpuinfo`, `meminfo`,
-    /// ...) are readable. macOS: let the command read the kernel's record of any process by
-    /// `sysctl` (`kern.proc.pid.<n>`: its name, user, parent and start time, not its command
-    /// line), which `psutil` and Java's `ProcessHandle` read for the command's own processes too.
-    /// Off by default: it is refused for every process, since the rule cannot name the command's
-    /// own; `ps` stays refused (it is set-user-ID).
+    /// ...) are readable. No effect on macOS, where `ps` is refused (it is set-user-ID) and the
+    /// kernel's record of any process by its number (`sysctl`: name, user, parent and start time,
+    /// not its command line) is readable either way: see `docs/shell-sandbox.md`.
     pub show_processes: bool,
     /// For this crate's tests: use Landlock as a kernel with this ABI would.
     #[doc(hidden)]

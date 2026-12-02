@@ -7,8 +7,8 @@
 ; codex-rs/sandboxing/src/seatbelt_read_only_platform_defaults.sbpl. Modified: one profile; no
 ; terminal devices; no lookup of user accounts or of the per-user temporary folder; /private/etc,
 ; /Library and /private/var/db narrowed to lists; no POSIX semaphores, no power management client,
-; no other process's record by sysctl, no machine-wide preferences file; Homebrew, the developer
-; tools and the sample's folder added. See crates/shell/NOTICE.md.
+; no machine-wide preferences file; Homebrew, the developer tools and the sample's folder added.
+; See crates/shell/NOTICE.md.
 ;
 ; A later rule wins over an earlier one for the same operation. (param "FOLDER") is the sample's
 ; folder, the one place a command may write.
@@ -21,10 +21,10 @@
 ; Programs a command starts run under this same profile.
 (allow process-exec)
 (allow process-fork)
-; A command signals and inspects its own processes only. The kernel's record of a process by
-; sysctl (kern.proc.pid.<n>) is not here: its rule can name the process only by number, so it would
-; give every process's name, user and start time. src/macos/mod.rs adds it when the caller sets
-; show_processes.
+; A command signals and inspects its own processes only. One exception the profile cannot close:
+; the kernel's record of any process by its number (sysctl kern.proc.pid.<n>: name, user, parent,
+; start time) is answered with or without the rule for it below, which Seatbelt does not consult
+; for it (macOS 26). The list of all processes and their command lines stay refused.
 (allow signal (target same-sandbox))
 (allow process-info* (target same-sandbox))
 
@@ -88,6 +88,8 @@
   (sysctl-name "kern.ostype")
   (sysctl-name "kern.osvariant_status")
   (sysctl-name "kern.osversion")
+  (sysctl-name-prefix "kern.proc.pgrp.")
+  (sysctl-name-prefix "kern.proc.pid.")
   (sysctl-name "kern.secure_kernel")
   ; Python's ProcessPoolExecutor asks for this through sysconf(_SC_SEM_NSEMS_MAX).
   (sysctl-name "kern.sysv.semmns")

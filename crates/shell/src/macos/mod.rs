@@ -67,18 +67,6 @@ const NETWORK: &str = r#"
 (allow file-read* (literal "/Library/Preferences/com.apple.networkd.plist"))
 "#;
 
-/// Added when the caller sets `show_processes`: the kernel's record of any process by its number
-/// or its process group's (name, user, parent, group, start time; not its command line). The
-/// kernel checks only the setting's name, which holds the number, so these cannot be limited to the
-/// command's own processes: without them a command cannot read its own either, as on Linux, where
-/// `/proc/self` is closed unless the caller sets `show_processes`.
-const SHOW_PROCESSES: &str = r#"
-; ---- Every process's name, user, parent and start time (the caller set show_processes) -----------
-(allow sysctl-read
-  (sysctl-name-prefix "kern.proc.pgrp.")
-  (sysctl-name-prefix "kern.proc.pid."))
-"#;
-
 /// Refuses `setsid` ("Operation not permitted"), so that no process leaves the command's session
 /// and the kill at its end reaches all of them. Used only where the mark cannot be read. It does
 /// not cover a process started in a new session by `posix_spawn`.
@@ -258,9 +246,6 @@ fn profile(spec: &Spec<'_>, mark: Option<&Mark>) -> Result<(String, Vec<OsString
     }
     if spec.options.network {
         text.push_str(NETWORK);
-    }
-    if spec.options.show_processes {
-        text.push_str(SHOW_PROCESSES);
     }
     for (rules, taken) in optional_rules() {
         if taken.load(Ordering::Relaxed) {
