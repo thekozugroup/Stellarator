@@ -62,12 +62,15 @@ impl Tracker {
 /// A session in the record is the command's while its first process is still the one that
 /// started it (same start time), or is gone: a session's number cannot be given to a new process
 /// while any process is in the session.
-pub(crate) fn kill_leftovers(folder: &Path, record: &Path) {
+///
+/// Always `true`: the slot may be used again whatever is left, since a process that outlived this
+/// cannot reach the new folder: Landlock holds the folder it was given, not its path.
+pub(crate) fn kill_leftovers(folder: &Path, record: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt as _;
     let sessions = read_record(record);
     let in_use = folder.symlink_metadata().is_ok();
     if sessions.is_empty() && !in_use {
-        return;
+        return true;
     }
     let own = std::process::id() as i32;
     // SAFETY: geteuid cannot fail.
@@ -95,13 +98,14 @@ pub(crate) fn kill_leftovers(folder: &Path, record: &Path) {
         if found == 0 {
             quiet += 1;
             if !killed || quiet >= 2 {
-                return;
+                return true;
             }
         } else {
             (quiet, killed) = (0, true);
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    true
 }
 
 /// The sessions in a slot's record, if it was written during this boot.

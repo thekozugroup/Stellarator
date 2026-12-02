@@ -63,7 +63,8 @@ pub struct RunOptions {
     /// The command and everything it started are killed after this long.
     pub timeout: Duration,
     /// `false` (the default): no network at all, the computer's own addresses included.
-    /// `true`: IPv4 and IPv6 as the user has them.
+    /// `true`: IPv4 and IPv6 as the user has them; on macOS also the system resolver's Unix
+    /// socket, which besides name lookups browses and registers Bonjour services.
     pub network: bool,
     /// The most bytes kept of stdout, and of stderr. Past it the beginning and the end are kept
     /// and the middle is dropped; the command keeps running.
@@ -79,7 +80,9 @@ pub struct RunOptions {
     /// Linux: let the command read all of `/proc`, as `ps`, `top` and the Java runtime expect. It
     /// then sees the names and command lines of every process on the computer (never their
     /// environment or memory). Off by default: only its own numbers (`/proc/cpuinfo`, `meminfo`,
-    /// ...) are readable. No effect on macOS, where a command sees its own processes only.
+    /// ...) are readable. No effect on macOS, where `ps` is refused (it is set-user-ID) and the
+    /// kernel's record of any process by its number (`sysctl`: name, user, parent and start time,
+    /// not its command line) is readable either way: see `docs/shell-sandbox.md`.
     pub show_processes: bool,
     /// For this crate's tests: use Landlock as a kernel with this ABI would.
     #[doc(hidden)]
@@ -484,9 +487,10 @@ mod imp {
         // Nothing of the command outlives it: what it left in the background goes now.
         let root_running = status.is_none();
         running.root_running = root_running;
-        let all_processes_ended = if !root_running && tracker.is_empty() {
-            true
-        } else {
+        // Also after a normal exit: on Linux the kill returns at once when the kernel reports the
+        // last process gone; on macOS, which has no such report, after several scans that found
+        // none (one scan can miss a process that started another and ended).
+        let all_processes_ended = {
             let tracker = tracker.clone();
             tokio::task::spawn_blocking(move || tracker.kill(root_running)).await.unwrap_or(false)
         };
