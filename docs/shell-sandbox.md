@@ -266,6 +266,12 @@ macOS:
   ceiling, a command cannot start one. Where the profile's mark cannot be read (`support()`
   reports `process_tree_killed: false`), the count is the one taken when the first command
   started.
+- **One command can use up the files the whole computer may have open.** macOS bounds the
+  files open on the whole computer (`sysctl kern.maxfiles`; fewer than 250,000 on the CI runner),
+  and the default limits let one command hold 256 processes × 1,024 files = 262,144. Every program
+  of every user then fails to open files until the command ends: on the CI runner, 249 processes
+  holding 1,000 descriptors each made other samples' commands, and a program outside the sandbox,
+  fail (December 2026). Lower `processes` or `open_files` to bound it.
 - **With `network: true` the system resolver's Unix socket is open**
   (`/private/var/run/mDNSResponder`). Besides name lookups it serves the rest of DNS-SD: a command
   can browse and register Bonjour services on the local network. Most of that is also possible by
