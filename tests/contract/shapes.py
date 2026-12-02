@@ -642,3 +642,34 @@ MCP_IMPORT_NOTE = Obj({"entry": str, "message": str})
 MCP_IMPORT = Obj(
     {"created": ListOf(MCP_SERVER), "errors": ListOf(MCP_IMPORT_NOTE), "notes": ListOf(MCP_IMPORT_NOTE)}
 )
+
+# GET /api/notices: Stellarator's license and THIRD-PARTY-NOTICES.md without the texts' bodies.
+NOTICE_TEXT_REF = Obj({"id": int, "file": str})
+
+NOTICE_ENTRY = Obj(
+    {
+        "kind": OneOf("package", "other"),
+        "name": str,
+        "version": str,
+        "license": str,
+        "ships_in": ListOf(str),
+        "authors": Opt(str),
+        "copyright": ListOf(str),
+        "location": Opt(str),
+        "source": Opt(str),
+        "note": Opt(str),
+        "texts": ListOf(NOTICE_TEXT_REF),
+    }
+)
+
+NOTICES = Obj(
+    {
+        "version": str,
+        "license": str,
+        "license_text": str,
+        "entries": ListOf(NOTICE_ENTRY),
+        "texts": ListOf(Obj({"id": int, "title": str})),
+    }
+)
+
+NOTICE_TEXT = Obj({"id": int, "title": str, "body": str})

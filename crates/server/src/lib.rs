@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 
 mod assets;
 mod guard;
+pub mod notices;
 pub mod routes;
 pub mod shellcheck;
 

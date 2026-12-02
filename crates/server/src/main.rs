@@ -9,11 +9,20 @@
 //! `stellarator-server shell-check` prints whether this machine can run the shell commands of
 //! runs in the repl format (which sandbox it has, and two commands run through it), and exits 0
 //! only if it can. In a container: `docker run --rm stellarator:latest stellarator-server shell-check`.
+//!
+//! `stellarator-server notices` prints THIRD-PARTY-NOTICES.md, the licenses of the third-party
+//! code in this binary and in the rest of Stellarator (src/notices.rs).
 
 use std::net::SocketAddr;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("notices") {
+        // Not `print!`: piped into `head` or `less` that quits early, it would panic.
+        use std::io::Write as _;
+        let _ = std::io::stdout().lock().write_all(stellarator_server::notices::text().as_bytes());
+        return Ok(());
+    }
     let bind: SocketAddr = std::env::var("STELLARATOR_BIND")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()?;

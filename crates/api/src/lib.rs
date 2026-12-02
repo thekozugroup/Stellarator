@@ -1854,6 +1854,68 @@ pub struct SettingsIn {
     pub hf_token: Option<String>,
 }
 
+// ------------------------------------------------------------------------------------ notices
+
+/// `GET /api/notices`: Stellarator's own license and the third-party notices
+/// (THIRD-PARTY-NOTICES.md, which the server has in its binary), without the license texts:
+/// `GET /api/notices/texts/{id}` answers one.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct NoticesOut {
+    pub version: String,
+    /// Stellarator's license, as an SPDX expression: `MIT`.
+    pub license: String,
+    /// Stellarator's LICENSE file.
+    pub license_text: String,
+    /// The Cargo packages by name, then the other material (fonts, icons, JavaScript, the
+    /// installers' parts), in the file's order.
+    pub entries: Vec<NoticeEntry>,
+    /// The license texts, without their bodies, in the file's order.
+    pub texts: Vec<NoticeTextInfo>,
+}
+
+/// A package or another item of THIRD-PARTY-NOTICES.md.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct NoticeEntry {
+    /// `package`: a Cargo package. `other`: material outside Cargo.
+    pub kind: String,
+    pub name: String,
+    /// The package's version; empty for other material.
+    pub version: String,
+    /// The license, as an SPDX expression where there is one (`MIT OR Apache-2.0`).
+    pub license: String,
+    /// What ships it: `Docker image`, `macOS app`, `web UI`, `Linux AppImage`, ...
+    pub ships_in: Vec<String>,
+    pub authors: Option<String>,
+    pub copyright: Vec<String>,
+    /// Where it is in Stellarator (other material).
+    pub location: Option<String>,
+    pub source: Option<String>,
+    pub note: Option<String>,
+    pub texts: Vec<NoticeTextRef>,
+}
+
+/// One of an entry's license texts, and the file of the package it is.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct NoticeTextRef {
+    pub id: u32,
+    pub file: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct NoticeTextInfo {
+    pub id: u32,
+    /// `MIT License`, `Apache License 2.0`, `NOTICE of arrow-array`, ...
+    pub title: String,
+}
+
+/// `GET /api/notices/texts/{id}`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct NoticeText {
+    pub id: u32,
+    pub title: String,
+    pub body: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

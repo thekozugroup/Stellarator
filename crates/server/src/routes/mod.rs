@@ -28,6 +28,7 @@ pub fn router(state: AppState) -> Router {
         .merge(prompt_sets::router())
         .merge(preferences::router())
         .merge(settings::router())
+        .merge(crate::notices::router())
         .with_state(state)
 }
 
