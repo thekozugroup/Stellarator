@@ -5,9 +5,45 @@
 use std::collections::BTreeMap;
 
 use crate::api::types::{
-    CodeFormat, CodeModeOptions, CodeNamespaces, McpServerOut as Server, McpStatus, RunToolServer, RunTools, ToolChoice, ToolMode, ToolSnapshot,
+    CodeFormat, CodeModeOptions, CodeNamespaces, McpServerOut as Server, McpStatus, ReplHelpers, RunToolServer, RunTools, ToolChoice, ToolMode,
+    ToolSnapshot,
 };
 use crate::format::{count, int};
+
+/// The REPL format's own settings. The form has no fields for them: a copied run (Run again)
+/// keeps its own, and they are sent as they were whenever the form's setup is the REPL's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplSettings {
+    pub shell: bool,
+    pub network: bool,
+    pub workspace_template: Option<String>,
+    pub template_vcs: bool,
+    pub helpers: ReplHelpers,
+    pub tool_pattern: Option<String>,
+    /// The description template; `None`: Stellarator's own text.
+    pub description: Option<String>,
+}
+
+impl Default for ReplSettings {
+    fn default() -> Self {
+        ReplSettings::of(&CodeModeOptions::default())
+    }
+}
+
+impl ReplSettings {
+    /// The REPL settings of `options`.
+    pub fn of(options: &CodeModeOptions) -> Self {
+        ReplSettings {
+            shell: options.shell,
+            network: options.network,
+            workspace_template: options.workspace_template.clone(),
+            template_vcs: options.template_vcs,
+            helpers: options.helpers,
+            tool_pattern: options.tool_pattern.clone(),
+            description: options.description.clone(),
+        }
+    }
+}
 
 /// One server picked for the run: all its tools (`None`), or these, in the server's order.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +81,8 @@ pub struct ToolsForm {
     /// The runtime setup: whether `codemode.describe` of a connector shows the server's
     /// instructions.
     pub server_instructions: bool,
+    /// The REPL setup's settings: a copied REPL run's, else the defaults.
+    pub repl: ReplSettings,
 }
 
 impl Default for ToolsForm {
@@ -60,6 +98,7 @@ impl Default for ToolsForm {
             custom_runtime_description: false,
             runtime_default: None,
             server_instructions: true,
+            repl: ReplSettings::default(),
         }
     }
 }
@@ -367,6 +406,7 @@ pub fn from_run_tools(tools: &RunTools, snapshot: Option<&ToolSnapshot>, servers
         custom_runtime_description: described && format == CodeFormat::Runtime,
         runtime_default: None,
         server_instructions: code.is_none_or(|c| c.server_instructions),
+        repl: code.filter(|c| c.format == CodeFormat::Repl).map(ReplSettings::of).unwrap_or_default(),
     };
     (form, notes)
 }

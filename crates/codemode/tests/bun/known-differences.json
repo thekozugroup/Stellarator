@@ -1,4 +1,5 @@
 {
+  "about": "The cases of fixtures.json where Stellarator's REPL differs from Bun, grouped by cause. For each case, `stellarator` records what the REPL gives (crates/engine/tests/repl_bun.rs compares it): the value or the error, and what was printed. A text written as {\"contains\": \"...\"} matches any text that holds it, for the wording of the computer's bash.",
   "causes": [
     {
       "id": "strings-for-buffers",
@@ -10,7 +11,43 @@
         "buffer/length-of-non-ascii",
         "buffer/text-with-encoding",
         "buffer/bytes-that-are-not-text"
-      ]
+      ],
+      "stellarator": {
+        "buffer/typeof-stdout": {
+          "value": "string",
+          "stdout": "",
+          "stderr": ""
+        },
+        "buffer/json-of-output": {
+          "value": "{\"stdout\":\"x\\n\",\"stderr\":\"\",\"exitCode\":0}",
+          "stdout": "",
+          "stderr": ""
+        },
+        "buffer/length-of-non-ascii": {
+          "value": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        "buffer/text-with-encoding": {
+          "value": "hi\n",
+          "stdout": "",
+          "stderr": ""
+        },
+        "buffer/bytes-that-are-not-text": {
+          "value": [
+            239,
+            191,
+            189,
+            239,
+            191,
+            189,
+            111,
+            107
+          ],
+          "stdout": "",
+          "stderr": ""
+        }
+      }
     },
     {
       "id": "bash-runs-the-command",
@@ -19,15 +56,47 @@
       "cases": [
         "error/command-not-found",
         "cwd/missing"
-      ]
+      ],
+      "stellarator": {
+        "error/command-not-found": {
+          "value": {
+            "exitCode": 127,
+            "stderr": {
+              "contains": "no-such-command-xyz: command not found"
+            }
+          },
+          "stdout": "",
+          "stderr": ""
+        },
+        "cwd/missing": {
+          "error": {
+            "name": "ShellError",
+            "message": "Failed with exit code 1",
+            "exitCode": 1,
+            "stdout": "",
+            "stderr": {
+              "contains": "No such file or directory"
+            }
+          },
+          "stdout": "",
+          "stderr": ""
+        }
+      }
     },
     {
       "id": "fixed-environment",
       "title": ".env() adds to the sandbox's environment",
-      "reason": "In Bun `.env(vars)` replaces the whole environment. A command in the sandbox always has the fixed short list of crates/shell (PATH, HOME, TMPDIR, USER, SHELL, LANG, TERM, TZ, PWD), and `.env(vars)` adds to it: a variable of that list, such as TERM, is still set.",
+      "reason": "In Bun `.env(vars)` replaces the whole environment. A command in the sandbox always has the fixed short list of crates/shell (PATH, HOME, TMPDIR, USER, SHELL, LANG, TERM, TZ, PWD), and `.env(vars)` adds to it: a variable of that list, such as TERM, is still set. HOME, TMPDIR and PWD cannot be changed: a value the script gives them is left out without an error (the trace still records the script's value), where Bun sets them.",
       "cases": [
         "env/replaces-the-environment"
-      ]
+      ],
+      "stellarator": {
+        "env/replaces-the-environment": {
+          "value": "set",
+          "stdout": "",
+          "stderr": ""
+        }
+      }
     },
     {
       "id": "engine-messages",
@@ -35,7 +104,17 @@
       "reason": "Bun runs on JavaScriptCore, whose JSON.parse says `JSON Parse error: Unexpected identifier \"nope\"`. The sandbox words JSON errors as V8 does, in every code mode format. The error's type (SyntaxError) is the same.",
       "cases": [
         "error/json-message"
-      ]
+      ],
+      "stellarator": {
+        "error/json-message": {
+          "error": {
+            "name": "SyntaxError",
+            "message": "Unexpected token 'o', \"nope\n\" is not valid JSON"
+          },
+          "stdout": "",
+          "stderr": ""
+        }
+      }
     },
     {
       "id": "escape-of-a-backspace",
@@ -43,7 +122,14 @@
       "reason": "For text with a backspace character (U+0008) Bun 1.4.5 closes the quotes after it and opens them again (`\"a\\b\"\"b\"`). The sandbox leaves such text as it is: the character means nothing to bash. Both are read by bash as the same text.",
       "cases": [
         "escape/backspace"
-      ]
+      ],
+      "stellarator": {
+        "escape/backspace": {
+          "value": "a\bb",
+          "stdout": "",
+          "stderr": ""
+        }
+      }
     },
     {
       "id": "not-in-the-sandbox",
@@ -52,7 +138,19 @@
       "cases": [
         "missing/blob",
         "missing/braces"
-      ]
+      ],
+      "stellarator": {
+        "missing/blob": {
+          "value": "undefined",
+          "stdout": "",
+          "stderr": ""
+        },
+        "missing/braces": {
+          "value": "undefined",
+          "stdout": "",
+          "stderr": ""
+        }
+      }
     }
   ]
 }

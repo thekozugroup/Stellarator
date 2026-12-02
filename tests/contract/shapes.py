@@ -153,13 +153,15 @@ CODE_MODE_OPTIONS = Obj(
         "memory_limit_mb": int,
     },
     # Left out at their defaults: no hints, the servers' instructions on; and the repl format's
-    # settings (the shell on, no network, no template, every file helper, Claude Code's tool names).
+    # settings (the shell on, no network, no template, its version-control folders left out, every
+    # file helper, Claude Code's tool names).
     optional={
         "connector_hints": MapOf(str),
         "server_instructions": bool,
         "shell": bool,
         "network": bool,
         "workspace_template": str,
+        "template_vcs": bool,
         "helpers": Obj({"read": bool, "write": bool, "edit": bool}),
         "tool_pattern": str,
     },
@@ -605,6 +607,8 @@ SETTINGS = Obj(
                 "reason": Opt(str),
                 "notes": ListOf(str),
                 "allowed": bool,
+                # Runs may also give commands the network (STELLARATOR_ALLOW_SHELL_NETWORK=1).
+                "network_allowed": bool,
             }
         ),
     },

@@ -5,11 +5,14 @@ The contract server runs in server mode. Without STELLARATOR_ALLOW_SHELL=1 a run
 or a workspace template is refused (403), and the tests of the shell are skipped; the run with
 the file helpers and MCP tools alone works everywhere. To run the shell's tests, start the suite
 with STELLARATOR_ALLOW_SHELL=1 in the environment on a machine whose sandbox works (macOS, or
-Linux 6.2 or later)."""
+Linux 6.2 or later). With the shell allowed, a sandbox that does not work fails the shell's test
+in CI (`CI` set) and with STELLARATOR_REQUIRE_SANDBOX=1, and is skipped with its reason elsewhere.
+A run whose commands have the network also needs STELLARATOR_ALLOW_SHELL_NETWORK=1."""
 
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -19,6 +22,17 @@ from support import assert_error, list_samples, wait_run
 
 SHELL_BLOCKED = "Shell commands run on this machine, so the shell is off in server mode"
 TEMPLATE_BLOCKED = "A workspace template is a folder of this machine, so templates are off in server mode"
+NETWORK_BLOCKED = "With the network on, a command can reach this machine's own services, Stellarator's API among them"
+
+
+def sandbox_required() -> bool:
+    """Whether a server that allows the shell but has no working sandbox fails the shell's test
+    instead of skipping it: in CI and with STELLARATOR_REQUIRE_SANDBOX=1."""
+
+    def on(name: str) -> bool:
+        return os.environ.get(name, "").strip().lower() not in ("", "0", "false")
+
+    return on("CI") or on("STELLARATOR_REQUIRE_SANDBOX")
 
 
 @pytest.fixture
@@ -61,6 +75,9 @@ def test_settings_report_the_shell(shell):
         assert shell["mechanism"] in ("landlock", "seatbelt") and shell["reason"] is None
     else:
         assert shell["mechanism"] == "none" and shell["reason"]
+    # The network of commands is a second switch, which needs the first.
+    assert isinstance(shell["network_allowed"], bool)
+    assert not shell["network_allowed"] or shell["allowed"]
 
 
 def test_repl_run_without_a_shell(api, make_endpoint, make_prompt_set, make_run, make_mcp, mock_root):
@@ -75,7 +92,7 @@ def test_repl_run_without_a_shell(api, make_endpoint, make_prompt_set, make_run,
     options = run["params"]["tools"]["code"]
     # The tool's name follows the format; the repl settings at their defaults are left out.
     assert options["format"] == "repl" and options["tool_name"] == "REPL" and options["shell"] is False
-    assert not {"network", "workspace_template", "helpers", "tool_pattern"} & set(options)
+    assert not {"network", "workspace_template", "template_vcs", "helpers", "tool_pattern"} & set(options)
     snap = run["tools"]
     check(snap, TOOL_SNAPSHOT)
     function = snap["definitions"][0]["function"]
@@ -185,12 +202,37 @@ def test_repl_shell_refused_or_unavailable(api, shell, make_endpoint, make_promp
         # Allowed, but this computer has no sandbox (Windows, Linux before 6.2).
         body = assert_error(post({"format": "repl"}), 422, field="params.tools.code.shell")
         message = body["fields"]["params.tools.code.shell"]
-        assert shell["reason"] in message and "Turn the shell off" in message
+        # The sandbox's reason is a sentence of its own, then the ways out.
+        assert shell["reason"] in message and ". Turn the shell off" in message
+
+
+def test_repl_network_needs_its_own_switch(api, shell, make_endpoint, make_prompt_set):
+    """A command with the network reaches this machine's services, this API among them: in server
+    mode it needs STELLARATOR_ALLOW_SHELL_NETWORK=1 besides STELLARATOR_ALLOW_SHELL=1."""
+    if not shell["allowed"]:
+        pytest.skip("the shell is off on this server: a run with commands is refused before their network")
+    if shell["network_allowed"]:
+        pytest.skip("this server allows commands the network")
+    ep = make_endpoint()
+    ps = make_prompt_set(1)
+    code = {"format": "repl", "network": True}
+    r = api.post("/api/runs", json={"endpoint_id": ep["id"], "prompt_set_id": ps["id"], "model": "mock-tools",
+                                    "params": {"tools": {"mode": "code", "code": code}}})
+    body = assert_error(r, 403)
+    assert body["detail"].startswith(NETWORK_BLOCKED) and "STELLARATOR_ALLOW_SHELL_NETWORK=1" in body["detail"]
+    r = api.post("/api/runs/tool-snapshot", json={"params": {"tools": {"mode": "code", "code": code}}})
+    assert r.status_code == 403 and r.json()["detail"].startswith(NETWORK_BLOCKED)
 
 
 def test_repl_run_with_a_shell(api, shell, make_endpoint, make_prompt_set, make_run, tmp_path):
-    if not (shell["allowed"] and shell["available"]):
-        pytest.skip("the shell is off on this server: start the suite with STELLARATOR_ALLOW_SHELL=1 where the sandbox works")
+    if not shell["allowed"]:
+        pytest.skip("the operator has not allowed the shell on this server: start the suite with STELLARATOR_ALLOW_SHELL=1")
+    if not shell["available"]:
+        # Allowed, so this run is meant to prove the shell: a missing sandbox is a failure in CI.
+        message = f"the shell is allowed, but this server has no working sandbox: {shell['reason']}"
+        if sandbox_required():
+            pytest.fail(message + " (CI or STELLARATOR_REQUIRE_SANDBOX=1 needs it)")
+        pytest.skip(message)
     template = tmp_path / "project"
     (template / "src").mkdir(parents=True)
     (template / "src" / "retry.js").write_text("export const retryPolicy = { maxAttempts: 3 };\n")

@@ -8,9 +8,11 @@
 //! - what the case returned or threw (the error's name, message, exit code, stdout and stderr);
 //! - what was printed to stdout and to stderr (the output of commands that were not quiet).
 //!
-//! Cases that differ are listed, with their cause, in
-//! crates/codemode/tests/bun/known-differences.json. The test fails on a difference that is not
-//! listed, and on a listed case that matches (so the list stays the statement of the gap).
+//! Cases that differ are listed, with their cause and what Stellarator gives for each (`stellarator`),
+//! in crates/codemode/tests/bun/known-differences.json. The test fails on a difference that is not
+//! listed, on a listed case that matches (so the list stays the statement of the gap), and on a
+//! listed case whose outcome is not the one recorded (so a listed case cannot change unseen). A
+//! recorded text `{"contains": "..."}` matches any text that holds it, for bash's own wording.
 //!
 //! `BUN_ONLY=<text>` runs the cases whose id contains the text (the list is not checked).
 //! Commands need the sandbox: where this computer has none, the test says so and returns.
@@ -74,6 +76,38 @@ async fn run_case(run: &ReplRun, code: &str, values: &Value) -> Value {
     Value::Object(out)
 }
 
+/// `got` is what `want` records: equal, where a text `{"contains": part}` is any text that holds
+/// `part`.
+fn as_recorded(want: &Value, got: &Value) -> bool {
+    match want {
+        Value::Object(w) if w.len() == 1 && w.get("contains").is_some_and(Value::is_string) => {
+            got.as_str().zip(w["contains"].as_str()).is_some_and(|(text, part)| text.contains(part))
+        }
+        Value::Object(w) => got.as_object().is_some_and(|g| g.len() == w.len() && w.iter().all(|(k, v)| g.get(k).is_some_and(|gv| as_recorded(v, gv)))),
+        Value::Array(w) => got.as_array().is_some_and(|g| g.len() == w.len() && w.iter().zip(g).all(|(a, b)| as_recorded(a, b))),
+        _ => want == got,
+    }
+}
+
+#[test]
+fn a_recorded_outcome_matches_only_itself() {
+    let want = json!({"value": {"exitCode": 127, "stderr": {"contains": "x: command not found"}}, "stdout": "", "stderr": ""});
+    let bash5 = json!({"value": {"exitCode": 127, "stderr": "/bin/bash: line 1: x: command not found\n"}, "stdout": "", "stderr": ""});
+    let bash3 = json!({"value": {"exitCode": 127, "stderr": "/bin/bash: x: command not found\n"}, "stdout": "", "stderr": ""});
+    assert!(as_recorded(&want, &bash5) && as_recorded(&want, &bash3));
+    for other in [
+        json!({"value": {"exitCode": 1, "stderr": "/bin/bash: x: command not found\n"}, "stdout": "", "stderr": ""}),
+        json!({"value": {"exitCode": 127, "stderr": "bun: command not found: x\n"}, "stdout": "", "stderr": ""}),
+        json!({"value": {"exitCode": 127, "stderr": "/bin/bash: x: command not found\n"}, "stdout": "x", "stderr": ""}),
+        json!({"value": {"exitCode": 127, "stderr": "command not found", "more": 1}, "stdout": "", "stderr": ""}),
+        json!({"error": {"name": "Error"}, "stdout": "", "stderr": ""}),
+    ] {
+        assert!(!as_recorded(&want, &other), "{other}");
+    }
+    assert!(as_recorded(&json!({"value": [239, 191, 189]}), &json!({"value": [239, 191, 189]})));
+    assert!(!as_recorded(&json!({"value": [239, 191, 189]}), &json!({"value": [255]})));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_dollar_of_the_repl_answers_as_buns_does() {
     if !shell_or_skip("the_dollar_of_the_repl_answers_as_buns_does") {
@@ -90,11 +124,24 @@ async fn the_dollar_of_the_repl_answers_as_buns_does() {
     // The cause each listed case is under.
     let mut failures: Vec<String> = Vec::new();
     let mut listed: BTreeMap<String, String> = BTreeMap::new();
+    // What Stellarator gives for each listed case, as recorded.
+    let mut recorded: BTreeMap<String, Value> = BTreeMap::new();
     for cause in known["causes"].as_array().unwrap() {
+        let outcomes = cause.get("stellarator").and_then(Value::as_object).cloned().unwrap_or_default();
         for id in cause["cases"].as_array().unwrap() {
-            if let Some(first) = listed.insert(id.as_str().unwrap().to_string(), cause["id"].as_str().unwrap().to_string()) {
+            let id = id.as_str().unwrap();
+            if let Some(first) = listed.insert(id.to_string(), cause["id"].as_str().unwrap().to_string()) {
                 failures.push(format!("{id}: listed under two causes ({first} and {})", cause["id"]));
             }
+            match outcomes.get(id) {
+                Some(outcome) => {
+                    recorded.insert(id.to_string(), outcome.clone());
+                }
+                None => failures.push(format!("{id}: listed under \"{}\" without the outcome Stellarator gives (`stellarator`)", cause["id"])),
+            }
+        }
+        for id in outcomes.keys().filter(|id| !cause["cases"].as_array().unwrap().iter().any(|c| c == *id)) {
+            failures.push(format!("{id}: has an outcome under \"{}\" but is not one of its cases", cause["id"]));
         }
     }
     let cases: Vec<&Value> =
@@ -127,6 +174,12 @@ async fn the_dollar_of_the_repl_answers_as_buns_does() {
         differing += 1;
         if cause.is_none() {
             failures.push(format!("{id}: differs, and the case is not in known-differences.json\n  Bun:         {bun}\n  Stellarator: {ours}"));
+        }
+        // A listed case differs as recorded, not in some other way.
+        if let Some(want) = recorded.get(id).filter(|want| !as_recorded(want, ours)) {
+            failures.push(format!(
+                "{id}: listed in known-differences.json, but Stellarator no longer gives what is recorded there\n  Recorded:    {want}\n  Stellarator: {ours}"
+            ));
         }
     }
     if only.is_none() {

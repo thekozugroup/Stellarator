@@ -419,8 +419,9 @@ fn description_param(form: &Form) -> Option<String> {
     let (custom, text, default) = match form.tools.format {
         CodeFormat::CodeTool => (form.tools.custom_description, form.get(Field::CodeDescription), Some(CODE_TOOL_DESCRIPTION)),
         CodeFormat::Runtime => (form.tools.custom_runtime_description, form.get(Field::RuntimeDescription), form.tools.runtime_default.as_deref()),
-        // The form has no field for the REPL format's description: the server's own is sent.
-        CodeFormat::Repl => (false, "", None),
+        // The form has no field for the REPL format's description: a copied run's is sent as it
+        // was, else the server's own.
+        CodeFormat::Repl => return form.tools.repl.description.clone(),
     };
     (custom && !text.trim().is_empty() && default != Some(text)).then(|| text.to_owned())
 }
@@ -428,12 +429,14 @@ fn description_param(form: &Form) -> Option<String> {
 /// The code mode options the form's fields say (for a valid form), in the setup the form has. The
 /// description is null unless it is the user's own, and an empty result limit is null: the setup's
 /// own (6,000 tokens for the code tool, none for the runtime). The runtime takes the hints of the
-/// picked servers in `servers` and the instructions switch, and no namespaces choice.
+/// picked servers in `servers` and the instructions switch, and no namespaces choice. The REPL
+/// setup takes its own settings, which the form has no fields for: a copied run's
+/// ([`ToolsForm::repl`](super::tools::ToolsForm)), else the server's defaults.
 pub fn code_options(form: &Form, servers: &[Server]) -> CodeModeOptions {
     let runtime = form.tools.format == CodeFormat::Runtime;
     let tokens = form.get(Field::CodeResultTokens).trim();
     let chars = form.get(Field::CodeResultChars).trim();
-    CodeModeOptions {
+    let options = CodeModeOptions {
         format: form.tools.format,
         tool_name: form.get(Field::CodeToolName).trim().to_owned(),
         description: description_param(form),
@@ -444,8 +447,20 @@ pub fn code_options(form: &Form, servers: &[Server]) -> CodeModeOptions {
         memory_limit_mb: js_number(form.get(Field::CodeMemory)) as i64,
         connector_hints: if runtime { connector_hints(&form.tools, &form.hints, servers) } else { BTreeMap::new() },
         server_instructions: !runtime || form.tools.server_instructions,
-        // The REPL format's settings, which the form does not have yet: the server's defaults.
         ..CodeModeOptions::default()
+    };
+    if form.tools.format != CodeFormat::Repl {
+        return options;
+    }
+    let repl = &form.tools.repl;
+    CodeModeOptions {
+        shell: repl.shell,
+        network: repl.network,
+        workspace_template: repl.workspace_template.clone(),
+        template_vcs: repl.template_vcs,
+        helpers: repl.helpers,
+        tool_pattern: repl.tool_pattern.clone(),
+        ..options
     }
 }
 
@@ -1374,6 +1389,35 @@ mod tests {
         // The hints alone open it.
         let hinted = run(1, "m", json!({"tools": {"servers": [{"server_id": 1}], "mode": "code", "code": {"format": "runtime", "connector_hints": {"docs": "The docs."}}}}));
         assert!(initial_state(&eps, &sets, None, Some(&hinted), Some(&servers), Prefill::default()).tools_open);
+    }
+
+    #[test]
+    fn run_again_copies_the_repl_setup() {
+        let servers = two_servers();
+        let eps = [endpoint(1, &["m"], 8, Some(true))];
+        let sets = [set(2, "p", 4, "ready")];
+        // Every REPL setting away from its default; the form has no field for them.
+        let code = json!({"format": "repl", "tool_name": "js", "shell": false, "workspace_template": "/srv/projects/demo",
+            "template_vcs": true, "helpers": {"read": true, "write": false, "edit": false}, "tool_pattern": "{server}_{tool}",
+            "description": "Run a script. {{tools}}", "timeout_s": 30});
+        let source = run(1, "m", json!({"tools": {"servers": [{"server_id": 1}], "mode": "code", "code": code}}));
+        let initial = initial_state(&eps, &sets, None, Some(&source), Some(&servers), Prefill::default());
+        assert!(check_all(&initial.form).is_empty(), "{:?}", check_all(&initial.form));
+        let sent = to_body(&initial.form, &servers).unwrap().params.tools.unwrap().code.unwrap();
+        let stored: CodeModeOptions = serde_json::from_value(code).unwrap();
+        assert_eq!(sent, stored);
+        // The shell with its network, and the defaults of the rest.
+        let code = json!({"format": "repl", "network": true});
+        let source = run(1, "m", json!({"tools": {"servers": [], "mode": "code", "code": code}}));
+        let initial = initial_state(&eps, &sets, None, Some(&source), Some(&servers), Prefill::default());
+        let sent = to_body(&initial.form, &servers).unwrap().params.tools.unwrap().code.unwrap();
+        assert_eq!(sent, serde_json::from_value::<CodeModeOptions>(code).unwrap());
+        assert!(sent.shell && sent.network && sent.helpers.all_on() && sent.description.is_none());
+        // Switched to another setup, the form sends none of them.
+        let mut other = initial.form.clone();
+        other.tools.format = CodeFormat::CodeTool;
+        let sent = code_options(&other, &servers);
+        assert!(sent.shell && !sent.network && sent.workspace_template.is_none() && sent.description.is_none());
     }
 
     #[test]
